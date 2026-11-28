@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useActionState, useRef, useState } from "react";
 
 import { SubmitButton } from "@/components/submit-button";
@@ -348,8 +349,15 @@ export function DraftEditorForm({
             </p>
           )}
           <p className="text-xs text-muted">
-            These are media-library IDs. The picker, upload and signed URLs
-            arrive with Media in F5; this editor does not invent a media record.
+            These are media-library IDs from{" "}
+            <Link
+              href="/admin/media"
+              className="underline underline-offset-4"
+            >
+              Media
+            </Link>
+            . This JSON editor does not offer a picker and never invents a media
+            record.
           </p>
         </div>
       ) : null}

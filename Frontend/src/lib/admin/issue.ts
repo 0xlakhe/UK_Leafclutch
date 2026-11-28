@@ -107,6 +107,26 @@ export function issueFromError(error: ApiError): AdminIssue {
     };
   }
 
+  if (error.code === "last_admin") {
+    return {
+      kind: "state",
+      code: error.code,
+      message:
+        "The last active Admin cannot be demoted or disabled. Promote another Admin first.",
+      requestId,
+    };
+  }
+
+  if (error.code === "email_conflict") {
+    return {
+      kind: "state",
+      code: error.code,
+      message:
+        "That email already belongs to a staff account or a pending invite.",
+      requestId,
+    };
+  }
+
   if (
     error.code === "dependency_unavailable" ||
     error.isNetworkError ||

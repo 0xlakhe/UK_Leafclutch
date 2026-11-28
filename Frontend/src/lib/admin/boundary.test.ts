@@ -88,5 +88,36 @@ describe("admin browser boundary", () => {
         `${name} must import server-only`,
       ).toContain('import "server-only"');
     }
+
+    for (const name of ["service-data.ts", "service-actions.ts"]) {
+      expect(
+        readFileSync(join(ADMIN_LIB, name), "utf8"),
+        `${name} must import server-only`,
+      ).toContain('import "server-only"');
+    }
+  });
+
+  it("keeps the browser storage upload pointed at the signed URL only", () => {
+    const helper = readFileSync(join(ADMIN_LIB, "media-upload.ts"), "utf8");
+
+    expect(helper).toContain("target.uploadUrl");
+    expect(helper).not.toContain('import "server-only"');
+
+    for (const marker of [
+      "API_ORIGIN",
+      "process.env",
+      "/api/v1/",
+      "SUPABASE",
+      "access_token",
+      "refresh_token",
+      "Bearer ",
+      "createServerClient",
+      "BFF_SHARED_SECRET",
+    ]) {
+      expect(
+        helper,
+        `media-upload.ts must not contain ${marker}`,
+      ).not.toContain(marker);
+    }
   });
 });

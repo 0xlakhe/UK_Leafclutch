@@ -1,16 +1,36 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 
+import { AdminForbidden } from "@/components/admin/admin-forbidden";
 import { AdminIssuePanel } from "@/components/admin/admin-issue-panel";
-import { getCurrentAdmin } from "@/lib/auth/current-admin";
+import { EnquiriesListView } from "@/components/admin/enquiries-list-view";
+import { getAdminAccess } from "@/lib/admin/access";
+import { noticeMessage } from "@/lib/admin/action-state";
+import {
+  dateRangeError,
+  parseEnquiryListQuery,
+} from "@/lib/admin/filters";
+import { issueFromError } from "@/lib/admin/issue";
+import type { SearchParamsInput } from "@/lib/admin/query";
+import { canOpenSection } from "@/lib/admin/sections";
+import { loadEnquiryList } from "@/lib/admin/service-data";
+
+export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: "Enquiries",
   robots: { index: false, follow: false },
 };
 
-export default async function EnquiriesPage() {
-  const access = await getCurrentAdmin();
+type PageProps = { searchParams: Promise<SearchParamsInput> };
+
+export default async function EnquiriesPage({ searchParams }: PageProps) {
+  const search = await searchParams;
+  const query = parseEnquiryListQuery(search);
+  const notice = noticeMessage(
+    typeof search.notice === "string" ? search.notice : undefined,
+  );
+  const access = await getAdminAccess();
 
   if (!access.ok) {
     if (access.kind === "redirect") {
@@ -26,43 +46,55 @@ export default async function EnquiriesPage() {
           requestId: access.requestId,
         }}
         backHref="/admin"
-        backLabel="Back to the dashboard"
+        backLabel="Back to dashboard"
+        retryHref="/admin/enquiries"
       />
     );
   }
 
-  if (access.profile.role !== "Admin") {
+  if (!canOpenSection(access.profile.role, "enquiries")) {
+    return <AdminForbidden section="enquiries" />;
+  }
+
+  const range = dateRangeError(query.from, query.to);
+
+  if (range) {
+    return (
+      <EnquiriesListView
+        items={[]}
+        nextCursor={null}
+        query={query}
+        notice={notice}
+        filterError={range.message}
+      />
+    );
+  }
+
+  const list = await loadEnquiryList(access.client, query);
+
+  if (!list.ok) {
+    const issue = issueFromError(list.error);
+
+    if (issue.redirectTo) {
+      redirect(issue.redirectTo);
+    }
+
     return (
       <AdminIssuePanel
-        issue={{
-          kind: "forbidden",
-          code: "forbidden",
-          message:
-            "Enquiries contain personal data and are Admin-only. The API returns 403 for an Editor.",
-        }}
-        title="Enquiries are Admin-only"
+        issue={issue}
         backHref="/admin"
-        backLabel="Back to the dashboard"
+        backLabel="Back to dashboard"
+        retryHref="/admin/enquiries"
       />
     );
   }
 
   return (
-    <main className="space-y-6">
-      <header className="space-y-2">
-        <p className="text-sm font-medium uppercase tracking-[0.18em] text-muted">
-          Leafclutch UK admin
-        </p>
-        <h1 className="text-3xl font-semibold tracking-tight">Enquiries</h1>
-        <p className="max-w-2xl text-muted">
-          The enquiry queue, status, internal notes, CSV export and hard delete
-          arrive in F5.
-        </p>
-      </header>
-      <p className="rounded-xl border border-border bg-card p-6 text-sm text-muted">
-        Enquiries are personal data. Retain for 24 months and never copy them into
-        logs, audit summaries or browser storage.
-      </p>
-    </main>
+    <EnquiriesListView
+      items={list.data.items}
+      nextCursor={list.data.next_cursor}
+      query={query}
+      notice={notice}
+    />
   );
 }

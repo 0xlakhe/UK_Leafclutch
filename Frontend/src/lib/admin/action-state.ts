@@ -59,6 +59,21 @@ const NOTICES: Readonly<Record<string, string>> = {
   ordered: "Collection order published.",
   "legal-approved": "Legal version approved and cloned for publishing.",
   "product-approved": "Product approved for the UK and cloned for publishing.",
+  uploaded: "Media uploaded and recorded.",
+  "media-saved": "Media metadata updated.",
+  "media-deleted": "Media soft-deleted.",
+  "approval-recorded": "Client approval recorded.",
+  "approval-revoked": "Client approval revoked.",
+  "enquiry-saved": "Enquiry updated.",
+  "enquiry-note": "Internal note added.",
+  "enquiry-deleted": "Enquiry hard-deleted.",
+  invited: "Invite created and queued for delivery.",
+  "invite-resent": "Invite queued for delivery again.",
+  "invite-revoked": "Invite revoked.",
+  "user-updated": "Staff account updated.",
+  "password-reset": "Password-reset email queued for delivery.",
+  "mfa-reset":
+    "TOTP factors removed; the user must enrol again at next sign-in.",
 };
 
 export function noticeMessage(value: string | undefined): string | null {

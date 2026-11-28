@@ -109,7 +109,7 @@ Status: Done in code. Live backend/Supabase verification and a browser pass are 
 
 Implementation notes:
 
-- The shell is `src/app/admin/(protected)/layout.tsx` plus `src/components/admin/admin-nav.tsx`. Content, Media, Approvals, Enquiries, Users and Audit are separate links; Media, Approvals, Enquiries, Users and Audit are honest F5 placeholders. Admin-only placeholders are hidden from Editors and still return a forbidden state on a direct visit.
+- The shell is `src/app/admin/(protected)/layout.tsx` plus `src/components/admin/admin-nav.tsx`. Content, Media, Approvals, Enquiries, Users and Audit are separate links. Media is open to Editors; Approvals, Enquiries, Users and Audit are Admin-only and are hidden from Editors and refused on a direct visit. At the end of F4 the five non-content routes were placeholders; F5 replaced them.
 - `/admin/content` lists the nine collections. `/admin/content/[collection]` handles status, `q`, category and proof-kind filters, cursor pagination, draft/published indicators, last-changed metadata, create, delete links into the editor and Admin ordering. Fixed collections show their refusal reasons and omit create, delete and reorder.
 - `/admin/content/[collection]/[id]` renders draft and published tabs, a JSON payload editor for the current draft, server-side 422 field errors, version history, version inspection and all lifecycle actions the collection and role allow. Local validation catches JSON syntax, the collection discriminator and obvious required fields; FastAPI remains authoritative.
 - `src/lib/admin/actions-core.ts` sends `If-Match` and `expected_version_id` together and reloads the item on `409 version_conflict` to show the current draft. `src/app/admin/(protected)/content/actions.ts` checks same origin before reading FormData, then redirects `401 session_idle`/`invalid_token` to `/auth/session-expired`, `mfa_required` to `/admin/mfa`, and renders `403`, `404`, `409`, `422` and `503` with the backend request id.
@@ -120,23 +120,41 @@ Implementation notes:
 
 Remaining typing and UX gap:
 
-- The editor is a JSON payload editor, not typed forms. Category labels use the live category slug until a typed picker exists. Media shows ids only because the media picker and signed URLs are F5. Client approvals must be recorded in F5 before a project or proof item can publish. The order panel loads the full collection (up to ten 100-item pages) and refuses to submit if the collection is larger, rather than making a partial order.
+- The editor is a JSON payload editor, not typed forms. Category labels use the live category slug until a typed picker exists. Media references are pasted ids from the F5 Media library; the JSON editor still has no picker. Client approvals are recorded in the F5 Approvals screen before a project or proof item can publish. The order panel loads the full collection (up to ten 100-item pages) and refuses to submit if the collection is larger, rather than making a partial order.
 - A live run against FastAPI and a real Supabase project still needs to prove token refresh, the aal2 redirects and every lifecycle transition end to end.
 
 Acceptance: every admin content operation in the service layer is exercised through the UI, and server-side 401/403/409 responses produce recoverable states.
 
 ## F5 - Media, approvals, enquiries, users and audit
 
-Status: Not started.
+Status: Done in code. Live FastAPI/Supabase verification, a browser pass and the Storage CORS check remain outstanding; tests use mocked services and never call FastAPI.
 
-- [ ] Media library with direct upload, metadata completion, alt text, visibility, signed URLs and delete guards.
-- [ ] Approval record, revoke, expiry and private evidence.
-- [ ] Enquiry list, detail, status, notes, first reply, CSV export and hard delete.
-- [ ] Users and invites: invite, resend, revoke, role change, disable, password reset and MFA reset.
-- [ ] Audit log with filters; never render filtered sensitive values.
-- [ ] Permission checks are server-side; hidden controls are not a security boundary.
+- [x] Media library with direct upload, metadata completion, alt text, visibility, signed URLs and delete guards.
+- [x] Approval record, revoke, expiry and private evidence.
+- [x] Enquiry list, detail, status, notes, first reply, CSV export and hard delete.
+- [x] Users and invites: invite, resend, revoke, role change, disable, password reset and MFA reset.
+- [x] Audit log with filters; never render filtered sensitive values.
+- [x] Permission checks are server-side; hidden controls are not a security boundary.
 
-Acceptance: Admin-only screens work for an `aal2` Admin, return clear `mfa_required`/`forbidden` states for other callers, and never expose enquiry contents, notes, raw emails or tokens in logs.
+Implementation notes:
+
+- Routes: `/admin/media`, `/admin/media/[id]`, `/admin/approvals`, `/admin/enquiries`, `/admin/enquiries/[id]`, `/admin/enquiries/export` (route handler), `/admin/users` and `/admin/audit`. All are dynamic and keep the existing `noindex` headers. `src/app/admin/(protected)/loading.tsx` and `error.tsx` give the section screens consistent loading and unexpected-failure states.
+- Upload is three steps: a same-origin server action (`presignMediaUploadAction`) asks FastAPI for a two-hour Storage upload URL; the browser PUTs the bytes to that URL with `src/lib/admin/media-upload.ts`; a second server action completes the record with the bucket, object key, checksum and dimensions. No file passes through Next.js and no Supabase secret reaches the browser. Public uploads require a JPEG/PNG/WebP/AVIF image and alt text; private uploads are PDFs only. Byte caps stay a backend setting.
+- `src/lib/admin/service-actions.ts` is the tested seam for every F5 mutation. It checks the role before the call, turns `422` into field errors and maps `409 media_in_use`, `last_admin` and `email_conflict` to readable states. `service-data.ts` holds the server-only loaders.
+- Approvals record a project or proof-item version with a London civil approval date, an optional expiry and live private evidence. The picker offers the current draft and published version of each item plus a manual id for older versions. States come from the API's `active` flag and `revoked_at`; a new approval supersedes the previous unrevoked row. The screen is Admin-only because both mutations are.
+- Enquiries show status, `q`, from/to filters and cursor pagination. Detail adds notes, status, first-replied-at (entered in Europe/London and converted to UTC) and a confirmed hard delete. The CSV button points at the Next.js route handler, which uses the Bearer client and returns the backend CSV as a `text/csv` attachment with `no-store`; the browser never calls FastAPI. Editors are refused by the route as well as the page.
+- Users covers invite creation, invite status tabs (`pending`/`accepted`/`expired`/`revoked`), resend, revoke, role change, disable/enable, password reset and MFA reset. `409 last_admin` and `email_conflict` render as state messages; staff are never deleted.
+- Audit renders action, entity, actor, summary and metadata only. The API already filters sensitive `changes` keys and masks summaries; `src/lib/admin/audit-safety.ts` repeats the filter and drops non-scalar values, so an unexpected payload still cannot print an email, token, hash or note body.
+- Editors get `AdminForbidden` on a direct Admin-only visit and the list loaders are never called. Media stays open to Editors for upload and metadata edits; delete remains Admin-only.
+- Tests: 333 Vitest tests. The F5 additions cover media metadata/upload/visibility/delete guards, approval record/revoke/expiry and evidence dependency, enquiry filters/notes/export/delete, invite/reset/last-Admin, audit redaction, the CSV route headers and refusals, and Editor refusals for every Admin-only page. `src/lib/admin/boundary.test.ts` also checks that the browser upload helper carries no API path, token or secret.
+
+Remaining gaps:
+
+- Supabase Storage must allow the admin origin on the private and public buckets for the signed `PUT`; this needs a staging browser check. No live upload or signed-URL download has run.
+- The approval picker lists the current draft and published version only; older versions need an id, and the manual fields are the fallback. Duplicate draft/published ids are not de-duplicated.
+- `GET /admin/users/invites` does not return a derived status per invite, so the UI relies on the selected status tab and the API still returns `409` for a stale action.
+- Enquiry `q` is a backend contains match on name, email and company. The list therefore omits message contents and notes; detail loads them. Date filters are UTC days, while `first_replied_at` is entered in Europe/London and stored as UTC.
+- The CSV response is proxied as one `text/csv` body because the typed service parses text; it is not a chunk-by-chunk stream. The audit count and retention behaviour stay backend-side.
 
 ## F6 - End-to-end and deploy
 

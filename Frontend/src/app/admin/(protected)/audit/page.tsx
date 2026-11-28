@@ -1,16 +1,36 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 
+import { AdminForbidden } from "@/components/admin/admin-forbidden";
 import { AdminIssuePanel } from "@/components/admin/admin-issue-panel";
-import { getCurrentAdmin } from "@/lib/auth/current-admin";
+import { AuditView } from "@/components/admin/audit-view";
+import { getAdminAccess } from "@/lib/admin/access";
+import { noticeMessage } from "@/lib/admin/action-state";
+import {
+  dateRangeError,
+  parseAuditListQuery,
+} from "@/lib/admin/filters";
+import { issueFromError } from "@/lib/admin/issue";
+import type { SearchParamsInput } from "@/lib/admin/query";
+import { canOpenSection } from "@/lib/admin/sections";
+import { loadAuditList } from "@/lib/admin/service-data";
+
+export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: "Audit",
   robots: { index: false, follow: false },
 };
 
-export default async function AuditPage() {
-  const access = await getCurrentAdmin();
+type PageProps = { searchParams: Promise<SearchParamsInput> };
+
+export default async function AuditPage({ searchParams }: PageProps) {
+  const search = await searchParams;
+  const query = parseAuditListQuery(search);
+  const notice = noticeMessage(
+    typeof search.notice === "string" ? search.notice : undefined,
+  );
+  const access = await getAdminAccess();
 
   if (!access.ok) {
     if (access.kind === "redirect") {
@@ -26,42 +46,55 @@ export default async function AuditPage() {
           requestId: access.requestId,
         }}
         backHref="/admin"
-        backLabel="Back to the dashboard"
+        backLabel="Back to dashboard"
+        retryHref="/admin/audit"
       />
     );
   }
 
-  if (access.profile.role !== "Admin") {
+  if (!canOpenSection(access.profile.role, "audit")) {
+    return <AdminForbidden section="audit" />;
+  }
+
+  const range = dateRangeError(query.from, query.to);
+
+  if (range) {
+    return (
+      <AuditView
+        items={[]}
+        nextCursor={null}
+        query={query}
+        notice={notice}
+        filterError={range.message}
+      />
+    );
+  }
+
+  const list = await loadAuditList(access.client, query);
+
+  if (!list.ok) {
+    const issue = issueFromError(list.error);
+
+    if (issue.redirectTo) {
+      redirect(issue.redirectTo);
+    }
+
     return (
       <AdminIssuePanel
-        issue={{
-          kind: "forbidden",
-          code: "forbidden",
-          message:
-            "The audit log is Admin-only. The API returns 403 for an Editor.",
-        }}
-        title="Audit is Admin-only"
+        issue={issue}
         backHref="/admin"
-        backLabel="Back to the dashboard"
+        backLabel="Back to dashboard"
+        retryHref="/admin/audit"
       />
     );
   }
 
   return (
-    <main className="space-y-6">
-      <header className="space-y-2">
-        <p className="text-sm font-medium uppercase tracking-[0.18em] text-muted">
-          Leafclutch UK admin
-        </p>
-        <h1 className="text-3xl font-semibold tracking-tight">Audit</h1>
-        <p className="max-w-2xl text-muted">
-          The append-only audit log, filters and retention window arrive in F5.
-        </p>
-      </header>
-      <p className="rounded-xl border border-border bg-card p-6 text-sm text-muted">
-        Audit rows never contain editorial copy, enquiry contents, tokens or
-        passwords. Filtered sensitive values are never rendered.
-      </p>
-    </main>
+    <AuditView
+      items={list.data.items}
+      nextCursor={list.data.next_cursor}
+      query={query}
+      notice={notice}
+    />
   );
 }

@@ -4,12 +4,18 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 import type { UserRole } from "@/lib/admin/collections";
+import {
+  ADMIN_SECTIONS,
+  SECTION_ORDER,
+  canOpenSection,
+  type AdminSection,
+} from "@/lib/admin/sections";
 
 type NavLink = {
   href: string;
   label: string;
   description: string;
-  adminOnly?: boolean;
+  section?: AdminSection;
 };
 
 const LINKS: readonly NavLink[] = [
@@ -18,38 +24,18 @@ const LINKS: readonly NavLink[] = [
     label: "Content",
     description: "Collections, drafts, review and publishing.",
   },
-  {
-    href: "/admin/media",
-    label: "Media",
-    description: "Library, uploads and signed URLs (F5).",
-  },
-  {
-    href: "/admin/approvals",
-    label: "Approvals",
-    description: "Client proof approvals (F5).",
-  },
-  {
-    href: "/admin/enquiries",
-    label: "Enquiries",
-    description: "Enquiry queue and replies (F5).",
-    adminOnly: true,
-  },
-  {
-    href: "/admin/users",
-    label: "Users",
-    description: "Staff, invites and roles (F5).",
-    adminOnly: true,
-  },
-  {
-    href: "/admin/audit",
-    label: "Audit",
-    description: "Append-only audit log (F5).",
-    adminOnly: true,
-  },
+  ...SECTION_ORDER.map((section) => ({
+    href: `/admin/${section}`,
+    label: ADMIN_SECTIONS[section].label,
+    description: ADMIN_SECTIONS[section].description,
+    section,
+  })),
 ];
 
 export function adminNavLinks(role: UserRole): NavLink[] {
-  return LINKS.filter((link) => !link.adminOnly || role === "Admin");
+  return LINKS.filter(
+    (link) => !link.section || canOpenSection(role, link.section),
+  );
 }
 
 export function AdminNav({ role }: { role: UserRole }) {

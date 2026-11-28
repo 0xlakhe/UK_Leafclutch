@@ -43,12 +43,12 @@ describe("admin navigation", () => {
     );
   });
 
-  it("hides Admin-only placeholders from an Editor", () => {
+  it("hides Admin-only screens from an Editor", () => {
     render(<AdminNav role="Editor" />);
 
     expect(screen.getByText("Content")).toBeInTheDocument();
     expect(screen.getByText("Media")).toBeInTheDocument();
-    expect(screen.getByText("Approvals")).toBeInTheDocument();
+    expect(screen.queryByText("Approvals")).toBeNull();
     expect(screen.queryByText("Enquiries")).toBeNull();
     expect(screen.queryByText("Users")).toBeNull();
     expect(screen.queryByText("Audit")).toBeNull();
