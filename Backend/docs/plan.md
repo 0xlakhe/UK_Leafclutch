@@ -19,8 +19,9 @@ Legend: `[x]` done and proven; `[ ]` not done. A ticket marked **in progress** h
 ## Current position
 
 - **Done:** schema and guards, API contract, application design, development Supabase project and migration, environment and keys, first Admin, liveness and readiness, error envelope and request IDs, structured logging, CI, BFF handoff, auth foundation (`P1.1`–`P1.4`), admin staff lifecycle (`P1.5`–`P1.7`), public content read API (`P2`), enquiry path (`P3`), admin content core (`P4`), media (`P5.3`, `P5.3b`), projects, proof and approvals (`P5.1`, `P5.2`, `P5.4`, `P5.4b`), placeholder products (`P5.5`), audit read, retention and observability (`P6.1`–`P6.3`), security review and hardening (`P7.1`, `P7.1a`).
-- **In progress:** none.
-- **Next:** `P7.1b`–`P7.1d` decisions. `P6.4`/`P6.5` are blocked on production infrastructure; `P7.2`–`P7.4` need human content, legal, frontend and production work.
+- **Decisions:** rate limiting is Cloudflare edge plus one API worker; the database gets a dedicated `BYPASSRLS` role; storage move consistency and the `media_in_use` race are being fixed.
+- **In progress:** P7.1d storage consistency.
+- **Next:** P7.1b rate-limit contract and P7.1c database role runbook. `P6.4`/`P6.5` remain blocked on production; `P7.2`–`P7.4` need human content, legal, frontend and production work.
 - **Resolved:** D-3 (PRD p.26) is closed as placeholder-only — the capability stays because SV-2 is a Must, but nothing is published without management approval and approved content.
 - **Open decisions:** brand and content inputs; production Supabase project in London; BFF implementation and frontend handoff.
 
@@ -126,9 +127,9 @@ Public reads return published content only. These slices can use seeded publishe
 - [x] **P7.1 Security review** — `docs/security-review.md`: 27/27 local RLS, anon denial, role/`aal2`, last-Admin, secret and dependency scans, auth/error paths. No Critical code finding; launch blockers and accepted risks are recorded. Proof: `3149ca4`.
 - [x] **P7.1a Low-severity hardening** — write-time audit redaction (preserving the structured `email_hash`), malformed invite-token log redaction, failed staff outbox link purge, Turnstile non-object JSON, and control characters in display names. Proof: `d3b3f7a`, `fe0ce3c`.
   - Residual: proxy/uvicorn log redaction is still an operator setting; failed staff links can remain up to seven days plus one retention interval; the audit filter is pattern-based, not full DLP.
-- [ ] **P7.1b Rate-limit decision** — resolve M-1/D-RATE-LIMIT: implement a durable limiter, or amend the contract to the enforced limits and rely on Cloudflare edge limiting plus one API worker.
-- [ ] **P7.1c Database role decision** — create a dedicated least-privilege `BYPASSRLS` role with only the required grants, or formally accept the `postgres` role with host isolation, secret-manager custody and rotation.
-- [ ] **P7.1d Storage consistency decision** — fix or formally accept the move-before-commit storage risk and the service-level `media_in_use` race.
+- [ ] **P7.1b Rate limiting** — **decided:** Cloudflare edge limiting plus one API worker; no durable backend store in Phase 1. Amend `docs/api.md`, `docs/openapi.yaml` and `docs/design.md` to the enforced limits and document the operational constraint.
+- [ ] **P7.1c Database role** — **decided:** create a dedicated least-privilege `BYPASSRLS` role with only the required `public` DML grants and `DELETE` on `auth.sessions`. Prepare and verify the grants/runbook; production creation follows deployment.
+- [ ] **P7.1d Storage consistency** — **decided:** fix both. Make the storage move and database commit converge under failure, and close the non-approval `media_in_use` race with a database guard or equivalent locking.
 - [ ] **P7.2 Content and legal sign-off** — approved landing copy, services, projects, proof permissions, FAQs and the four legal pages; human legal sign-off recorded.
 - [ ] **P7.3 BFF end-to-end** — sign-in, TOTP, invite acceptance, `POST /auth/session`, `GET /auth/me`, one Admin-only mutation and the public enquiry flow against the real BFF.
 - [ ] **P7.4 Production launch** — London project, DNS/TLS, environment secrets, smoke checks, monitoring, backups and the PRD launch checklist.
