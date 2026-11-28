@@ -1,0 +1,75 @@
+name: Frontend CI
+
+on:
+  push:
+    paths:
+      - "Frontend/**"
+      - "Backend/docs/openapi.yaml"
+      - ".github/workflows/frontend-ci.yml"
+  pull_request:
+    paths:
+      - "Frontend/**"
+      - "Backend/docs/openapi.yaml"
+      - ".github/workflows/frontend-ci.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: frontend-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: Frontend
+
+jobs:
+  frontend:
+    name: Lint, types, tests, contract and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # Placeholders only. The suite mocks fetch and never calls a real
+      # backend or Supabase, and no real credential belongs in this file.
+      API_ORIGIN: http://127.0.0.1:8000
+      NEXT_PUBLIC_APP_URL: http://localhost:3000
+      SUPABASE_URL: https://example.supabase.co
+      SUPABASE_PUBLISHABLE_KEY: ci-placeholder
+      BFF_SHARED_SECRET: ci-placeholder
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12.23.0
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: Frontend/pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Unit and component tests
+        run: pnpm test
+
+      - name: Contract drift
+        run: pnpm api:check
+
+      - name: Build
+        run: pnpm build
+
+      # Playwright is a documented local command, not a CI gate: the smoke
+      # suite needs a browser download and a production build, and is run
+      # manually with `pnpm test:e2e` before a staging deploy.

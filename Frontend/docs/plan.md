@@ -1,16 +1,20 @@
 # Frontend delivery plan
 
-Status: F0, F1, F2, F3 and F4 complete in code on `prabesh-00`; F2 manual Supabase verification, the F3 visual/content review and the F4 live backend verification are outstanding. This plan covers the Next.js app in `Frontend/`; it does not change the backend plan or contract.
+Status: F0-F6 complete in code on `prabesh-00`; F2 manual Supabase verification, the F3 visual/content review, the F4/F5 live backend verification and the F6 deploy steps remain outstanding. This plan covers the Next.js app in `Frontend/`; it does not change the backend plan or contract.
 
 ## Current baseline
 
 - Backend contract: `Backend/docs/openapi.yaml`, 52 operations.
 - Generated types: `src/lib/api/schema.d.ts` (openapi-typescript 7.13).
 - Service layer: 11 domain modules, one typed function per operation, all returning `ApiResult<T>`.
-- Tests: 229 Vitest tests with React Testing Library and jsdom for component views; mocked `fetch` or mocked service calls, no backend or Supabase calls.
+- Tests: 343 Vitest tests with React Testing Library and jsdom for component views; mocked `fetch` or mocked service calls, no backend or Supabase calls.
+- E2E: 12 Playwright smoke tests against a deterministic stub API; no real backend, Supabase or Turnstile call.
+- CI: `.github/workflows/frontend-ci.yml` runs lint, typecheck, test, api:check and build on changes to `Frontend/` or the backend contract.
+- Security headers: HSTS in production, nosniff, referrer policy, frame denial, permissions policy and a CSP limited to self, Turnstile and the Supabase project origin.
 - Status page: `/status`, dynamic, no build-time FastAPI request.
 - Public site: `(site)` route group, landing, four legal pages, sanitised Markdown, enquiry form, metadata, sitemap and robots.
 - Admin content: protected shell, collection lists, draft/published editor, version history, staff preview and the legal/product approval actions.
+- Admin operations: media library with signed Storage transfers, approvals, enquiry handling and CSV export, users and invites, and the audit log, all gated server-side by role and `aal2`.
 
 ## F0 - Foundation
 
@@ -156,15 +160,27 @@ Remaining gaps:
 - Enquiry `q` is a backend contains match on name, email and company. The list therefore omits message contents and notes; detail loads them. Date filters are UTC days, while `first_replied_at` is entered in Europe/London and stored as UTC.
 - The CSV response is proxied as one `text/csv` body because the typed service parses text; it is not a chunk-by-chunk stream. The audit count and retention behaviour stay backend-side.
 
-## F6 - End-to-end and deploy
+## F6 - End-to-end, CI and deploy hardening
 
-Status: Not started.
+Status: Done in code. Deployment, third-party dashboards and launch sign-off remain human-only.
 
-- [ ] Playwright E2E against a running backend and a mocked or local Supabase project.
-- [ ] CI: install with the pinned pnpm, lint, typecheck, test, api:check and build.
-- [ ] Preview and production environments on Vercel London; FastAPI origin per environment.
-- [ ] Security headers, cookie settings, CSP, rate-limit and Turnstile configuration.
-- [ ] Sentry, Plausible (subject to legal confirmation), uptime checks, backups and restore test.
-- [ ] Launch checklist: no placeholder copy, legal approval, accessibility review, SEO and analytics sign-off.
+- [x] Playwright E2E with a small deterministic stub FastAPI server; no real backend or Supabase project.
+- [x] Smoke coverage: published landing, legal page, enquiry success and `422` validation, unknown-route `404`, sitemap/robots, admin unauthenticated redirect, login render, `/status` reachable/unreachable and security headers.
+- [x] CI: install with the pinned pnpm, lint, typecheck, test, api:check and build.
+- [x] Security headers and a conservative CSP, with HSTS in production and no `'unsafe-eval'` in the production policy.
+- [ ] **[HUMAN]** Preview and production environments on Vercel London; FastAPI origin per environment.
+- [ ] **[HUMAN]** Sentry, Plausible (subject to legal confirmation), uptime checks, backups and a restore test.
+- [ ] **[HUMAN]** Launch checklist: no placeholder copy, legal approval, accessibility review, SEO and analytics sign-off.
+
+Implementation notes:
+
+- `e2e/stub-api.mjs` is a dependency-free Node HTTP server standing in for FastAPI. It serves `GET /health`, `GET /api/v1/public/site`, `GET /api/v1/public/landing`, `GET /api/v1/public/legal/{key}` and `POST /api/v1/public/enquiries` with neutral fixtures, plus test-only health toggles. It returns the contract error envelope for `404`, `422`, `503` and unknown routes.
+- `playwright.config.ts` starts the stub on `127.0.0.1:4010` and, in a second `webServer`, builds and starts the app on `127.0.0.1:3100` with `API_ORIGIN` overridden and explicit fake Supabase/BFF/Turnstile values. The spec replaces `window.turnstile` with a local callback, so the enquiry flow never contacts Cloudflare, FastAPI or Supabase. Run it with `pnpm test:e2e:install` once, then `pnpm test:e2e`.
+- `src/lib/security-headers.ts` builds the CSP and the header set used by `next.config.ts`. `script-src` and `style-src` allow `'unsafe-inline'` because the App Router hydrates from inline bootstrap scripts and inline style attributes; replacing that with a nonce needs request-time proxy plumbing and is documented as the exception. `'unsafe-eval'` is development-only. Turnstile is the only third-party script/frame; `img-src` and `connect-src` add the exact origin from `SUPABASE_URL` for public media and signed Storage transfers. Rebuild after changing `SUPABASE_URL`.
+- The CI workflow is `.github/workflows/frontend-ci.yml`. It triggers on `Frontend/**`, `Backend/docs/openapi.yaml` and the workflow file, uses pnpm `12.23.0` and Node 24, and keeps each gate as its own step. It contains no real secret and does not deploy. Playwright is not a CI gate because it needs a browser download and a production build; it stays a documented local pre-deploy command.
+- Local run: from `Backend/`, `uv sync`, `uv run alembic upgrade head`, `uv run uvicorn app.main:app --reload`; from `Frontend/`, `pnpm install`, `cp .env.example .env.local`, `pnpm dev`. The app is at `http://localhost:3000` and `API_ORIGIN` defaults to `http://127.0.0.1:8000`.
+- Exact Supabase Auth settings per environment: Site URL `https://<environment-origin>`; exact redirect URLs `https://<environment-origin>/auth/confirm`, `https://<environment-origin>/admin/reset-password` and `https://<environment-origin>/admin/accept-invite`. No wildcard. TOTP enabled; password minimum 12. Local values use `http://localhost:3000`.
+- Deployment prerequisites: set `API_ORIGIN`, `NEXT_PUBLIC_APP_URL`, `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `BFF_SHARED_SECRET` and `NEXT_PUBLIC_TURNSTILE_SITE_KEY` per environment. `BFF_SHARED_SECRET` must match the backend. Never add `SUPABASE_SECRET_KEY`, a database URL, `TURNSTILE_SECRET_KEY` or `RESEND_API_KEY` to the frontend. Create the Storage buckets and add the frontend origin to their `PUT` CORS rule. The production Turnstile widget needs the deployed hostname.
+- Remaining manual checks: real sign-in, TOTP, invite, reset and token refresh; a media upload and signed download against Storage; enquiry `429`, Turnstile failure, privacy-notice-changed and fallback-email states; the six-breakpoint and keyboard/screen-reader pass; legal and copy sign-off; a staging run of the smoke list; Sentry/Plausible/uptime wiring; a backup and restore test.
 
 Acceptance: a staging deploy passes the smoke suite and the PRD launch checklist. Production data is never copied down.

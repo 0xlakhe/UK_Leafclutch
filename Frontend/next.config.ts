@@ -1,14 +1,25 @@
 import type { NextConfig } from "next";
 
+import { buildSecurityHeaders } from "./src/lib/security-headers";
+
 const nextConfig: NextConfig = {
   poweredByHeader: false,
   async headers() {
+    // The base policy applies to every route. Entries below it that repeat a
+    // header key intentionally override the base value (Next.js keeps the last
+    // match), so token routes stay no-store/no-referrer.
+    const baseHeaders = buildSecurityHeaders({
+      production: process.env.NODE_ENV === "production",
+      supabaseUrl: process.env.SUPABASE_URL,
+    });
+
     const tokenRouteHeaders = [
       { key: "Cache-Control", value: "no-store" },
       { key: "Referrer-Policy", value: "no-referrer" },
     ];
 
     return [
+      { source: "/:path*", headers: baseHeaders },
       { source: "/admin/accept-invite", headers: tokenRouteHeaders },
       { source: "/admin/reset-password", headers: tokenRouteHeaders },
       { source: "/auth/confirm", headers: tokenRouteHeaders },
