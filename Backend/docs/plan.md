@@ -18,9 +18,9 @@ Legend: `[x]` done and proven; `[ ]` not done. A ticket marked **in progress** h
 
 ## Current position
 
-- **Done:** schema and guards, API contract, application design, development Supabase project and migration, environment and keys, first Admin, liveness and readiness, error envelope and request IDs, structured logging, CI, BFF handoff, auth foundation (`P1.1`–`P1.4`), admin staff lifecycle (`P1.5`–`P1.7`), public content read API (`P2`), enquiry path (`P3`), admin content framework and page sections (`P4.1`, `P4.2`, `P4.7`–`P4.9`).
+- **Done:** schema and guards, API contract, application design, development Supabase project and migration, environment and keys, first Admin, liveness and readiness, error envelope and request IDs, structured logging, CI, BFF handoff, auth foundation (`P1.1`–`P1.4`), admin staff lifecycle (`P1.5`–`P1.7`), public content read API (`P2`), enquiry path (`P3`), admin content core (`P4`).
 - **In progress:** none.
-- **Next:** the remaining admin content collections (`P4.3`–`P4.6`).
+- **Next:** media, then projects, proof and approvals (`P5`).
 - **Resolved:** D-3 (PRD p.26) is closed as placeholder-only — the capability stays because SV-2 is a Must, but nothing is published without management approval and approved content.
 - **Open decisions:** brand and content inputs; production Supabase project in London; BFF implementation and frontend handoff.
 
@@ -86,12 +86,14 @@ Public reads return published content only. These slices can use seeded publishe
 
 - [x] **P4.1 Collection framework** — identity + immutable version rows + draft/published pointers; collection registry/adapter seam; list, read, create, new draft version; optimistic version checks return `409` on a stale save. Proof: `a330619`.
 - [x] **P4.2 Page sections** — validated JSONB per section, fixed landing keys, draft/review/publish. Proof: `a330619`.
-- [ ] **P4.3 Services and categories** — one category per service on the version, optional project category, collection ordering, category dependency guards.
-- [ ] **P4.4 FAQs** — ordered and publishable; published-only public reads.
-- [ ] **P4.5 Site settings** — versioned singleton with draft and publish.
-- [ ] **P4.6 Legal pages and approval** — four fixed keys; approver must not be the author; active approval required to publish.
+- [x] **P4.3 Services and categories** — one category per service on the version, optional project category, collection ordering, category dependency guards. Proof: `fd9165c`.
+  - The project half is database-guarded and queried by the category adapter; project admin endpoints land in P5.1.
+- [x] **P4.4 FAQs** — ordered and publishable; published-only public reads. Proof: `fd9165c`.
+- [x] **P4.5 Site settings** — versioned singleton with draft and publish. Proof: `fd9165c`.
+- [x] **P4.6 Legal pages and approval** — four fixed keys; approver must not be the author; active approval required to publish. Proof: `fd9165c`.
+  - Known gap: approval state is not exposed in the content summary/version payload. Legal approval has no expiry or revocation columns in Phase 1; a new draft or unapproved rollback needs fresh approval.
 - [x] **P4.7 Versions, publish, unpublish, rollback and order** — state guards, audit rows, stale-version conflicts and the collection-level publish order. Publish validates the stored payload before switching the pointer and calls the private Next.js revalidation hook after commit. Proof: `a330619`.
-  - The generic workflow is proven on page sections; order for mutable collections becomes active with P4.3.
+  - The generic workflow is proven on page sections and the mutable collections. Order requests may omit items; unlisted items share a position and public order falls back to id. The contract does not define a completeness rule.
 - [x] **P4.8 Preview** — authenticated draft render for `/admin/preview/{collection}/{id}`, `noindex` and `no-store`. Proof: `a330619`.
 - [x] **P4.9 Roles and audit** — Editor cannot publish, unpublish, roll back, reorder, delete or change roles; Admin-only operations require `aal2`; every mutation writes an audit row without PII. Proof: `a330619`.
 
@@ -141,3 +143,4 @@ Public reads return published content only. These slices can use seeded publishe
 | 28 Nov 2026 | P2.1–P2.5 | Commit `8f8f2e1`, 200 tests, 42 mypy files clean, Ruff clean, Alembic clean, OpenAPI OK |
 | 28 Nov 2026 | P3.1–P3.6 | Commit `e7c3b91`, 238 tests, 53 mypy files clean, Ruff clean, Alembic clean, OpenAPI OK |
 | 28 Nov 2026 | P4.1, P4.2, P4.7–P4.9 | Commit `a330619`, 265 tests, 57 mypy files clean, Ruff clean, Alembic clean, OpenAPI OK |
+| 28 Nov 2026 | P4.3–P4.6 | Commit `fd9165c`, 283 tests, 57 mypy files clean, Ruff clean, Alembic clean, OpenAPI OK |
