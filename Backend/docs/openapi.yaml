@@ -1,0 +1,3187 @@
+openapi: 3.1.0
+info:
+  title: Leafclutch UK Phase 1 API
+  version: 0.1.0
+  summary: Contract for the public site, staff auth, admin content and enquiries.
+  description: |
+    Draft Phase 1 contract. `Backend/docs/api.md` explains the decisions and
+    examples; `Backend/docs/schema.md` is authoritative for the data model.
+    Per-collection content `data` shapes are refined with the FastAPI models
+    during implementation.
+servers:
+  - url: /
+tags:
+  - name: Health
+  - name: Auth
+  - name: Public
+  - name: Enquiries
+  - name: Admin content
+  - name: Admin approvals
+  - name: Admin media
+  - name: Admin enquiries
+  - name: Admin users
+  - name: Admin audit
+  - name: Preview
+security:
+  - sessionCookie: []
+paths:
+  /health:
+    get:
+      tags: [Health]
+      security: []
+      summary: Liveness
+      responses:
+        '200':
+          description: Process is alive.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+  /health/ready:
+    get:
+      tags: [Health]
+      security: []
+      summary: Readiness, including the database
+      responses:
+        '200':
+          description: Ready.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/auth/csrf:
+    get:
+      tags: [Auth]
+      security: []
+      summary: Issue a CSRF token and the readable CSRF cookie
+      responses:
+        '200':
+          description: CSRF token issued.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CsrfToken'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /api/v1/auth/invites/{token}:
+    get:
+      tags: [Auth]
+      security: []
+      summary: Validate an invite
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Invite is valid.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Invite'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '410':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/auth/invites/accept:
+    post:
+      tags: [Auth]
+      security:
+        - csrfHeader: []
+      summary: Accept an invite, set a password and enrol TOTP
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InviteAcceptRequest'
+      responses:
+        '201':
+          description: Invite accepted; MFA enrolment required before a session.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InviteAcceptResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Validation'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /api/v1/auth/login:
+    post:
+      tags: [Auth]
+      security:
+        - csrfHeader: []
+      summary: Start sign-in; returns an MFA challenge, not a session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Credentials accepted; MFA required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthChallenge'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /api/v1/auth/mfa/verify:
+    post:
+      tags: [Auth]
+      security:
+        - csrfHeader: []
+      summary: Verify a TOTP code and create a session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MfaVerifyRequest'
+      responses:
+        '200':
+          description: Session created; sets the session cookie.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthSessionResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /api/v1/auth/mfa/recovery:
+    post:
+      tags: [Auth]
+      security:
+        - csrfHeader: []
+      summary: Use a recovery code and create a session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MfaRecoveryRequest'
+      responses:
+        '200':
+          description: Session created; sets the session cookie.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthSessionResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /api/v1/auth/me:
+    get:
+      tags: [Auth]
+      summary: Current staff user and session
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Current user.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthSessionResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/v1/auth/logout:
+    post:
+      tags: [Auth]
+      summary: Revoke the session
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      responses:
+        '204':
+          description: Session revoked.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/auth/password/forgot:
+    post:
+      tags: [Auth]
+      security:
+        - csrfHeader: []
+      summary: Request a password reset
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ForgotPasswordRequest'
+      responses:
+        '202':
+          description: Accepted whether or not the account exists.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Accepted'
+        '422':
+          $ref: '#/components/responses/Validation'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /api/v1/auth/password/reset:
+    post:
+      tags: [Auth]
+      security:
+        - csrfHeader: []
+      summary: Set a new password with a reset token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResetPasswordRequest'
+      responses:
+        '204':
+          description: Password updated; all sessions revoked.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '422':
+          $ref: '#/components/responses/Validation'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /api/v1/auth/password/change:
+    post:
+      tags: [Auth]
+      summary: Change the current password
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangePasswordRequest'
+      responses:
+        '204':
+          description: Password updated; other sessions revoked.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/Validation'
+  /api/v1/public/site:
+    get:
+      tags: [Public]
+      security: []
+      summary: Public layout, contact, legal and SEO defaults
+      parameters:
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: Published site settings.
+          headers:
+            ETag:
+              schema:
+                type: string
+            Cache-Control:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SiteSettingsPublic'
+        '304':
+          description: Not modified.
+  /api/v1/public/landing:
+    get:
+      tags: [Public]
+      security: []
+      summary: Published landing page content
+      parameters:
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: Published landing payload.
+          headers:
+            ETag:
+              schema:
+                type: string
+            Cache-Control:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Landing'
+        '304':
+          description: Not modified.
+  /api/v1/public/legal/{key}:
+    get:
+      tags: [Public]
+      security: []
+      summary: Published legal page
+      parameters:
+        - $ref: '#/components/parameters/LegalPageKey'
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: Published legal page.
+          headers:
+            ETag:
+              schema:
+                type: string
+            Cache-Control:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LegalPage'
+        '304':
+          description: Not modified.
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/public/enquiries:
+    post:
+      tags: [Enquiries]
+      security: []
+      summary: Submit an enquiry
+      description: Stores the enquiry before any email is attempted and enqueues the outbox.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EnquiryCreate'
+      responses:
+        '201':
+          description: Received.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnquiryCreated'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Validation'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/admin/content/{collection}:
+    parameters:
+      - $ref: '#/components/parameters/Collection'
+    get:
+      tags: [Admin content]
+      x-required-role: Editor/Admin
+      summary: List content items
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [draft, in_review, published, unpublished]
+        - name: q
+          in: query
+          schema:
+            type: string
+        - name: category_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: kind
+          in: query
+          schema:
+            type: string
+            enum: [figure, testimonial, logo]
+      responses:
+        '200':
+          description: Content list.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContentItemList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [Admin content]
+      x-required-role: Editor/Admin
+      summary: Create an identity and its first draft
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ContentCreate'
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContentItemDetail'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Validation'
+  /api/v1/admin/content/{collection}/order:
+    parameters:
+      - $ref: '#/components/parameters/Collection'
+    post:
+      tags: [Admin content]
+      x-required-role: Admin
+      summary: Publish the order for a collection
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrderRequest'
+      responses:
+        '200':
+          description: Order published.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContentItemList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Validation'
+  /api/v1/admin/content/{collection}/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Collection'
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Admin content]
+      x-required-role: Editor/Admin
+      summary: Read an item with draft, published and version summary
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Item detail.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContentItemDetail'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      tags: [Admin content]
+      x-required-role: Admin
+      summary: Soft-delete an item
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      responses:
+        '204':
+          description: Soft-deleted.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/v1/admin/content/{collection}/{id}/draft:
+    parameters:
+      - $ref: '#/components/parameters/Collection'
+      - $ref: '#/components/parameters/Id'
+    put:
+      tags: [Admin content]
+      x-required-role: Editor/Admin
+      summary: Save a new immutable draft version
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ContentDraftUpdate'
+      responses:
+        '200':
+          description: New draft version.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContentVersion'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Validation'
+  /api/v1/admin/content/{collection}/{id}/submit:
+    parameters:
+      - $ref: '#/components/parameters/Collection'
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [Admin content]
+      x-required-role: Editor/Admin
+      summary: Move the current draft into review
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      responses:
+        '200':
+          description: Item is in review.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContentItemDetail'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/v1/admin/content/{collection}/{id}/publish:
+    parameters:
+      - $ref: '#/components/parameters/Collection'
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [Admin content]
+      x-required-role: Admin
+      summary: Publish the current draft or a chosen version
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PublishRequest'
+      responses:
+        '200':
+          description: Published.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContentItemDetail'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/v1/admin/content/{collection}/{id}/unpublish:
+    parameters:
+      - $ref: '#/components/parameters/Collection'
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [Admin content]
+      x-required-role: Admin
+      summary: Unpublish and return the item to Draft
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      responses:
+        '200':
+          description: Unpublished; a new draft is created from the live version.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContentItemDetail'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/v1/admin/content/{collection}/{id}/rollback:
+    parameters:
+      - $ref: '#/components/parameters/Collection'
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [Admin content]
+      x-required-role: Admin
+      summary: Republish an older version
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RollbackRequest'
+      responses:
+        '200':
+          description: Rolled back.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContentItemDetail'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/v1/admin/content/{collection}/{id}/versions:
+    parameters:
+      - $ref: '#/components/parameters/Collection'
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Admin content]
+      x-required-role: Editor/Admin
+      summary: List versions
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Version list.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContentVersionList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/admin/content/{collection}/{id}/versions/{version_id}:
+    parameters:
+      - $ref: '#/components/parameters/Collection'
+      - $ref: '#/components/parameters/Id'
+      - $ref: '#/components/parameters/VersionId'
+    get:
+      tags: [Admin content]
+      x-required-role: Editor/Admin
+      summary: Read one immutable version
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Version.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContentVersion'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/admin/legal-pages/{id}/approve:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [Admin content]
+      x-required-role: Admin
+      summary: Approve a legal-page version as a different Admin
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApproveVersionRequest'
+      responses:
+        '200':
+          description: Approved version cloned and ready to publish.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContentItemDetail'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/v1/admin/products/{id}/approve:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [Admin content]
+      x-required-role: Admin
+      summary: Record UK approval for a product version
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApproveVersionRequest'
+      responses:
+        '200':
+          description: Approved version cloned and ready to publish.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContentItemDetail'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/v1/admin/approvals:
+    get:
+      tags: [Admin approvals]
+      x-required-role: Editor/Admin
+      summary: List client proof approvals
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: project_version_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: proof_item_version_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [active, expired, revoked]
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Approval list.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApprovalList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [Admin approvals]
+      x-required-role: Admin
+      summary: Record a client approval
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApprovalCreate'
+      responses:
+        '201':
+          description: Approval recorded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Approval'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Validation'
+  /api/v1/admin/approvals/{id}/revoke:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [Admin approvals]
+      x-required-role: Admin
+      summary: Revoke an approval
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      responses:
+        '200':
+          description: Revoked.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Approval'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/v1/admin/media/uploads:
+    post:
+      tags: [Admin media]
+      x-required-role: Editor/Admin
+      summary: Create a short-lived direct upload
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MediaUploadRequest'
+      responses:
+        '201':
+          description: Upload target.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MediaUploadResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/Validation'
+  /api/v1/admin/media:
+    get:
+      tags: [Admin media]
+      x-required-role: Editor/Admin
+      summary: List media
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: q
+          in: query
+          schema:
+            type: string
+        - name: visibility
+          in: query
+          schema:
+            type: string
+            enum: [public, private]
+      responses:
+        '200':
+          description: Media list.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MediaList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [Admin media]
+      x-required-role: Editor/Admin
+      summary: Complete an upload with metadata
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MediaCompleteRequest'
+      responses:
+        '201':
+          description: Media record.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Media'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Validation'
+  /api/v1/admin/media/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Admin media]
+      x-required-role: Editor/Admin
+      summary: Read one media record
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Media.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Media'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [Admin media]
+      x-required-role: Editor/Admin
+      summary: Update alt text or visibility
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MediaPatch'
+      responses:
+        '200':
+          description: Updated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Media'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Validation'
+    delete:
+      tags: [Admin media]
+      x-required-role: Admin
+      summary: Soft-delete media
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      responses:
+        '204':
+          description: Soft-deleted.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/v1/admin/media/{id}/signed-url:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Admin media]
+      x-required-role: Editor/Admin
+      summary: Short-lived signed URL for private evidence
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: expires_in
+          in: query
+          schema:
+            type: integer
+            minimum: 30
+            maximum: 300
+            default: 300
+      responses:
+        '200':
+          description: Signed URL.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignedUrl'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/admin/enquiries:
+    get:
+      tags: [Admin enquiries]
+      x-required-role: Admin
+      summary: List enquiries
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [New, In progress, Closed]
+        - name: q
+          in: query
+          schema:
+            type: string
+        - name: from
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: Enquiry list.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnquiryList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/admin/enquiries/export:
+    get:
+      tags: [Admin enquiries]
+      x-required-role: Admin
+      summary: Export enquiries as CSV
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [New, In progress, Closed]
+        - name: q
+          in: query
+          schema:
+            type: string
+        - name: from
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: CSV export.
+          content:
+            text/csv:
+              schema:
+                type: string
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/admin/enquiries/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Admin enquiries]
+      x-required-role: Admin
+      summary: Read an enquiry and its notes
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Enquiry detail.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnquiryDetail'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [Admin enquiries]
+      x-required-role: Admin
+      summary: Update status or first reply time
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EnquiryPatch'
+      responses:
+        '200':
+          description: Updated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnquiryDetail'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/Validation'
+    delete:
+      tags: [Admin enquiries]
+      x-required-role: Admin
+      summary: Hard-delete an enquiry
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      responses:
+        '204':
+          description: Deleted; notes and outbox rows cascade.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/admin/enquiries/{id}/notes:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [Admin enquiries]
+      x-required-role: Admin
+      summary: Add an internal note
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EnquiryNoteCreate'
+      responses:
+        '201':
+          description: Note added.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnquiryNote'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/Validation'
+  /api/v1/admin/users:
+    get:
+      tags: [Admin users]
+      x-required-role: Admin
+      summary: List staff users
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: User list.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminUserList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/admin/users/invites:
+    post:
+      tags: [Admin users]
+      x-required-role: Admin
+      summary: Invite a staff member
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InviteCreate'
+      responses:
+        '201':
+          description: Invite created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Invite'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Validation'
+  /api/v1/admin/users/invites/{id}/resend:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [Admin users]
+      x-required-role: Admin
+      summary: Resend an invite
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      responses:
+        '202':
+          description: Accepted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Accepted'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/v1/admin/users/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Admin users]
+      x-required-role: Admin
+      summary: Read a staff user
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: User.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminUser'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [Admin users]
+      x-required-role: Admin
+      summary: Change role or disable a user
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserPatch'
+      responses:
+        '200':
+          description: Updated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminUser'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Validation'
+  /api/v1/admin/users/{id}/password-reset:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [Admin users]
+      x-required-role: Admin
+      summary: Send a password-reset email
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      responses:
+        '202':
+          description: Accepted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Accepted'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/admin/audit:
+    get:
+      tags: [Admin audit]
+      x-required-role: Admin
+      summary: Read the append-only audit log
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: actor_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: entity_type
+          in: query
+          schema:
+            type: string
+        - name: entity_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: from
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: Audit entries.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/admin/preview/{collection}/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Collection'
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [Preview]
+      x-required-role: Editor/Admin
+      summary: Read a draft for authenticated preview
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Draft content; no-store and noindex.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                example: no-store
+            X-Robots-Tag:
+              schema:
+                type: string
+                example: noindex
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContentItemDetail'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: __Host-leafclutch_session
+      description: HttpOnly staff session cookie.
+    csrfHeader:
+      type: apiKey
+      in: header
+      name: X-CSRF-Token
+      description: Double-submit CSRF token for state-changing auth/admin requests.
+  parameters:
+    Collection:
+      name: collection
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Collection'
+    Id:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    VersionId:
+      name: version_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    LegalPageKey:
+      name: key
+      in: path
+      required: true
+      schema:
+        type: string
+        enum: [privacy, cookies, terms, accessibility]
+    Cursor:
+      name: cursor
+      in: query
+      schema:
+        type: string
+    Limit:
+      name: limit
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    IfMatch:
+      name: If-Match
+      in: header
+      required: false
+      description: The draft version id the client last read. A stale value returns 409.
+      schema:
+        type: string
+    IfNoneMatch:
+      name: If-None-Match
+      in: header
+      required: false
+      description: The ETag from a previous public GET. A match returns 304.
+      schema:
+        type: string
+  responses:
+    BadRequest:
+      description: Malformed request.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Unauthorized:
+      description: Missing, expired or invalid session, or bad credentials.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Forbidden:
+      description: Wrong role, CSRF failure or disabled user.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    NotFound:
+      description: Not found, or unpublished public content.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Conflict:
+      description: Version, state, approval, privacy-notice, category, media or last-Admin conflict.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Validation:
+      description: Field validation failed.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    RateLimited:
+      description: Rate limit hit.
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    ServiceUnavailable:
+      description: A dependency failed or the service is not ready.
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+  schemas:
+    Health:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [ok, ready]
+    CsrfToken:
+      type: object
+      required: [csrf_token]
+      properties:
+        csrf_token:
+          type: string
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          $ref: '#/components/schemas/Error'
+    Error:
+      type: object
+      required: [code, message, request_id]
+      properties:
+        code:
+          type: string
+          enum:
+            - malformed_request
+            - unauthorized
+            - forbidden
+            - csrf_failed
+            - not_found
+            - version_conflict
+            - invalid_state
+            - approval_required
+            - approval_expired
+            - privacy_unavailable
+            - privacy_notice_changed
+            - category_in_use
+            - last_admin
+            - media_in_use
+            - validation_error
+            - rate_limited
+            - dependency_unavailable
+            - turnstile_failed
+            - internal_error
+        message:
+          type: string
+        fields:
+          type: object
+          additionalProperties:
+            type: string
+        details:
+          type: object
+          additionalProperties: true
+        request_id:
+          type: string
+    UserSummary:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+    UserRole:
+      type: string
+      enum: [Admin, Editor]
+    User:
+      type: object
+      required: [id, name, email, role]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        email:
+          type: string
+          format: email
+        role:
+          $ref: '#/components/schemas/UserRole'
+        totp_enabled_at:
+          type: [string, 'null']
+          format: date-time
+        last_sign_in_at:
+          type: [string, 'null']
+          format: date-time
+    AdminUser:
+      allOf:
+        - $ref: '#/components/schemas/User'
+        - type: object
+          properties:
+            disabled_at:
+              type: [string, 'null']
+              format: date-time
+            created_at:
+              type: string
+              format: date-time
+    SessionInfo:
+      type: object
+      required: [idle_expires_at, absolute_expires_at]
+      properties:
+        idle_expires_at:
+          type: string
+          format: date-time
+        absolute_expires_at:
+          type: string
+          format: date-time
+    AuthSessionResponse:
+      type: object
+      required: [user, session]
+      properties:
+        user:
+          $ref: '#/components/schemas/User'
+        session:
+          $ref: '#/components/schemas/SessionInfo'
+    AuthChallenge:
+      type: object
+      required: [mfa_required, challenge_token, expires_at]
+      properties:
+        mfa_required:
+          type: boolean
+          const: true
+        challenge_token:
+          type: string
+        expires_at:
+          type: string
+          format: date-time
+    MfaEnrollment:
+      type: object
+      required: [secret, otpauth_uri, recovery_codes]
+      properties:
+        secret:
+          type: string
+        otpauth_uri:
+          type: string
+        recovery_codes:
+          type: array
+          items:
+            type: string
+    InviteAcceptResponse:
+      type: object
+      required: [challenge_token, mfa_enrollment]
+      properties:
+        challenge_token:
+          type: string
+        mfa_enrollment:
+          $ref: '#/components/schemas/MfaEnrollment'
+    Invite:
+      type: object
+      required: [id, email, role, expires_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        role:
+          $ref: '#/components/schemas/UserRole'
+        expires_at:
+          type: string
+          format: date-time
+        accepted_at:
+          type: [string, 'null']
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          minLength: 1
+    MfaVerifyRequest:
+      type: object
+      required: [challenge_token, code]
+      properties:
+        challenge_token:
+          type: string
+        code:
+          type: string
+          pattern: '^[0-9]{6}$'
+    MfaRecoveryRequest:
+      type: object
+      required: [challenge_token, recovery_code]
+      properties:
+        challenge_token:
+          type: string
+        recovery_code:
+          type: string
+    InviteAcceptRequest:
+      type: object
+      required: [token, name, password]
+      properties:
+        token:
+          type: string
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        password:
+          type: string
+          minLength: 12
+          maxLength: 128
+    ForgotPasswordRequest:
+      type: object
+      required: [email]
+      properties:
+        email:
+          type: string
+          format: email
+    ResetPasswordRequest:
+      type: object
+      required: [token, password]
+      properties:
+        token:
+          type: string
+        password:
+          type: string
+          minLength: 12
+          maxLength: 128
+    ChangePasswordRequest:
+      type: object
+      required: [current_password, new_password]
+      properties:
+        current_password:
+          type: string
+        new_password:
+          type: string
+          minLength: 12
+          maxLength: 128
+    Accepted:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          const: accepted
+    WorkingHour:
+      type: object
+      required: [day, closed]
+      properties:
+        day:
+          type: string
+          enum: [Monday, Tuesday, Wednesday, Thursday, Friday, Saturday, Sunday]
+        closed:
+          type: boolean
+        opens:
+          type: [string, 'null']
+          pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$'
+        closes:
+          type: [string, 'null']
+          pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$'
+    FooterLink:
+      type: object
+      required: [label, href]
+      properties:
+        label:
+          type: string
+        href:
+          type: string
+    SEODefaults:
+      type: object
+      properties:
+        meta_title:
+          type: [string, 'null']
+        meta_description:
+          type: [string, 'null']
+        default_social_image_media_id:
+          type: [string, 'null']
+          format: uuid
+    MediaRef:
+      type: object
+      required: [id, url, alt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        url:
+          type: string
+          format: uri
+        alt:
+          type: string
+        width:
+          type: [integer, 'null']
+        height:
+          type: [integer, 'null']
+    LegalLink:
+      type: object
+      required: [key, slug, title, path]
+      properties:
+        key:
+          type: string
+          enum: [privacy, cookies, terms, accessibility]
+        slug:
+          type: string
+        title:
+          type: string
+        path:
+          type: string
+    PrivacyNoticeRef:
+      type: object
+      required: [version_id, version_label, title, path]
+      properties:
+        version_id:
+          type: string
+          format: uuid
+        version_label:
+          type: string
+        title:
+          type: string
+        path:
+          type: string
+    SiteSettingsPublic:
+      type: object
+      required: [legal_name, country_of_incorporation, geographic_address, contact_email, working_hours, footer_links, legal_pages, privacy_notice, seo_defaults]
+      properties:
+        legal_name:
+          type: string
+        country_of_incorporation:
+          type: string
+        geographic_address:
+          type: string
+        contact_email:
+          type: string
+          format: email
+        phone:
+          type: [string, 'null']
+        working_hours:
+          type: array
+          items:
+            $ref: '#/components/schemas/WorkingHour'
+        footer_links:
+          type: array
+          items:
+            $ref: '#/components/schemas/FooterLink'
+        legal_pages:
+          type: array
+          items:
+            $ref: '#/components/schemas/LegalLink'
+        privacy_notice:
+          $ref: '#/components/schemas/PrivacyNoticeRef'
+        seo_defaults:
+          $ref: '#/components/schemas/SEODefaults'
+        vat_number:
+          type: [string, 'null']
+    PageSection:
+      type: object
+      required: [key, position, payload]
+      properties:
+        key:
+          type: string
+          enum: [hero, proof_figures, services, not_sure, featured_work, how_we_work, about, testimonials, faqs, contact]
+        position:
+          type: integer
+          minimum: 1
+          maximum: 10
+        payload:
+          $ref: '#/components/schemas/SectionPayload'
+    ServiceCategoryPublic:
+      type: object
+      required: [id, slug, name]
+      properties:
+        id:
+          type: string
+          format: uuid
+        slug:
+          type: string
+        name:
+          type: string
+        description:
+          type: [string, 'null']
+    ServicePublic:
+      type: object
+      required: [id, slug, title, short_description]
+      properties:
+        id:
+          type: string
+          format: uuid
+        slug:
+          type: string
+        title:
+          type: string
+        short_description:
+          type: string
+        icon:
+          oneOf:
+            - $ref: '#/components/schemas/MediaRef'
+            - type: 'null'
+    ServiceGroup:
+      type: object
+      required: [category, items]
+      properties:
+        category:
+          $ref: '#/components/schemas/ServiceCategoryPublic'
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ServicePublic'
+    ProjectMediaPublic:
+      type: object
+      required: [role, media]
+      properties:
+        role:
+          type: string
+          enum: [cover, screenshot]
+        media:
+          $ref: '#/components/schemas/MediaRef'
+    ProjectPublic:
+      type: object
+      required: [id, slug, title, client_need, work_done, technologies, media]
+      properties:
+        id:
+          type: string
+          format: uuid
+        slug:
+          type: string
+        title:
+          type: string
+        client_need:
+          type: string
+        work_done:
+          type: string
+        result:
+          type: [string, 'null']
+        technologies:
+          type: array
+          items:
+            type: string
+        category:
+          oneOf:
+            - $ref: '#/components/schemas/ServiceCategoryPublic'
+            - type: 'null'
+        media:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProjectMediaPublic'
+    ProofFigure:
+      type: object
+      required: [id, value, label]
+      properties:
+        id:
+          type: string
+          format: uuid
+        value:
+          type: string
+        label:
+          type: string
+        context:
+          type: [string, 'null']
+    Testimonial:
+      type: object
+      required: [id, quote, attribution_name]
+      properties:
+        id:
+          type: string
+          format: uuid
+        quote:
+          type: string
+        attribution_name:
+          type: string
+        attribution_role:
+          type: [string, 'null']
+        attribution_organisation:
+          type: [string, 'null']
+    ClientLogo:
+      type: object
+      required: [id, organisation_name, media]
+      properties:
+        id:
+          type: string
+          format: uuid
+        organisation_name:
+          type: string
+        website_url:
+          type: [string, 'null']
+        media:
+          $ref: '#/components/schemas/MediaRef'
+    FAQ:
+      type: object
+      required: [id, question, answer]
+      properties:
+        id:
+          type: string
+          format: uuid
+        question:
+          type: string
+        answer:
+          type: string
+    Landing:
+      type: object
+      required: [seo, sections, services, featured_projects, proof_figures, testimonials, client_logos, faqs]
+      properties:
+        seo:
+          $ref: '#/components/schemas/SEODefaults'
+        sections:
+          type: array
+          items:
+            $ref: '#/components/schemas/PageSection'
+        services:
+          type: array
+          items:
+            $ref: '#/components/schemas/ServiceGroup'
+        featured_projects:
+          type: array
+          maxItems: 6
+          items:
+            $ref: '#/components/schemas/ProjectPublic'
+        proof_figures:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProofFigure'
+        testimonials:
+          type: array
+          items:
+            $ref: '#/components/schemas/Testimonial'
+        client_logos:
+          type: array
+          items:
+            $ref: '#/components/schemas/ClientLogo'
+        faqs:
+          type: array
+          items:
+            $ref: '#/components/schemas/FAQ'
+    LegalPage:
+      type: object
+      required: [key, slug, title, body, version_number, effective_on]
+      properties:
+        key:
+          type: string
+          enum: [privacy, cookies, terms, accessibility]
+        slug:
+          type: string
+        title:
+          type: string
+        body:
+          type: string
+          description: Markdown; render through a sanitizer.
+        version_number:
+          type: integer
+        effective_on:
+          type: string
+          format: date
+        seo:
+          $ref: '#/components/schemas/SEODefaults'
+    EnquiryCreate:
+      type: object
+      required: [name, email, message, consent, consent_notice_version_id, turnstile_token, source_page]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        email:
+          type: string
+          format: email
+          maxLength: 320
+        company:
+          type: [string, 'null']
+          maxLength: 200
+        service_id:
+          type: [string, 'null']
+          format: uuid
+        message:
+          type: string
+          minLength: 1
+          maxLength: 5000
+        consent:
+          type: boolean
+          const: true
+        consent_notice_version_id:
+          type: string
+          format: uuid
+        source_page:
+          type: string
+          maxLength: 500
+        honeypot:
+          type: string
+          maxLength: 200
+        turnstile_token:
+          type: string
+    EnquiryCreated:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          const: received
+    EnquiryStatus:
+      type: string
+      enum: [New, In progress, Closed]
+    EnquiryNote:
+      type: object
+      required: [id, body, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        body:
+          type: string
+        author:
+          oneOf:
+            - $ref: '#/components/schemas/UserSummary'
+            - type: 'null'
+        created_at:
+          type: string
+          format: date-time
+    EnquiryNoteCreate:
+      type: object
+      required: [body]
+      properties:
+        body:
+          type: string
+          minLength: 1
+          maxLength: 5000
+    EnquiryDetail:
+      type: object
+      required: [id, name, email, service_label, message, status, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        email:
+          type: string
+          format: email
+        company:
+          type: [string, 'null']
+        service_id:
+          type: [string, 'null']
+          format: uuid
+        service_label:
+          type: string
+        message:
+          type: string
+        source_page:
+          type: string
+        consent_notice_version_label:
+          type: string
+        status:
+          $ref: '#/components/schemas/EnquiryStatus'
+        first_replied_at:
+          type: [string, 'null']
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+        notes:
+          type: array
+          items:
+            $ref: '#/components/schemas/EnquiryNote'
+    EnquiryPatch:
+      type: object
+      minProperties: 1
+      properties:
+        status:
+          $ref: '#/components/schemas/EnquiryStatus'
+        first_replied_at:
+          type: [string, 'null']
+          format: date-time
+    EnquiryList:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/EnquiryDetail'
+        next_cursor:
+          type: [string, 'null']
+    Approval:
+      type: object
+      required: [id, approved_by, approved_on, evidence_media_id, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        project_version_id:
+          type: [string, 'null']
+          format: uuid
+        proof_item_version_id:
+          type: [string, 'null']
+          format: uuid
+        approved_by:
+          type: string
+        approved_on:
+          type: string
+          format: date
+        expires_on:
+          type: [string, 'null']
+          format: date
+        revoked_at:
+          type: [string, 'null']
+          format: date-time
+        evidence_media_id:
+          type: string
+          format: uuid
+        active:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+    ApprovalSummary:
+      type: object
+      required: [id, approved_by, approved_on, active]
+      properties:
+        id:
+          type: string
+          format: uuid
+        approved_by:
+          type: string
+        approved_on:
+          type: string
+          format: date
+        expires_on:
+          type: [string, 'null']
+          format: date
+        revoked_at:
+          type: [string, 'null']
+          format: date-time
+        active:
+          type: boolean
+    ApprovalCreate:
+      type: object
+      required: [approved_by, approved_on, evidence_media_id]
+      description: Exactly one of project_version_id or proof_item_version_id.
+      oneOf:
+        - required: [project_version_id]
+          properties:
+            proof_item_version_id:
+              type: 'null'
+        - required: [proof_item_version_id]
+          properties:
+            project_version_id:
+              type: 'null'
+      properties:
+        project_version_id:
+          type: [string, 'null']
+          format: uuid
+        proof_item_version_id:
+          type: [string, 'null']
+          format: uuid
+        approved_by:
+          type: string
+          minLength: 1
+          maxLength: 200
+        approved_on:
+          type: string
+          format: date
+        expires_on:
+          type: [string, 'null']
+          format: date
+        evidence_media_id:
+          type: string
+          format: uuid
+    ApprovalList:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Approval'
+        next_cursor:
+          type: [string, 'null']
+    Collection:
+      type: string
+      enum: [page-sections, services, service-categories, projects, proof-items, faqs, legal-pages, products, site-settings]
+    ContentStatus:
+      type: string
+      enum: [draft, in_review]
+    ContentItemSummary:
+      type: object
+      required: [id, collection, draft_state, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        collection:
+          $ref: '#/components/schemas/Collection'
+        slug:
+          type: [string, 'null']
+        key:
+          type: [string, 'null']
+        kind:
+          type: [string, 'null']
+          enum: [figure, testimonial, logo, null]
+        draft_state:
+          $ref: '#/components/schemas/ContentStatus'
+        draft_version_id:
+          type: [string, 'null']
+          format: uuid
+        published_version_id:
+          type: [string, 'null']
+          format: uuid
+        approval:
+          oneOf:
+            - $ref: '#/components/schemas/ApprovalSummary'
+            - type: 'null'
+        updated_at:
+          type: string
+          format: date-time
+        updated_by:
+          oneOf:
+            - $ref: '#/components/schemas/UserSummary'
+            - type: 'null'
+    ContentItemDetail:
+      allOf:
+        - $ref: '#/components/schemas/ContentItemSummary'
+        - type: object
+          properties:
+            draft:
+              oneOf:
+                - $ref: '#/components/schemas/ContentVersion'
+                - type: 'null'
+            published:
+              oneOf:
+                - $ref: '#/components/schemas/ContentVersion'
+                - type: 'null'
+    ContentVersionSummary:
+      type: object
+      required: [id, version_number, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        version_number:
+          type: integer
+        created_at:
+          type: string
+          format: date-time
+        created_by:
+          oneOf:
+            - $ref: '#/components/schemas/UserSummary'
+            - type: 'null'
+    ContentVersion:
+      allOf:
+        - $ref: '#/components/schemas/ContentVersionSummary'
+        - type: object
+          required: [data]
+          properties:
+            data:
+              $ref: '#/components/schemas/CollectionData'
+    ContentItemList:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ContentItemSummary'
+        next_cursor:
+          type: [string, 'null']
+    ContentVersionList:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ContentVersionSummary'
+        next_cursor:
+          type: [string, 'null']
+    ContentCreate:
+      type: object
+      required: [data]
+      properties:
+        slug:
+          type: [string, 'null']
+          maxLength: 160
+        key:
+          type: [string, 'null']
+        kind:
+          type: [string, 'null']
+          enum: [figure, testimonial, logo, null]
+        data:
+          $ref: '#/components/schemas/CollectionData'
+    ContentDraftUpdate:
+      type: object
+      required: [data]
+      properties:
+        data:
+          $ref: '#/components/schemas/CollectionData'
+        expected_version_id:
+          type: [string, 'null']
+          format: uuid
+    PublishRequest:
+      type: object
+      properties:
+        version_id:
+          type: [string, 'null']
+          format: uuid
+    RollbackRequest:
+      type: object
+      required: [version_id]
+      properties:
+        version_id:
+          type: string
+          format: uuid
+    ApproveVersionRequest:
+      type: object
+      required: [version_id]
+      properties:
+        version_id:
+          type: string
+          format: uuid
+    OrderItem:
+      type: object
+      required: [id, position]
+      properties:
+        id:
+          type: string
+          format: uuid
+        position:
+          type: integer
+          minimum: 0
+    OrderRequest:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/OrderItem'
+    Media:
+      type: object
+      required: [id, bucket, object_key, original_filename, mime_type, byte_size, checksum, visibility, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        bucket:
+          type: string
+        object_key:
+          type: string
+        original_filename:
+          type: string
+        mime_type:
+          type: string
+        byte_size:
+          type: integer
+        width:
+          type: [integer, 'null']
+        height:
+          type: [integer, 'null']
+        checksum:
+          type: string
+        alt_text:
+          type: [string, 'null']
+        visibility:
+          type: string
+          enum: [public, private]
+        uploader:
+          oneOf:
+            - $ref: '#/components/schemas/UserSummary'
+            - type: 'null'
+        created_at:
+          type: string
+          format: date-time
+        deleted_at:
+          type: [string, 'null']
+          format: date-time
+    MediaUploadRequest:
+      type: object
+      required: [filename, mime_type, byte_size, visibility]
+      properties:
+        filename:
+          type: string
+        mime_type:
+          type: string
+        byte_size:
+          type: integer
+          minimum: 1
+        visibility:
+          type: string
+          enum: [public, private]
+    MediaUploadResponse:
+      type: object
+      required: [bucket, object_key, upload_url, method, headers, expires_at]
+      properties:
+        bucket:
+          type: string
+        object_key:
+          type: string
+        upload_url:
+          type: string
+          format: uri
+        method:
+          type: string
+          const: PUT
+        headers:
+          type: object
+          additionalProperties:
+            type: string
+        expires_at:
+          type: string
+          format: date-time
+    MediaCompleteRequest:
+      type: object
+      required: [bucket, object_key, original_filename, mime_type, byte_size, checksum, visibility]
+      properties:
+        bucket:
+          type: string
+        object_key:
+          type: string
+        original_filename:
+          type: string
+        mime_type:
+          type: string
+        byte_size:
+          type: integer
+          minimum: 1
+        checksum:
+          type: string
+        width:
+          type: [integer, 'null']
+        height:
+          type: [integer, 'null']
+        alt_text:
+          type: [string, 'null']
+        visibility:
+          type: string
+          enum: [public, private]
+    MediaPatch:
+      type: object
+      minProperties: 1
+      properties:
+        alt_text:
+          type: [string, 'null']
+        visibility:
+          type: string
+          enum: [public, private]
+    MediaList:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Media'
+        next_cursor:
+          type: [string, 'null']
+    SignedUrl:
+      type: object
+      required: [url, expires_at]
+      properties:
+        url:
+          type: string
+          format: uri
+        expires_at:
+          type: string
+          format: date-time
+    InviteCreate:
+      type: object
+      required: [email, role]
+      properties:
+        email:
+          type: string
+          format: email
+        role:
+          $ref: '#/components/schemas/UserRole'
+    UserPatch:
+      type: object
+      minProperties: 1
+      properties:
+        role:
+          $ref: '#/components/schemas/UserRole'
+        disabled:
+          type: boolean
+    AdminUserList:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminUser'
+        next_cursor:
+          type: [string, 'null']
+    AuditEntry:
+      type: object
+      required: [id, action, entity_type, summary, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        actor:
+          oneOf:
+            - $ref: '#/components/schemas/UserSummary'
+            - type: 'null'
+        action:
+          type: string
+        entity_type:
+          type: string
+        entity_id:
+          type: [string, 'null']
+          format: uuid
+        summary:
+          type: string
+        changes:
+          type: object
+          additionalProperties: true
+        ip_address:
+          type: [string, 'null']
+        user_agent:
+          type: [string, 'null']
+        created_at:
+          type: string
+          format: date-time
+    AuditList:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AuditEntry'
+        next_cursor:
+          type: [string, 'null']
+    ActionLink:
+      type: object
+      required: [label, href]
+      properties:
+        label:
+          type: string
+          minLength: 1
+        href:
+          type: string
+          minLength: 1
+    WorkStage:
+      type: object
+      required: [title, body]
+      properties:
+        title:
+          type: string
+          minLength: 1
+        body:
+          type: string
+          minLength: 1
+    HeroSectionPayload:
+      type: object
+      required: [section_key, headline]
+      properties:
+        section_key:
+          type: string
+          const: hero
+        headline:
+          type: string
+          minLength: 1
+        introduction:
+          type: [string, 'null']
+        primary_action:
+          oneOf:
+            - $ref: '#/components/schemas/ActionLink'
+            - type: 'null'
+        secondary_action:
+          oneOf:
+            - $ref: '#/components/schemas/ActionLink'
+            - type: 'null'
+        media_id:
+          type: [string, 'null']
+          format: uuid
+    ProofFiguresSectionPayload:
+      type: object
+      required: [section_key]
+      properties:
+        section_key:
+          type: string
+          const: proof_figures
+        heading:
+          type: [string, 'null']
+    ServicesSectionPayload:
+      type: object
+      required: [section_key]
+      properties:
+        section_key:
+          type: string
+          const: services
+        heading:
+          type: [string, 'null']
+        introduction:
+          type: [string, 'null']
+    NotSureSectionPayload:
+      type: object
+      required: [section_key, heading, body]
+      properties:
+        section_key:
+          type: string
+          const: not_sure
+        heading:
+          type: string
+          minLength: 1
+        body:
+          type: string
+          minLength: 1
+        action:
+          oneOf:
+            - $ref: '#/components/schemas/ActionLink'
+            - type: 'null'
+    FeaturedWorkSectionPayload:
+      type: object
+      required: [section_key]
+      properties:
+        section_key:
+          type: string
+          const: featured_work
+        heading:
+          type: [string, 'null']
+        introduction:
+          type: [string, 'null']
+    HowWeWorkSectionPayload:
+      type: object
+      required: [section_key]
+      properties:
+        section_key:
+          type: string
+          const: how_we_work
+        heading:
+          type: [string, 'null']
+        introduction:
+          type: [string, 'null']
+        stages:
+          type: array
+          maxItems: 4
+          items:
+            $ref: '#/components/schemas/WorkStage'
+        code_ownership_note:
+          type: [string, 'null']
+        security_note:
+          type: [string, 'null']
+        uk_hours_note:
+          type: [string, 'null']
+    AboutSectionPayload:
+      type: object
+      required: [section_key, body]
+      properties:
+        section_key:
+          type: string
+          const: about
+        heading:
+          type: [string, 'null']
+        body:
+          type: string
+          minLength: 1
+        media_id:
+          type: [string, 'null']
+          format: uuid
+    TestimonialsSectionPayload:
+      type: object
+      required: [section_key]
+      properties:
+        section_key:
+          type: string
+          const: testimonials
+        heading:
+          type: [string, 'null']
+        introduction:
+          type: [string, 'null']
+    FAQSectionPayload:
+      type: object
+      required: [section_key]
+      properties:
+        section_key:
+          type: string
+          const: faqs
+        heading:
+          type: [string, 'null']
+        introduction:
+          type: [string, 'null']
+    ContactSectionPayload:
+      type: object
+      required: [section_key]
+      properties:
+        section_key:
+          type: string
+          const: contact
+        heading:
+          type: [string, 'null']
+        introduction:
+          type: [string, 'null']
+        response_time_text:
+          type: [string, 'null']
+        what_happens_next:
+          type: [string, 'null']
+        calendar_link:
+          oneOf:
+            - $ref: '#/components/schemas/ActionLink'
+            - type: 'null'
+    SectionPayload:
+      oneOf:
+        - $ref: '#/components/schemas/HeroSectionPayload'
+        - $ref: '#/components/schemas/ProofFiguresSectionPayload'
+        - $ref: '#/components/schemas/ServicesSectionPayload'
+        - $ref: '#/components/schemas/NotSureSectionPayload'
+        - $ref: '#/components/schemas/FeaturedWorkSectionPayload'
+        - $ref: '#/components/schemas/HowWeWorkSectionPayload'
+        - $ref: '#/components/schemas/AboutSectionPayload'
+        - $ref: '#/components/schemas/TestimonialsSectionPayload'
+        - $ref: '#/components/schemas/FAQSectionPayload'
+        - $ref: '#/components/schemas/ContactSectionPayload'
+      discriminator:
+        propertyName: section_key
+        mapping:
+          hero: '#/components/schemas/HeroSectionPayload'
+          proof_figures: '#/components/schemas/ProofFiguresSectionPayload'
+          services: '#/components/schemas/ServicesSectionPayload'
+          not_sure: '#/components/schemas/NotSureSectionPayload'
+          featured_work: '#/components/schemas/FeaturedWorkSectionPayload'
+          how_we_work: '#/components/schemas/HowWeWorkSectionPayload'
+          about: '#/components/schemas/AboutSectionPayload'
+          testimonials: '#/components/schemas/TestimonialsSectionPayload'
+          faqs: '#/components/schemas/FAQSectionPayload'
+          contact: '#/components/schemas/ContactSectionPayload'
+    FigureProofPayload:
+      type: object
+      required: [kind, value, label]
+      properties:
+        kind:
+          type: string
+          const: figure
+        value:
+          type: string
+          minLength: 1
+        label:
+          type: string
+          minLength: 1
+        context:
+          type: [string, 'null']
+    TestimonialProofPayload:
+      type: object
+      required: [kind, quote, attribution_name]
+      properties:
+        kind:
+          type: string
+          const: testimonial
+        quote:
+          type: string
+          minLength: 1
+        attribution_name:
+          type: string
+          minLength: 1
+        attribution_role:
+          type: [string, 'null']
+        attribution_organisation:
+          type: [string, 'null']
+    LogoProofPayload:
+      type: object
+      required: [kind, organisation_name]
+      properties:
+        kind:
+          type: string
+          const: logo
+        organisation_name:
+          type: string
+          minLength: 1
+        website_url:
+          type: [string, 'null']
+    ProofPayload:
+      oneOf:
+        - $ref: '#/components/schemas/FigureProofPayload'
+        - $ref: '#/components/schemas/TestimonialProofPayload'
+        - $ref: '#/components/schemas/LogoProofPayload'
+      discriminator:
+        propertyName: kind
+        mapping:
+          figure: '#/components/schemas/FigureProofPayload'
+          testimonial: '#/components/schemas/TestimonialProofPayload'
+          logo: '#/components/schemas/LogoProofPayload'
+    ProjectMediaInput:
+      type: object
+      required: [media_id, role, sort_order]
+      properties:
+        media_id:
+          type: string
+          format: uuid
+        role:
+          type: string
+          enum: [cover, screenshot]
+        sort_order:
+          type: integer
+          minimum: 0
+    PageSectionData:
+      type: object
+      required: [collection, payload]
+      properties:
+        collection:
+          type: string
+          const: page-sections
+        payload:
+          $ref: '#/components/schemas/SectionPayload'
+    ServiceData:
+      type: object
+      required: [collection, category_id, title, short_description]
+      properties:
+        collection:
+          type: string
+          const: services
+        category_id:
+          type: string
+          format: uuid
+        title:
+          type: string
+          minLength: 1
+        short_description:
+          type: string
+          minLength: 1
+        long_description:
+          type: [string, 'null']
+        icon_media_id:
+          type: [string, 'null']
+          format: uuid
+    ServiceCategoryData:
+      type: object
+      required: [collection, name]
+      properties:
+        collection:
+          type: string
+          const: service-categories
+        name:
+          type: string
+          minLength: 1
+        description:
+          type: [string, 'null']
+    ProjectData:
+      type: object
+      required: [collection, title, client_need, work_done, technologies, media]
+      properties:
+        collection:
+          type: string
+          const: projects
+        title:
+          type: string
+          minLength: 1
+        client_need:
+          type: string
+          minLength: 1
+        work_done:
+          type: string
+          minLength: 1
+        result:
+          type: [string, 'null']
+        technologies:
+          type: array
+          items:
+            type: string
+        service_category_id:
+          type: [string, 'null']
+          format: uuid
+        media:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProjectMediaInput'
+    ProofItemData:
+      type: object
+      required: [collection, payload]
+      properties:
+        collection:
+          type: string
+          const: proof-items
+        media_id:
+          type: [string, 'null']
+          format: uuid
+        payload:
+          $ref: '#/components/schemas/ProofPayload'
+    FaqData:
+      type: object
+      required: [collection, question, answer]
+      properties:
+        collection:
+          type: string
+          const: faqs
+        question:
+          type: string
+          minLength: 1
+        answer:
+          type: string
+          minLength: 1
+    LegalPageData:
+      type: object
+      required: [collection, title, body, effective_on]
+      properties:
+        collection:
+          type: string
+          const: legal-pages
+        title:
+          type: string
+          minLength: 1
+        body:
+          type: string
+          minLength: 1
+          description: Markdown; render through a sanitizer.
+        effective_on:
+          type: string
+          format: date
+    ProductData:
+      type: object
+      required: [collection, name, summary]
+      properties:
+        collection:
+          type: string
+          const: products
+        name:
+          type: string
+          minLength: 1
+        summary:
+          type: string
+          minLength: 1
+        description:
+          type: [string, 'null']
+        cover_media_id:
+          type: [string, 'null']
+          format: uuid
+    SiteSettingsData:
+      type: object
+      required:
+        - collection
+        - legal_name
+        - country_of_incorporation
+        - geographic_address
+        - contact_email
+        - working_hours
+        - footer_links
+        - seo_defaults
+      properties:
+        collection:
+          type: string
+          const: site-settings
+        legal_name:
+          type: string
+          minLength: 1
+        country_of_incorporation:
+          type: string
+          minLength: 1
+        geographic_address:
+          type: string
+          minLength: 1
+        contact_email:
+          type: string
+          format: email
+        phone:
+          type: [string, 'null']
+        home_registry:
+          type: [string, 'null']
+        registration_number:
+          type: [string, 'null']
+        head_office_location:
+          type: [string, 'null']
+        legal_form:
+          type: [string, 'null']
+        limited_liability_status:
+          type: [string, 'null']
+        insolvency_information:
+          type: [string, 'null']
+        vat_number:
+          type: [string, 'null']
+        working_hours:
+          type: array
+          items:
+            $ref: '#/components/schemas/WorkingHour'
+        footer_links:
+          type: array
+          items:
+            $ref: '#/components/schemas/FooterLink'
+        seo_defaults:
+          $ref: '#/components/schemas/SEODefaults'
+    CollectionData:
+      oneOf:
+        - $ref: '#/components/schemas/PageSectionData'
+        - $ref: '#/components/schemas/ServiceData'
+        - $ref: '#/components/schemas/ServiceCategoryData'
+        - $ref: '#/components/schemas/ProjectData'
+        - $ref: '#/components/schemas/ProofItemData'
+        - $ref: '#/components/schemas/FaqData'
+        - $ref: '#/components/schemas/LegalPageData'
+        - $ref: '#/components/schemas/ProductData'
+        - $ref: '#/components/schemas/SiteSettingsData'
+      discriminator:
+        propertyName: collection
+        mapping:
+          page-sections: '#/components/schemas/PageSectionData'
+          services: '#/components/schemas/ServiceData'
+          service-categories: '#/components/schemas/ServiceCategoryData'
+          projects: '#/components/schemas/ProjectData'
+          proof-items: '#/components/schemas/ProofItemData'
+          faqs: '#/components/schemas/FaqData'
+          legal-pages: '#/components/schemas/LegalPageData'
+          products: '#/components/schemas/ProductData'
+          site-settings: '#/components/schemas/SiteSettingsData'

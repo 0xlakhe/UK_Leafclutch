@@ -1,0 +1,478 @@
+# Phase 1 API contract
+
+Status: draft for review, 28 November 2026.
+
+`Backend/docs/openapi.yaml` is the machine-readable contract. This document explains the decisions behind it: conventions, roles, endpoint catalogue, collection fields, enquiry flow and examples. `Backend/docs/schema.md` remains authoritative for the data model. If the OpenAPI and this guide disagree, fix both together before implementing; do not implement from memory.
+
+## 1. Conventions
+
+- Base path: `/api/v1`. Health checks stay at `/health` and `/health/ready` for the host.
+- JSON only, UTF-8, `snake_case` fields. IDs are UUIDv7 strings. Timestamps are RFC 3339 UTC (`2026-11-28T12:00:00Z`); dates are `YYYY-MM-DD`. Slugs are lowercase hyphenated strings.
+- The browser calls the Next.js origin. Next.js rewrites `/api/v1/*` to the mentor-owned FastAPI host via `API_ORIGIN`. The frontend never receives a database credential or a Supabase Data API key.
+- Public endpoints return published content only. Admin endpoints require a session and a server-side role check. Enquiries are Admin-only.
+- Auth is the confirmed HttpOnly cookie transport: `__Host-leafclutch_session`, `Secure`, `HttpOnly`, `SameSite=Lax`, `Path=/`, no `Domain`. Session idle 12 hours, absolute 7 days.
+- State-changing auth and admin requests carry `X-CSRF-Token` and an allowed `Origin`/`Referer`. The token comes from `GET /auth/csrf` and the readable `__Host-leafclutch_csrf` cookie.
+- Every response carries `X-Request-ID`. Logs and Sentry use it; errors return it.
+- Additive changes are preferred. A removed or renamed field, changed type, or changed auth requirement is a breaking change and needs a new version. No `Idempotency-Key` store exists in Phase 1; publish and approval are guarded by state and unique constraints, and the enquiry form disables double-submit. Add an idempotency table if duplicate enquiries appear.
+- Draft writes use optimistic concurrency: send `If-Match: "<draft_version_id>"` or `expected_version_id` in the body. A stale write returns `409 version_conflict`.
+
+## 2. Auth and roles
+
+### 2.1 Staff auth flow
+
+1. An Admin invites a staff member by email and role. The invite link expires after 7 days.
+2. `GET /auth/invites/{token}` validates the invite and returns the email and role.
+3. `POST /auth/invites/accept` sets the name and password and returns a TOTP secret, an `otpauth://` URI, the recovery codes and a short-lived MFA challenge token. No session is created yet.
+4. `POST /auth/mfa/verify` with the challenge token and a TOTP code creates the session.
+5. Later sign-ins use `POST /auth/login`, which returns an MFA challenge, then `POST /auth/mfa/verify` or `POST /auth/mfa/recovery`.
+
+Passwords are Argon2id, minimum 12 characters. TOTP secrets are encrypted at rest with Fernet; the API never returns a stored secret after enrollment. Recovery codes are single-use and shown once. Password reset revokes every session for that user.
+
+### 2.2 Role matrix
+
+| Capability                                               | Public | Editor | Admin |
+| -------------------------------------------------------- | ------ | ------ | ----- |
+| Read public content                                      | Yes    | Yes    | Yes   |
+| Submit an enquiry                                        | Yes    | Yes    | Yes   |
+| Read admin content and preview drafts                    | No     | Yes    | Yes   |
+| Create/edit drafts, submit review, upload/replace media  | No     | Yes    | Yes   |
+| Publish, unpublish, rollback, delete content             | No     | No     | Yes   |
+| Record or revoke approvals, edit legal/product approvals | No     | No     | Yes   |
+| View/manage enquiries, notes, export, delete             | No     | No     | Yes   |
+| Invite/change/disable users                              | No     | No     | Yes   |
+| Edit site settings                                       | No     | No     | Yes   |
+| Read audit log                                           | No     | No     | Yes   |
+
+The server checks the role on every request. Hiding a button in the UI is not a permission. The last active Admin cannot be disabled or demoted; the database trigger is the final guard.
+
+### 2.3 Session responses
+
+`GET /auth/me` returns the user and session timestamps. A missing, expired, revoked or disabled-user session returns `401 unauthorized`. A signed-out visitor calling an admin endpoint gets `401`; a signed-in Editor calling an Admin-only endpoint gets `403`.
+
+## 3. Error model
+
+All errors use one shape:
+
+```json
+{
+  "error": {
+    "code": "validation_error",
+    "message": "Check the highlighted fields.",
+    "fields": {
+      "email": "Enter a valid email address."
+    },
+    "request_id": "01J8Z9Y6K4Q7M2N5P8R3T6V9WX"
+  }
+}
+```
+
+`fields` is omitted except for validation errors. `details` is an optional object for structured, non-secret follow-up data such as the current privacy version id or the enquiry fallback email. Validation returns all field errors together. Internal details, SQL and secrets never appear.
+
+| HTTP | Code                       | When                                                                                                           |
+| ---- | -------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| 400  | `malformed_request`      | Unparseable body or wrong content type.                                                                        |
+| 401  | `unauthorized`           | No session, expired session, bad credentials, invalid MFA.                                                     |
+| 403  | `forbidden`              | Wrong role or a disabled user.                                                                                 |
+| 403  | `csrf_failed`            | Missing or mismatched CSRF token.                                                                              |
+| 404  | `not_found`              | Unknown id, unpublished public content, or a resource the caller may not know exists.                          |
+| 409  | `version_conflict`       | Stale draft write.                                                                                             |
+| 409  | `invalid_state`          | Submit/publish/delete from a state that does not allow it.                                                     |
+| 409  | `approval_required`      | Project or proof publication without an active approval.                                                       |
+| 409  | `approval_expired`       | The approval has expired.                                                                                      |
+| 409  | `privacy_unavailable`    | The enquiry form has no published privacy notice to record.                                                    |
+| 409  | `privacy_notice_changed` | The submitted privacy version is no longer current; the form must reload it.                                    |
+| 409  | `category_in_use`        | Category unpublish/delete/order blocked by a service or project.                                               |
+| 409  | `last_admin`             | Disabling or demoting the last active Admin.                                                                   |
+| 409  | `media_in_use`           | Deleting or exposing media that is still referenced.                                                           |
+| 422  | `validation_error`       | Field validation failed.                                                                                       |
+| 429  | `rate_limited`           | Rate limit hit; includes `Retry-After`.                                                                      |
+| 503  | `dependency_unavailable` | Database, email enqueue or another dependency failed; the enquiry response includes `details.fallback_email`. |
+| 500  | `internal_error`         | Unexpected failure; request id only.                                                                           |
+
+Public unpublished content returns `404`, not `403`, so drafts are not disclosed.
+
+## 4. Endpoint catalogue
+
+### 4.1 Health
+
+| Method | Path              | Auth | Success                    | Notes                                        |
+| ------ | ----------------- | ---- | -------------------------- | -------------------------------------------- |
+| GET    | `/health`       | None | `200 {"status":"ok"}`    | Liveness.                                    |
+| GET    | `/health/ready` | None | `200 {"status":"ready"}` | Checks the database; `503` when not ready. |
+
+### 4.2 Auth
+
+| Method | Path                             | Auth           | Success                                             | Notes                                                           |
+| ------ | -------------------------------- | -------------- | --------------------------------------------------- | --------------------------------------------------------------- |
+| GET    | `/api/v1/auth/csrf`            | None           | `200 {"csrf_token":"..."}`                        | Sets the readable CSRF cookie; rate-limited.                    |
+| GET    | `/api/v1/auth/invites/{token}` | None           | `200 {email, role, expires_at}`                   | Validates the invite; `404`/`410` when invalid or expired.  |
+| POST   | `/api/v1/auth/invites/accept`  | CSRF           | `201 {challenge_token, mfa_enrollment}`           | Sets name and password, returns TOTP secret/URI and recovery codes once. |
+| POST   | `/api/v1/auth/login`           | CSRF           | `200 {mfa_required, challenge_token, expires_at}` | Generic `401` for bad credentials; no account enumeration.    |
+| POST   | `/api/v1/auth/mfa/verify`      | CSRF + challenge | `200 {user}`                                    | Sets the session cookie; consumes the challenge.                |
+| POST   | `/api/v1/auth/mfa/recovery`    | CSRF + challenge | `200 {user}`                                    | Consumes a recovery code and sets the session.                  |
+| GET    | `/api/v1/auth/me`              | Session        | `200 {user, session}`                             | Current staff user.                                             |
+| POST   | `/api/v1/auth/logout`          | Session + CSRF | `204`                                             | Revokes the session and clears the cookie.                      |
+| POST   | `/api/v1/auth/password/forgot` | CSRF           | `202 {status:"accepted"}`                         | Always accepted; sends a reset email if the account exists.     |
+| POST   | `/api/v1/auth/password/reset`  | CSRF + token   | `204`                                             | Sets a new password and revokes every session.                  |
+| POST   | `/api/v1/auth/password/change` | Session + CSRF | `204`                                             | Requires the current password; revokes other sessions.          |
+
+`mfa_enrollment` shape:
+
+```json
+{
+  "secret": "BASE32SECRET",
+  "otpauth_uri": "otpauth://totp/...",
+  "recovery_codes": ["xxxx-xxxx", "yyyy-yyyy"]
+}
+```
+
+The secret and recovery codes are returned once. The caller must treat them as one-time secrets and never log them.
+
+### 4.3 Public content
+
+| Method | Path                           | Auth | Success                    | Cache                                                       |
+| ------ | ------------------------------ | ---- | -------------------------- | ----------------------------------------------------------- |
+| GET    | `/api/v1/public/site`        | None | `200 SiteSettingsPublic` | `public, s-maxage=60, stale-while-revalidate=300` + ETag. |
+| GET    | `/api/v1/public/landing`     | None | `200 Landing`            | Same.                                                       |
+| GET    | `/api/v1/public/legal/{key}` | None | `200 LegalPage`          | Same; `404` when unpublished.                             |
+
+`GET /public/site` returns contact details, working hours, legal company details, footer links, legal-page links, the current privacy notice reference and SEO defaults. It is the shared layout source; it contains no drafts.
+
+`GET /public/landing` returns the published page sections in order plus the published, approved, unexpired service categories/services, featured projects (up to six, by published order), proof figures, testimonials, client logos and FAQs. It does not duplicate contact/legal details; those live in `/public/site`.
+
+`GET /public/legal/{key}` accepts `privacy|cookies|terms|accessibility`, returns the published version, and `404`s for an unpublished key. `body` is Markdown (CommonMark).
+
+Public media references use:
+
+```json
+{
+  "id": "uuid",
+  "url": "https://...",
+  "alt": "Descriptive alt text",
+  "width": 1200,
+  "height": 800
+}
+```
+
+Only public, non-deleted media appears. Private evidence never appears in public payloads.
+
+### 4.4 Public enquiries
+
+| Method | Path                         | Auth | Success                       | Notes                                                                 |
+| ------ | ---------------------------- | ---- | ----------------------------- | --------------------------------------------------------------------- |
+| POST   | `/api/v1/public/enquiries` | None | `201 {"status":"received"}` | Stores before email; outbox enqueues confirmation and internal alert. |
+
+Request:
+
+```json
+{
+  "name": "Alex Example",
+  "email": "alex@example.co.uk",
+  "company": "Example Ltd",
+  "service_id": "uuid-or-null",
+  "message": "We need a new website.",
+  "consent": true,
+  "consent_notice_version_id": "uuid",
+  "source_page": "/",
+  "honeypot": "",
+  "turnstile_token": "token"
+}
+```
+
+Rules:
+
+- `name`, `email`, `message`, `consent`, `consent_notice_version_id`, `source_page` and `turnstile_token` are required. `company` is optional. `service_id` is nullable so the form can record “Not sure”; when it is null the server stores the label “Not sure”. A published service id is snapshotted as `service_label`.
+- `service_id` must be a published service; the server snapshots `service_label` so later changes do not rewrite the enquiry.
+- `consent_notice_version_id` must be the currently published privacy legal-page version. If no privacy notice is published, return `409 privacy_unavailable`; if the submitted version is stale, return `409 privacy_notice_changed` with `details.current_version_id` so the form can reload. The server stores the version label snapshot.
+- The honeypot must be empty. A filled honeypot gets a generic success response without storage; do not reveal the trap.
+- Turnstile is verified server-side. A failed token returns `400 turnstile_failed` with a generic message.
+- The enquiry is committed before any email is attempted. The outbox sends a visitor confirmation and an internal alert. The internal alert contains the name, service and an admin link, never the full message.
+- If persistence fails, return `503 dependency_unavailable` with `details.fallback_email`. If the enquiry is stored but email enqueue fails, the outbox retry handles it; the response remains success only when the enquiry and enqueue transaction completed.
+- No IP address or user agent is stored on the enquiry. Rate limits may use short-lived, non-enquiry counters.
+- Initial limits: 3 submissions per 10 minutes per IP and 10 per day per email. Tune after launch. `429` includes `Retry-After`.
+
+### 4.5 Admin content
+
+All admin content routes require a session. Editors may read, create/edit drafts, submit review and preview. Admin-only actions are marked.
+
+| Method | Path                                                      | Role         | Success                      | Notes                                                         |
+| ------ | --------------------------------------------------------- | ------------ | ---------------------------- | ------------------------------------------------------------- |
+| GET    | `/api/v1/admin/content/{collection}`                            | Editor/Admin | `200 {items, next_cursor}` | Filters: `status`, `q`, `category_id`, `kind`.        |
+| POST   | `/api/v1/admin/content/{collection}`                            | Editor/Admin | `201 ContentItemDetail`    | Not for fixed collections. Creates identity + draft.          |
+| GET    | `/api/v1/admin/content/{collection}/{id}`                       | Editor/Admin | `200 ContentItemDetail`    | Includes draft, published and version summary.                |
+| PUT    | `/api/v1/admin/content/{collection}/{id}/draft`                 | Editor/Admin | `200 ContentVersion`       | New immutable version; `If-Match` required.                 |
+| POST   | `/api/v1/admin/content/{collection}/{id}/submit`                | Editor/Admin | `200 ContentItemDetail`    | Sets `in_review`; rejects an empty draft.                   |
+| POST   | `/api/v1/admin/content/{collection}/{id}/publish`               | Admin        | `200 ContentItemDetail`    | Approval/category/legal/product gates apply.                  |
+| POST   | `/api/v1/admin/content/{collection}/{id}/unpublish`             | Admin        | `200 ContentItemDetail`    | Clears published pointer, clones live into a draft.           |
+| POST   | `/api/v1/admin/content/{collection}/{id}/rollback`              | Admin        | `200 ContentItemDetail`    | Republish an older version; gates apply.                      |
+| GET    | `/api/v1/admin/content/{collection}/{id}/versions`              | Editor/Admin | `200 {items, next_cursor}` | Version metadata, newest first.                               |
+| GET    | `/api/v1/admin/content/{collection}/{id}/versions/{version_id}` | Editor/Admin | `200 ContentVersion`       | Full immutable version.                                       |
+| DELETE | `/api/v1/admin/content/{collection}/{id}`                       | Admin        | `204`                      | Soft delete; fixed/legal pages refuse.                        |
+| POST   | `/api/v1/admin/content/{collection}/order`                      | Admin        | `200 {items}`              | Collection-level published order; fixed page sections refuse. |
+
+Generic item shape:
+
+```json
+{
+  "id": "uuid",
+  "collection": "services",
+  "slug": "web-development",
+  "key": null,
+  "kind": null,
+  "draft_state": "draft",
+  "draft_version_id": "uuid",
+  "published_version_id": "uuid-or-null",
+  "draft": {
+    "id": "uuid",
+    "version_number": 3,
+    "created_at": "2026-11-28T12:00:00Z",
+    "created_by": {"id": "uuid", "name": "Staff name"},
+    "data": {
+      "collection": "services",
+      "category_id": "uuid",
+      "title": "Web development",
+      "short_description": "Outcome-led description",
+      "long_description": null,
+      "icon_media_id": null
+    }
+  },
+  "published": null,
+  "approval": null,
+  "updated_at": "2026-11-28T12:00:00Z",
+  "updated_by": {"id": "uuid", "name": "Staff name"}
+}
+```
+
+`approval` is present for project and proof versions: `{id, approved_by, approved_on, expires_on, revoked_at, active}`. `published_at` is not a database column; the UI reads the published version’s creation time and the audit event for the publish moment.
+
+Collection rules:
+
+| Collection             | Identity               | Create | Delete | Order            | Publish gate                                                                |
+| ---------------------- | ---------------------- | ------ | ------ | ---------------- | --------------------------------------------------------------------------- |
+| `page-sections`      | Fixed key, 10 seeded   | No     | No     | No (fixed order) | Published section only.                                                     |
+| `services`           | Slug                   | Yes    | Soft   | Yes              | Category must be published.                                                 |
+| `service-categories` | Slug                   | Yes    | Soft   | Yes              | Cannot unpublish/delete while a published service or project references it. |
+| `projects`           | Slug                   | Yes    | Soft   | Yes              | Active, unexpired approval on the version.                                  |
+| `proof-items`        | Kind fixed on identity | Yes    | Soft   | Yes              | Active, unexpired approval on the version.                                  |
+| `faqs`               | None                   | Yes    | Soft   | Yes              | None.                                                                       |
+| `legal-pages`        | Fixed key, 4 seeded    | No     | No     | No               | Approver must differ from author; approval pair required.                   |
+| `products`           | Slug                   | Yes    | Soft   | Yes              | `approved_for_uk` true with approver and timestamp.                       |
+| `site-settings`      | Singleton `site`     | No     | No     | No               | Published settings only.                                                    |
+
+Every collection `data` object carries `collection`, the discriminator used by the OpenAPI union and the Pydantic `CollectionData` models. It must match the path; the server rejects a mismatch with `422 validation_error`.
+
+Collection data fields (the version `data` object):
+
+| Collection             | Fields                                                                                                                                                       |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `page-sections`      | `payload` validated by the section-key Pydantic union.                                                                                                     |
+| `services`           | `category_id`, `title`, `short_description`, `long_description`, `icon_media_id`.                                                                  |
+| `service-categories` | `name`, `description`.                                                                                                                                   |
+| `projects`           | `title`, `client_need`, `work_done`, `result`, `technologies`, `service_category_id`, `media` (`[{media_id, role, sort_order}]`, role `cover |
+| `proof-items`        | `media_id`, `payload` validated by the kind union. `kind` is on the identity and immutable.                                                            |
+| `faqs`               | `question`, `answer`.                                                                                                                                    |
+| `legal-pages`        | `title`, `body` (Markdown), `effective_on`. Author comes from the session; approver fields come from the approve action.                               |
+| `products`           | `name`, `summary`, `description`, `cover_media_id`; approval fields are read-only and set by the approve action.                                     |
+| `site-settings`      | Company/contact/legal fields, `working_hours`, `footer_links`, `seo_defaults` as in `schema.md`.                                                     |
+
+Fixed collections (`page-sections`, `legal-pages`, `site-settings`) are seeded identities. `POST` is rejected by the create model with `422 validation_error`; `DELETE` and `/order` return `409 invalid_state`. `legal-pages` cannot be deleted because the four keys are legal obligations.
+
+### 4.6 Staff approval of legal pages and products
+
+| Method | Path                                       | Role  | Success                   | Notes                                                                                                                                           |
+| ------ | ------------------------------------------ | ----- | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| POST   | `/api/v1/admin/legal-pages/{id}/approve` | Admin | `200 ContentItemDetail` | Body `{version_id}`. Creates a new version cloned from that draft with `approver_id` and `approved_at`; approver must differ from author. |
+| POST   | `/api/v1/admin/products/{id}/approve`    | Admin | `200 ContentItemDetail` | Body `{version_id}`. Creates a new version with `approved_for_uk`, `approved_by_user_id` and `approved_at`.                             |
+
+Approval never mutates an immutable version. The approve action clones the chosen draft, records the approval fields on the clone, points the draft at the clone, and returns it. Publish then applies the normal gate.
+
+### 4.7 Client proof approvals
+
+| Method | Path                                    | Role         | Success                      | Notes                                                                                        |
+| ------ | --------------------------------------- | ------------ | ---------------------------- | -------------------------------------------------------------------------------------------- |
+| GET    | `/api/v1/admin/approvals`             | Editor/Admin | `200 {items, next_cursor}` | Filters: `project_version_id`, `proof_item_version_id`, `status=active                   |
+| POST   | `/api/v1/admin/approvals`             | Admin        | `201 Approval`             | Exactly one of the two version ids; private evidence media; one active approval per version. |
+| POST   | `/api/v1/admin/approvals/{id}/revoke` | Admin        | `200 Approval`             | Sets `revoked_at`; the public item hides immediately.                                      |
+
+Request:
+
+```json
+{
+  "project_version_id": "uuid-or-null",
+  "proof_item_version_id": "uuid-or-null",
+  "approved_by": "Client contact name",
+  "approved_on": "2026-11-28",
+  "expires_on": "2027-11-28",
+  "evidence_media_id": "uuid"
+}
+```
+
+`expires_on` may be null when the permission has no expiry. `approved_on` cannot be after `expires_on`. Evidence must be live private media; a public or deleted file returns `422`.
+
+### 4.8 Admin media
+
+| Method | Path                                    | Role         | Success                                                               | Notes                                                               |
+| ------ | --------------------------------------- | ------------ | --------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| POST   | `/api/v1/admin/media/uploads`         | Editor/Admin | `201 {bucket, object_key, upload_url, method, headers, expires_at}` | Generates a short-lived direct upload to Supabase Storage.          |
+| POST   | `/api/v1/admin/media`                 | Editor/Admin | `201 Media`                                                         | Completes the upload with metadata; public images require alt text. |
+| GET    | `/api/v1/admin/media`                 | Editor/Admin | `200 {items, next_cursor}`                                          | Filters `q`, `visibility`.                                      |
+| GET    | `/api/v1/admin/media/{id}`            | Editor/Admin | `200 Media`                                                         | Includes usage summary where cheap.                                 |
+| PATCH  | `/api/v1/admin/media/{id}`            | Editor/Admin | `200 Media`                                                         | Alt text and visibility; private evidence cannot become public.     |
+| DELETE | `/api/v1/admin/media/{id}`            | Admin        | `204`                                                               | Soft delete; `409 media_in_use` when referenced.                  |
+| GET    | `/api/v1/admin/media/{id}/signed-url` | Editor/Admin | `200 {url, expires_at}`                                             | Private media only; short-lived.                                    |
+
+Public media uses its public URL. Private proof evidence is available only through the signed URL endpoint after a session check.
+
+Upload limits (initial, configurable):
+
+- Public images: `image/jpeg`, `image/png`, `image/webp` or `image/avif`, up to 10 MB; alt text required.
+- Private evidence: `application/pdf`, up to 20 MB.
+- SVG, HTML and executable content are rejected. Limits are checked on the upload request and again on completion.
+- Replace means upload a new media object and point the content version at it; there is no in-place overwrite. Delete the old object once nothing references it.
+
+### 4.9 Admin enquiries
+
+| Method | Path                                   | Role  | Success                      | Notes                                                         |
+| ------ | -------------------------------------- | ----- | ---------------------------- | ------------------------------------------------------------- |
+| GET    | `/api/v1/admin/enquiries`            | Admin | `200 {items, next_cursor}` | Filters `status`, `q`, `from`, `to`.                  |
+| GET    | `/api/v1/admin/enquiries/{id}`       | Admin | `200 EnquiryDetail`        | Includes notes.                                               |
+| PATCH  | `/api/v1/admin/enquiries/{id}`       | Admin | `200 EnquiryDetail`        | `status`, `first_replied_at`.                             |
+| POST   | `/api/v1/admin/enquiries/{id}/notes` | Admin | `201 EnquiryNote`          | Append-only internal note; author from the session.           |
+| GET    | `/api/v1/admin/enquiries/export`     | Admin | `200 text/csv`             | Same filters; no cache.                                       |
+| DELETE | `/api/v1/admin/enquiries/{id}`       | Admin | `204`                      | Hard delete; notes and outbox rows cascade; audit entry only. |
+
+Enquiries are personal data. The list and detail responses are never cached. `first_replied_at` is set manually and must not be before `created_at`. Export and delete are audited without copying message contents into the audit row.
+
+### 4.10 Admin users
+
+| Method | Path                                        | Role  | Success                      | Notes                                                                  |
+| ------ | ------------------------------------------- | ----- | ---------------------------- | ---------------------------------------------------------------------- |
+| GET    | `/api/v1/admin/users`                     | Admin | `200 {items, next_cursor}` | No password or TOTP fields.                                            |
+| GET    | `/api/v1/admin/users/{id}`                | Admin | `200 AdminUser`            | Includes role, disabled state, MFA status and last sign-in.            |
+| POST   | `/api/v1/admin/users/invites`             | Admin | `201 Invite`               | `{email, role}`; the invitee supplies `name` on accept; sends the 7-day invite; `409` for an active user. |
+| POST   | `/api/v1/admin/users/invites/{id}/resend` | Admin | `202`                      | Re-sends an unexpired invite.                                          |
+| PATCH  | `/api/v1/admin/users/{id}`                | Admin | `200 AdminUser`            | `role`, `disabled`; last-Admin guard; disabling revokes sessions.  |
+| POST   | `/api/v1/admin/users/{id}/password-reset` | Admin | `202`                      | Sends a reset email; no delete endpoint.                               |
+
+### 4.11 Admin audit
+
+| Method | Path                    | Role  | Success                      | Notes                                                                                                  |
+| ------ | ----------------------- | ----- | ---------------------------- | ------------------------------------------------------------------------------------------------------ |
+| GET    | `/api/v1/admin/audit` | Admin | `200 {items, next_cursor}` | Filters `actor_id`, `entity_type`, `entity_id`, `from`, `to`; read-only; 12-month retention. |
+
+Audit `action` vocabulary (append-only; new actions are additive):
+
+| Action | When |
+|---|---|
+| `auth.sign_in`, `auth.sign_in_failed`, `auth.sign_out` | Staff sign-in outcomes and sign-out. |
+| `user.invite`, `user.accept`, `user.role_change`, `user.disable` | Staff account lifecycle. |
+| `content.create`, `content.draft`, `content.submit`, `content.publish`, `content.unpublish`, `content.rollback`, `content.delete`, `content.order` | Editorial lifecycle. |
+| `approval.record`, `approval.revoke` | Client proof approval changes. |
+| `legal.approve`, `product.approve` | Staff approval of legal pages and products. |
+| `media.upload`, `media.update`, `media.delete` | Media changes. |
+| `enquiry.status`, `enquiry.note`, `enquiry.delete` | Enquiry handling; never the message or note body. |
+
+`summary` and `changes` carry metadata only. They never contain enquiry contents, note bodies, password hashes, TOTP secrets, tokens or recovery codes.
+
+### 4.12 Preview
+
+| Method | Path                                        | Role         | Success                   | Notes                                                                 |
+| ------ | ------------------------------------------- | ------------ | ------------------------- | --------------------------------------------------------------------- |
+| GET    | `/api/v1/admin/preview/{collection}/{id}` | Editor/Admin | `200 ContentItemDetail` | Draft render; `Cache-Control: no-store`, `X-Robots-Tag: noindex`. |
+
+Preview is authenticated. There is no public share token in Phase 1.
+
+## 5. Caching, rate limits and headers
+
+- Public content: ETag and `Cache-Control: public, s-maxage=60, stale-while-revalidate=300`. `If-None-Match` returns `304`.
+- Admin, auth, enquiries, preview and signed URLs: `Cache-Control: no-store`; admin/preview also `X-Robots-Tag: noindex`.
+- Publishing calls a private Next.js revalidate endpoint with a shared secret. The 60-second TTL is the fallback that keeps the PRD one-minute rule.
+- Rate limits return `429`, `Retry-After`, and `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`. Initial auth limits: 5 login attempts per 15 minutes per email and IP; 5 MFA attempts per 10 minutes per challenge; 3 password resets per hour per email and IP. Admin mutations: 120 per minute per session. Tune after launch.
+- CORS is unnecessary behind the Next.js proxy. If a direct origin is ever used, allow only the app origin with credentials; never `*`.
+- Security headers (CSP, HSTS, no framing, no MIME sniffing, strict referrer) belong at the Next.js/Vercel edge and the FastAPI host; the contract assumes both enforce them.
+
+## 6. Examples
+
+### 6.1 Sign-in
+
+```http
+POST /api/v1/auth/login
+Content-Type: application/json
+
+{"email":"admin@example.org","password":"correct horse battery staple"}
+```
+
+```http
+200 OK
+{"mfa_required":true,"challenge_token":"...","expires_at":"2026-11-28T12:05:00Z"}
+```
+
+```http
+POST /api/v1/auth/mfa/verify
+Content-Type: application/json
+
+{"challenge_token":"...","code":"123456"}
+```
+
+```http
+200 OK
+Set-Cookie: __Host-leafclutch_session=...; Path=/; Secure; HttpOnly; SameSite=Lax
+{"user":{"id":"...","name":"Admin name","email":"admin@example.org","role":"Admin"}}
+```
+
+### 6.2 Validation error
+
+```http
+422 Unprocessable Entity
+{"error":{"code":"validation_error","message":"Check the highlighted fields.","fields":{"email":"Enter a valid email address."},"request_id":"..."}}
+```
+
+### 6.3 Enquiry success and rate limit
+
+```http
+201 Created
+{"status":"received"}
+```
+
+```http
+429 Too Many Requests
+Retry-After: 300
+{"error":{"code":"rate_limited","message":"Please wait a few minutes before trying again.","request_id":"..."}}
+```
+
+### 6.4 Publish without approval
+
+```http
+409 Conflict
+{"error":{"code":"approval_required","message":"This project needs an active, unexpired approval before it can be published.","request_id":"..."}}
+```
+
+### 6.5 Public landing shape
+
+```json
+{
+  "seo": {"meta_title": "...", "meta_description": "...", "default_social_image_media_id": null},
+  "sections": [
+    {"key": "hero", "position": 1, "payload": {"section_key": "hero", "headline": "...", "introduction": "..."}}
+  ],
+  "services": [
+    {"category": {"id": "...", "slug": "web", "name": "Web"}, "items": [{"id": "...", "slug": "web-development", "title": "Web development", "short_description": "..."}]}
+  ],
+  "featured_projects": [],
+  "proof_figures": [],
+  "testimonials": [],
+  "client_logos": [],
+  "faqs": []
+}
+```
+
+## 7. Open items and limitations
+
+- **D-3:** the `products` entity exists, but no product is published until the decision is confirmed.
+- **Email provider:** Resend is assumed; Postmark is the fallback. The outbox contract is provider-neutral.
+- **Rate-limit store:** the contract defines headers and thresholds; the implementation can use Cloudflare plus a small Postgres throttle table or managed Redis. No enquiry IP is stored.
+- **Idempotency:** no general key store in Phase 1. If duplicate enquiries become a real problem, add a small `idempotency_keys` table rather than pretending the API is idempotent.
+- **Google Workspace sign-in:** deferred (PRD Should, if approved); custom auth remains the Phase 1 path.
+- **Admin content payloads:** the version `data` shapes are the `CollectionData` discriminated union in `openapi.yaml`, mirrored by `app/schemas/admin_content.py`. `tests/test_openapi_contract.py` checks the union, envelopes, discriminators, anonymous operations and tags/responses.
+- **Frontend client:** the frontend team consumes `openapi.yaml`; client generation is outside this backend contract.
+- **Postman:** generate a collection from `openapi.yaml` when runnable examples are needed; do not hand-maintain a second contract.

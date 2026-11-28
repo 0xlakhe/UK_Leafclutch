@@ -16,7 +16,7 @@ TimeString = Annotated[str, StringConstraints(pattern=r"^(?:[01]\d|2[0-3]):[0-5]
 
 
 class PayloadModel(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
+    model_config = ConfigDict(extra="forbid")
 
 
 class ActionLink(PayloadModel):

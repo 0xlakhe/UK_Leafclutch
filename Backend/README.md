@@ -1,6 +1,6 @@
 # Leafclutch UK backend — Phase 1 foundation
 
-FastAPI, SQLAlchemy 2.0 async, Alembic and Pydantic v2. The only HTTP route is `GET /health`; there are no content, enquiry or auth endpoints yet. See [`docs/schema.md`](docs/schema.md) for the full schema, lifecycle, enforcement boundary and Supabase role setup.
+FastAPI, SQLAlchemy 2.0 async, Alembic and Pydantic v2. The only implemented HTTP route is `GET /health`; the Phase 1 contract for auth, content, enquiries and admin is in [`docs/api.md`](docs/api.md) and [`docs/openapi.yaml`](docs/openapi.yaml). See [`docs/schema.md`](docs/schema.md) for the full schema, lifecycle, enforcement boundary and Supabase role setup.
 
 ## Local setup
 
@@ -50,6 +50,7 @@ Store the printed value in the hosting secret manager as `TOTP_ENCRYPTION_KEY`; 
 - `AGENTS.md`: agent instructions for this backend.
 - `GLOSSARY.md`: the domain terms.
 - `docs/schema.md`, `docs/adr/`: the schema contract and architecture decisions.
+- `docs/api.md`, `docs/openapi.yaml`: the Phase 1 HTTP contract and machine-readable OpenAPI.
 - `app/models/`: all 31 SQLAlchemy tables.
 - `app/core/crypto.py`: Fernet encryption for the TOTP secret at rest.
 - `app/schemas/content.py`: strict section/proof JSONB unions and settings JSON models.
