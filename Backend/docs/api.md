@@ -137,15 +137,15 @@ Sign-in, TOTP verification, sign-out, password reset, cookie handling and CSRF p
 
 | Method | Path                           | Auth | Success                    | Cache                                                       |
 | ------ | ------------------------------ | ---- | -------------------------- | ----------------------------------------------------------- |
-| GET    | `/api/v1/public/site`        | None | `200 SiteSettingsPublic` | `public, s-maxage=60, stale-while-revalidate=300` + ETag. |
+| GET    | `/api/v1/public/site`        | None | `200 SiteSettingsPublic` | `public, s-maxage=60, stale-while-revalidate=300` + ETag; `404` when unpublished. |
 | GET    | `/api/v1/public/landing`     | None | `200 Landing`            | Same.                                                       |
-| GET    | `/api/v1/public/legal/{key}` | None | `200 LegalPage`          | Same; `404` when unpublished.                             |
+| GET    | `/api/v1/public/legal/{key}` | None | `200 LegalPage`          | Same; `404` when the key is unknown, unpublished or unapproved. |
 
-`GET /public/site` returns contact details, working hours, legal company details, footer links, legal-page links, the current privacy notice reference and SEO defaults. It is the shared layout source; it contains no drafts.
+`GET /public/site` returns contact details, working hours, legal company details (incorporation registry, registration number, head office, legal form, limited-liability status, insolvency information), footer links, legal-page links, the current privacy notice reference and SEO defaults. It is the shared layout source; it contains no drafts. It returns `404 not_found` when no site settings are published, so an unpublished singleton is never rendered. `privacy_notice` is `null` when no approved privacy notice is published, and `legal_pages` contains only published, approved pages in fixed key order.
 
-`GET /public/landing` returns the published page sections in order plus the published, approved, unexpired service categories/services, featured projects (up to six, by published order), proof figures, testimonials, client logos and FAQs. It does not duplicate contact/legal details; those live in `/public/site`.
+`GET /public/landing` returns the published page sections in fixed position order plus the published service categories with at least one published service, featured projects (up to six, by published order), proof figures, testimonials, client logos and FAQs. It does not duplicate contact/legal details; those live in `/public/site`. Project and proof items require an active, unexpired approval; expired, revoked and not-yet-approved records are omitted. Proof figures and testimonials with empty public content are omitted, as are logos without live public media. Unpublished sections are omitted, not returned empty.
 
-`GET /public/legal/{key}` accepts `privacy|cookies|terms|accessibility`, returns the published version, and `404`s for an unpublished key. `body` is Markdown (CommonMark).
+`GET /public/legal/{key}` accepts `privacy|cookies|terms|accessibility`, returns the published, approved version, and `404`s for an unknown key, an unpublished key, a soft-deleted page or a published pointer without staff approval. `body` is Markdown (CommonMark).
 
 Public media references use:
 
@@ -403,7 +403,7 @@ Preview is authenticated. There is no public share token in Phase 1.
 
 ## 5. Caching, rate limits and headers
 
-- Public content: ETag and `Cache-Control: public, s-maxage=60, stale-while-revalidate=300`. `If-None-Match` returns `304`.
+- Public content: ETag and `Cache-Control: public, s-maxage=60, stale-while-revalidate=300`. The ETag is derived from the exact response body, so identical content keeps the same validator and any published change produces a new one. `If-None-Match` uses weak comparison, accepts a comma-separated list or `*`, and a match returns `304` with the same ETag and cache header and no body. Error responses from the public reads are `no-store`, so a cached `404` cannot delay a newly published page.
 - Admin, auth, enquiries, preview and signed URLs: `Cache-Control: no-store`; admin/preview also `X-Robots-Tag: noindex`.
 - Publishing calls a private Next.js revalidate endpoint with a shared secret. The 60-second TTL is the fallback that keeps the PRD one-minute rule.
 - Rate limits return `429`, `Retry-After`, and `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`. Sign-in: the BFF allows 5 failed attempts per 15 minutes per email+IP, then a 15-minute backoff/lock; Supabase's built-in limits also apply. Password reset is throttled by the BFF and Supabase. `POST /auth/audit` is rate-limited per BFF secret. Admin mutations: 120 per minute per profile. Tune after launch.

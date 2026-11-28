@@ -559,3 +559,93 @@ def test_admin_user_lifecycle_contract(spec: dict) -> None:
         "/api/v1/admin/users/{id}/logout",
     }
     assert removed.isdisjoint(spec["paths"])
+
+
+def test_public_content_read_contract(spec: dict) -> None:
+    operations = {
+        "/api/v1/public/site": "NotFound",
+        "/api/v1/public/landing": None,
+        "/api/v1/public/legal/{key}": "NotFound",
+    }
+    for path, not_found in operations.items():
+        operation = spec["paths"][path]["get"]
+        assert operation["security"] == [], path
+        assert operation["tags"] == ["Public"], path
+        assert "304" in operation["responses"], path
+        assert set(operation["responses"]["200"]["headers"]) == {
+            "ETag",
+            "Cache-Control",
+        }, path
+        parameter_refs = {
+            item["$ref"]
+            for item in operation["parameters"]
+            if "$ref" in item
+        }
+        assert "#/components/parameters/IfNoneMatch" in parameter_refs, path
+        if not_found is not None:
+            assert operation["responses"]["404"]["$ref"] == (
+                f"#/components/responses/{not_found}"
+            ), path
+
+    legal = spec["paths"]["/api/v1/public/legal/{key}"]["get"]
+    legal_parameter = next(
+        item for item in legal["parameters"] if "$ref" in item
+        and item["$ref"].endswith("/LegalPageKey")
+    )
+    assert legal_parameter["$ref"] == "#/components/parameters/LegalPageKey"
+    assert spec["components"]["parameters"]["LegalPageKey"]["schema"]["enum"] == [
+        "privacy",
+        "cookies",
+        "terms",
+        "accessibility",
+    ]
+
+    schemas = spec["components"]["schemas"]
+    site = schemas["SiteSettingsPublic"]
+    assert {
+        "legal_name",
+        "country_of_incorporation",
+        "geographic_address",
+        "contact_email",
+        "phone",
+        "home_registry",
+        "registration_number",
+        "head_office_location",
+        "legal_form",
+        "limited_liability_status",
+        "insolvency_information",
+        "vat_number",
+        "working_hours",
+        "footer_links",
+        "legal_pages",
+        "privacy_notice",
+        "seo_defaults",
+    } <= set(site["properties"])
+    assert site["properties"]["privacy_notice"]["oneOf"][1] == {"type": "null"}
+    assert "privacy_notice" in site["required"]
+
+    landing = schemas["Landing"]
+    assert set(landing["required"]) == {
+        "seo",
+        "sections",
+        "services",
+        "featured_projects",
+        "proof_figures",
+        "testimonials",
+        "client_logos",
+        "faqs",
+    }
+    assert landing["properties"]["featured_projects"]["maxItems"] == 6
+    assert schemas["ServiceGroup"]["description"].startswith(
+        "A published category with at least one published service"
+    )
+
+    legal_page = schemas["LegalPage"]
+    assert set(legal_page["required"]) == {
+        "key",
+        "slug",
+        "title",
+        "body",
+        "version_number",
+        "effective_on",
+    }

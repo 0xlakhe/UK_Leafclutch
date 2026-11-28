@@ -93,7 +93,8 @@ def request_id(request: Request) -> str:
 
 
 def _headers(exc: APIError) -> dict[str, str]:
-    headers = dict(exc.headers or {})
+    headers = {"Cache-Control": "no-store"}
+    headers.update(exc.headers or {})
     if exc.status_code == 401:
         headers.setdefault("WWW-Authenticate", "Bearer")
     return headers
@@ -132,6 +133,7 @@ async def validation_error_handler(
         content=error_body(
             "validation_error", MESSAGES["validation_error"], request_id(request), fields=fields
         ),
+        headers={"Cache-Control": "no-store"},
     )
 
 
@@ -139,8 +141,10 @@ async def http_error_handler(request: Request, exc: Exception) -> JSONResponse:
     assert isinstance(exc, StarletteHTTPException)
     code = STATUS_CODES.get(exc.status_code, "internal_error")
     message = MESSAGES[code]
+    headers = {"Cache-Control": "no-store"}
+    headers.update(exc.headers or {})
     return JSONResponse(
         status_code=exc.status_code,
         content=error_body(code, message, request_id(request)),
-        headers=dict(exc.headers or {}),
+        headers=headers,
     )

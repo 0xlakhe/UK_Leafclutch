@@ -196,6 +196,11 @@ paths:
       tags: [Public]
       security: []
       summary: Public layout, contact, legal and SEO defaults
+      description: |
+        The single published site-settings version. Draft, deleted or missing
+        settings return 404, so the layout never renders unpublished company
+        details. `privacy_notice` is null when no approved privacy notice is
+        published; the enquiry form must then use its privacy-unavailable path.
       parameters:
         - $ref: '#/components/parameters/IfNoneMatch'
       responses:
@@ -214,11 +219,19 @@ paths:
                 $ref: '#/components/schemas/SiteSettingsPublic'
         '304':
           description: Not modified.
+        '404':
+          $ref: '#/components/responses/NotFound'
   /api/v1/public/landing:
     get:
       tags: [Public]
       security: []
       summary: Published landing page content
+      description: |
+        Published sections in fixed position order. Service categories with no
+        published service are omitted. Featured projects are limited to six in
+        published order and require an active, unexpired approval. Proof figures
+        and testimonials with empty public content are omitted, as are logos
+        without live public media. Drafts and soft-deleted rows never appear.
       parameters:
         - $ref: '#/components/parameters/IfNoneMatch'
       responses:
@@ -242,6 +255,10 @@ paths:
       tags: [Public]
       security: []
       summary: Published legal page
+      description: |
+        The published, approved version for one fixed key. An unknown key, an
+        unpublished page or a published pointer without staff approval returns
+        404 so drafts and unapproved legal copy are never disclosed.
       parameters:
         - $ref: '#/components/parameters/LegalPageKey'
         - $ref: '#/components/parameters/IfNoneMatch'
@@ -1927,6 +1944,7 @@ components:
           type: string
         path:
           type: string
+          description: Top-level public path, `/{slug}`.
     PrivacyNoticeRef:
       type: object
       required: [version_id, version_label, title, path]
@@ -1936,12 +1954,17 @@ components:
           format: uuid
         version_label:
           type: string
+          description: Human label, `Version {version_number}`.
         title:
           type: string
         path:
           type: string
+          description: Top-level public path, `/{slug}`.
     SiteSettingsPublic:
       type: object
+      description: |
+        Published site settings. Company details are the single shared source
+        for the footer, contact section, privacy notice and terms.
       required: [legal_name, country_of_incorporation, geographic_address, contact_email, working_hours, footer_links, legal_pages, privacy_notice, seo_defaults]
       properties:
         legal_name:
@@ -1955,6 +1978,19 @@ components:
           format: email
         phone:
           type: [string, 'null']
+        home_registry:
+          type: [string, 'null']
+          description: Companies House or the equivalent home registry.
+        registration_number:
+          type: [string, 'null']
+        head_office_location:
+          type: [string, 'null']
+        legal_form:
+          type: [string, 'null']
+        limited_liability_status:
+          type: [string, 'null']
+        insolvency_information:
+          type: [string, 'null']
         working_hours:
           type: array
           items:
@@ -1965,10 +2001,14 @@ components:
             $ref: '#/components/schemas/FooterLink'
         legal_pages:
           type: array
+          description: Published, approved legal pages in fixed key order.
           items:
             $ref: '#/components/schemas/LegalLink'
         privacy_notice:
-          $ref: '#/components/schemas/PrivacyNoticeRef'
+          description: Null when no approved privacy notice is published.
+          oneOf:
+            - $ref: '#/components/schemas/PrivacyNoticeRef'
+            - type: 'null'
         seo_defaults:
           $ref: '#/components/schemas/SEODefaults'
         vat_number:
@@ -2018,6 +2058,7 @@ components:
             - type: 'null'
     ServiceGroup:
       type: object
+      description: A published category with at least one published service.
       required: [category, items]
       properties:
         category:
@@ -2118,6 +2159,9 @@ components:
           type: string
     Landing:
       type: object
+      description: |
+        Published landing content only. Sections keep the fixed position order;
+        unpublished sections are omitted rather than returned empty.
       required: [seo, sections, services, featured_projects, proof_figures, testimonials, client_logos, faqs]
       properties:
         seo:
@@ -2153,6 +2197,7 @@ components:
             $ref: '#/components/schemas/FAQ'
     LegalPage:
       type: object
+      description: The published, approved legal page version.
       required: [key, slug, title, body, version_number, effective_on]
       properties:
         key:

@@ -53,6 +53,7 @@ async def request_context_middleware(request: Request, call_next):
             content=error_body(
                 "internal_error", "Something went wrong.", request_id
             ),
+            headers={"Cache-Control": "no-store"},
         )
 
     duration_ms = round((time.perf_counter() - started) * 1000, 3)
