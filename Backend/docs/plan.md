@@ -1,0 +1,122 @@
+# Phase 1 backend build plan
+
+Status: 28 November 2026. Backend-only build; `Frontend/` and `Admin/` are placeholders for the frontend team.
+
+This is the local ticket list for the Phase 1 FastAPI backend. It turns the build sequence in `docs/design.md` §9 into checkable slices. The PRD remains authoritative for product scope; `docs/schema.md` for the data model, lifecycle, approvals, retention and RLS; `docs/api.md` and `docs/openapi.yaml` for the HTTP contract; `docs/deployment.md` for environments and operations.
+
+## How to use this plan
+
+- Work one ticket at a time, in the order shown unless a dependency says otherwise.
+- A ticket is ticked only when its acceptance checks pass and the proof is recorded (test count, command, commit).
+- Contract changes update `docs/api.md` and `docs/openapi.yaml` in the same commit.
+- Schema changes need an Alembic revision, the schema doc or an ADR, and a clean `uv run alembic check`.
+- Every backend slice ends with `uv run pytest -q`, `uv run alembic check` and the OpenAPI contract test.
+- Local commits only on `prabesh-00`; do not push, merge, rebase or force-push.
+- No secrets, raw personal data or enquiry contents in the repository, logs or audit rows.
+
+Legend: `[x]` done and proven; `[ ]` not done. A ticket marked **in progress** has a child session working on it but is not yet proven.
+
+## Current position
+
+- **Done:** schema and guards, API contract, application design, development Supabase project and migration, environment and keys, first Admin, liveness.
+- **In progress:** the auth foundation child session (`P1.1`–`P1.4`): JWT/JWKS, session, audit and invites.
+- **Next after auth:** public content read API, then the public enquiry path.
+- **Open decisions:** D-3 products in Phase 1; brand and content inputs; production Supabase project in London; BFF implementation and frontend handoff.
+
+---
+
+## P0 — Foundations
+
+- [x] **P0.1 Repository and project rules** — clone, `AGENTS.md`, `GLOSSARY.md`, ADRs and backend commands. Proof: commits `a7f9a71` and `9b3a230`.
+- [x] **P0.2 Schema contract and database guards** — 27 tables, RLS 27/27, pointer foreign keys, immutable versions, approval gates, append-only audit, 50 schema/contract tests, clean downgrade/upgrade and `alembic check`. Head `9b7d2e4a6c1f`.
+- [x] **P0.3 API contract** — `docs/api.md` and OpenAPI 3.1 with request, response, error, auth and role rules; `tests/test_openapi_contract.py` (23 tests) and the OpenAPI validator pass.
+- [x] **P0.4 Application design and build order** — `docs/design.md`: architecture, BFF boundary, caching, modules, testing bar and sequence. Open decisions listed in §10.
+- [x] **P0.5 Development Supabase project** — fresh project, migrations `0001 → 0002 → 0003` applied, RLS enabled, head confirmed. Singapore is accepted for the development/test project; staging and production remain London `eu-west-2`.
+- [x] **P0.6 Environment and secrets** — `.env` uses `postgresql+asyncpg://` on the session pooler, `SUPABASE_SECRET_KEY` (Admin API, `apikey` only), `SUPABASE_PUBLISHABLE_KEY` (BFF only), `SUPABASE_JWKS_URL`, issuer, audience and `BFF_SHARED_SECRET`; `.env` is gitignored and mode `600`; legacy `service_role` naming removed from current code and docs.
+- [x] **P0.7 First Admin** — `prabeshstha24@gmail.com`, display name `test`, confirmed in Supabase Auth, role `Admin` in `public.users`, IDs match, one user only.
+- [x] **P0.8 Liveness** — `GET /health`.
+- [ ] **P0.9 Error envelope, request IDs and logging baseline** — the contract error shape, a request id on every response, structured logs that never contain PII, tokens or secrets; tests for both.
+- [ ] **P0.10 Readiness** — `GET /health/ready` with a database check and `503` when a dependency is unavailable.
+- [ ] **P0.11 CI** — lint, type check, `pytest`, `alembic check`, OpenAPI validation and secret scanning. Local commands first; GitHub Actions when the branch is pushed.
+
+## P1 — Auth and staff
+
+- [ ] **P1.1 Bearer JWT verification and current staff** — *in progress.* Verify Supabase JWTs through JWKS: ES256, issuer, audience `authenticated`, expiry and required claims. Load `public.users` by `sub`; reject unknown, disabled or soft-deleted staff; role comes only from the profile; Admin operations require `aal2`. Tests for valid, expired, wrong issuer/audience, bad signature, unknown and disabled users.
+- [ ] **P1.2 Session and profile** — *in progress.* `POST /auth/session` and `GET /auth/me`: update `last_sign_in_at`, initialise/refresh `last_seen_at`, return `401 session_idle` outside 12 hours, set `mfa_enrolled_at` on the first `aal2`, sync the verified JWT email (409 on another profile), audit `auth.sign_in`. Never take `name` or role from `user_metadata`.
+- [ ] **P1.3 BFF audit** — *in progress.* `POST /auth/audit` with `X-BFF-Secret`: accept only the contract events, SHA-256 email hashes for failures, append-only rows, no raw emails, tokens or message contents.
+- [ ] **P1.4 Invites** — *in progress.* `GET /auth/invites/{token}` and `POST /auth/invites/accept`: seven-day app-managed invites, expiry and state checks, confirmed Supabase user through the Admin API (`apikey` only), matching profile, invite marked accepted, audit row. No Supabase invite email, no password or hash stored.
+- [ ] **P1.5 Admin user lifecycle** — `GET /admin/users`, `GET/PATCH /admin/users/{id}`: list, role change, disable/enable, last active Admin guard, ban the Supabase user and delete `auth.sessions` on disable, audit every change. Admin-only and `aal2`.
+- [ ] **P1.6 Invite administration** — `GET/POST /admin/users/invites`, resend and revoke: derived status `pending`/`accepted`/`expired`/`revoked`, `q` and cursor pagination, token hash never returned, seven-day expiry enforced.
+- [ ] **P1.7 Credential and MFA reset** — `POST /admin/users/{id}/password-reset` and `/mfa/reset` through the Supabase Admin API; audit the action; no secrets in responses or logs.
+- [ ] **P1.8 BFF handoff** — document the BFF environment (`SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `BFF_SHARED_SECRET`, `API_ORIGIN`), the Bearer pass-through, error codes and redirect routes. No `NEXT_PUBLIC_` Supabase key and no FastAPI login, cookie, CSRF or TOTP endpoints.
+
+## P2 — Public content API
+
+Public reads return published content only. These slices can use seeded published rows until the admin content API lands.
+
+- [ ] **P2.1 Public site payload** — `GET /public/site`: layout, contact, legal details, SEO defaults from published site settings.
+- [ ] **P2.2 Landing payload** — `GET /public/landing`: the ten fixed sections in order; hide empty proof figures and testimonials; project cards only when approved and unexpired.
+- [ ] **P2.3 Legal pages** — `GET /public/legal/{key}` for the four fixed keys; published version only, active approval required where the contract says so.
+- [ ] **P2.4 Cache and revalidation** — `Cache-Control: public, s-maxage=60, stale-while-revalidate=300`, ETag, and the private Next.js revalidation call on publish. Admin responses stay `no-store`.
+- [ ] **P2.5 Published-only proof** — tests that drafts, soft-deleted rows, expired approvals, private evidence and audit/user rows never appear in a public response.
+
+## P3 — Enquiries
+
+- [ ] **P3.1 Enquiry submission** — `POST /public/enquiries`: validation, consent notice version, honeypot, Turnstile server verification and rate limiting; `503` with the direct-email fallback when a dependency is unavailable.
+- [ ] **P3.2 Persist before email** — commit the enquiry and its outbox row in one transaction; never send before the commit; no enquiry contents or raw email in logs.
+- [ ] **P3.3 Email worker** — Resend adapter, `FOR UPDATE SKIP LOCKED`, exponential backoff, recorded attempts and failure state; Sentry alert on repeated failure.
+- [ ] **P3.4 Visitor and internal messages** — visitor confirmation and internal alert; the internal alert omits the full message; no marketing opt-in.
+- [ ] **P3.5 Admin enquiry list and detail** — `GET /admin/enquiries`, `GET/PATCH /admin/enquiries/{id}`, notes: filters, status, first reply, Admin-only.
+- [ ] **P3.6 Export, hard delete and retention** — CSV export, hard delete with cascade to notes/outbox, 24-month deletion job.
+
+## P4 — Admin content core
+
+- [ ] **P4.1 Collection framework** — identity + immutable version rows + draft/published pointers; list, read, create, new draft version; optimistic version checks return `409` on a stale save.
+- [ ] **P4.2 Page sections** — validated JSONB per section, fixed landing keys, draft/review/publish.
+- [ ] **P4.3 Services and categories** — one category per service on the version, optional project category, collection ordering, category dependency guards.
+- [ ] **P4.4 FAQs** — ordered and publishable; published-only public reads.
+- [ ] **P4.5 Site settings** — versioned singleton with draft and publish.
+- [ ] **P4.6 Legal pages and approval** — four fixed keys; approver must not be the author; active approval required to publish.
+- [ ] **P4.7 Versions, publish, unpublish, rollback and order** — state guards, audit rows, stale-version conflicts and the collection-level publish order.
+- [ ] **P4.8 Preview** — authenticated draft render for `/admin/preview/{collection}/{id}`, `noindex` and `no-store`.
+- [ ] **P4.9 Roles and audit** — Editor cannot publish, unpublish, delete or change roles; Admin-only operations require `aal2`; every mutation writes an audit row without PII.
+
+## P5 — Projects, proof, approvals and media
+
+- [ ] **P5.1 Projects** — versioned, optional category, approval gate, published-only reads, soft delete.
+- [ ] **P5.2 Proof items** — one `proof_items` table with `kind`, typed common columns and validated JSONB; version-scoped approval; expired approval hides the item; evidence stays private.
+- [ ] **P5.3 Media** — presigned upload, metadata, alt text, visibility, signed URLs; public site images and private proof evidence in separate buckets; type and size checks.
+- [ ] **P5.4 Category dependency enforcement** — cannot unpublish a category referenced by a published service/project; cannot delete one referenced by any version. Service-layer tests plus database guards.
+- [ ] **P5.5 Products** — minimal product entity with a UK approval gate and unpublished default. Build only if D-3 keeps products in Phase 1.
+
+## P6 — Audit and operations
+
+- [ ] **P6.1 Audit read** — `GET /admin/audit`: Admin-only, 12-month retention, no PII, no message contents or tokens.
+- [ ] **P6.2 Retention worker** — enquiry hard delete at 24 months, audit rows at 12 months; scheduler or separate worker process.
+- [ ] **P6.3 Observability** — Sentry, request IDs, uptime checks and alerts; logs and events remain free of PII and secrets.
+- [ ] **P6.4 Backups and restore** — daily Supabase backups, a tested restore to staging, documented owner and frequency.
+- [ ] **P6.5 Deployment** — staging and production in London, secrets in the environment/secret manager, worker process, smoke checks and rollback steps.
+
+## P7 — Launch readiness
+
+- [ ] **P7.1 Security review** — RLS 27/27, anon denial, role and `aal2` checks, last-Admin guard, secret scan, dependency audit and a review of the auth/error paths.
+- [ ] **P7.2 Content and legal sign-off** — approved landing copy, services, projects, proof permissions, FAQs and the four legal pages; human legal sign-off recorded.
+- [ ] **P7.3 BFF end-to-end** — sign-in, TOTP, invite acceptance, `POST /auth/session`, `GET /auth/me`, one Admin-only mutation and the public enquiry flow against the real BFF.
+- [ ] **P7.4 Production launch** — London project, DNS/TLS, environment secrets, smoke checks, monitoring, backups and the PRD launch checklist.
+
+---
+
+## Dependency spine
+
+1. P1 before P4 and P5: admin content needs verified staff and role/`aal2` checks.
+2. P4 before real P2 content: P2 can start against seeded published rows, but real content needs the admin path.
+3. P3 after P1: the public enquiry path is anonymous; the admin enquiry read needs P1.
+4. P6 after the core slices; P7 last.
+5. D-3 must be decided before P5.5; content and legal inputs before P7.2.
+
+## Done log
+
+| Date | Ticket | Proof |
+|---|---|---|
+| 28 Nov 2026 | P0.1–P0.8 | Schema and contract commits, 52 tests, `alembic check` clean, first Admin verified |
+| 28 Nov 2026 | P0.6 key migration | Commit `ce47677`, 52 tests, Admin API `apikey`-only probe accepted |
