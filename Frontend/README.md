@@ -2,7 +2,7 @@
 
 Next.js App Router foundation for the public site and the `/admin` panel. Phase 1 is one app, one origin and one design system.
 
-Status: F0-F3 are complete in code. The public landing page, four legal pages, enquiry form, metadata, sitemap and robots are built. Approved copy, brand assets, the Turnstile site key and legal sign-off are still needed; see `docs/plan.md` and `docs/auth.md`.
+Status: F0-F4 are complete in code. The public landing page, four legal pages, enquiry form, metadata, sitemap and robots are built, and the admin content screens cover the draft, review, publish, unpublish, rollback, delete and order lifecycle. Approved copy, brand assets, the Turnstile site key, legal sign-off and a live backend/Supabase pass are still needed; see `docs/plan.md` and `docs/auth.md`.
 
 ## Setup
 
@@ -32,7 +32,13 @@ The BFF auth pages need Supabase Auth dashboard settings before a real sign-in w
 | `/admin/reset-password` | Public / recovery session | Request a reset email or set a new password. |
 | `/auth/confirm` | Public | Server-side code/token exchange, then redirect. |
 | `/auth/session-expired` | Session holder | Clear cookies after an idle/invalid backend 401. |
-| `/admin` | Signed admin session + `aal2` | Protected shell with profile and sign-out. |
+| `/admin` | Signed admin session + `aal2` | Protected shell with profile, navigation, sign-out and the collection dashboard. |
+| `/admin/content` | Signed admin session + `aal2` | Collection index and descriptions. |
+| `/admin/content/[collection]` | Signed admin session + `aal2` | Status/`q` filters, cursor pagination, create and Admin ordering. |
+| `/admin/content/[collection]/[id]` | Signed admin session + `aal2` | Draft/published tabs, JSON editor, version history and lifecycle actions. |
+| `/admin/preview/[collection]/[id]` | Signed admin session + `aal2` | Authenticated staff preview of the stored draft, `no-store` and `noindex`. |
+| `/admin/media`, `/admin/approvals` | Signed admin session + `aal2` | F5 placeholders; approvals recording is Admin-only. |
+| `/admin/enquiries`, `/admin/users`, `/admin/audit` | Signed admin session + `aal2`, Admin | F5 placeholders; direct Editor visits return a forbidden state. |
 
 ## Environment
 
@@ -72,6 +78,7 @@ Browser
         ├── /admin/login, /admin/mfa ── Supabase Auth (server only)
         ├── /admin/accept-invite, /admin/reset-password ── Supabase + public client
         ├── /admin protected shell ── server client ── /api/v1/auth/me + Bearer JWT
+        ├── /admin/content ──────── server client ── /api/v1/admin/content + preview
         └── /auth/audit ────────── BFF client ───── X-BFF-Secret
 ```
 
@@ -93,7 +100,11 @@ Browser
 - `src/lib/api/services/` groups one function per OpenAPI operation: health, auth, public content, public enquiries, admin content, approvals, media, admin enquiries, users, audit and preview. `serviceCoverage` maps all 52 operations and is checked against the YAML contract by `coverage.test.ts`.
 - `src/lib/auth/` owns the server-only Supabase client, cookie flags, sign-in/TOTP/invite/reset flows, CSRF check, failed-login throttle, audit hashing and the protected-shell guard. There is no browser Supabase client.
 - `src/proxy.ts` refreshes the Supabase session on `/admin/:path*` before a server component renders.
-- `src/app/admin/(protected)/` is the guarded area; future admin routes belong there. `src/app/admin/(auth)/` holds the public auth screens.
+- `src/app/admin/(protected)/` is the guarded area. `/admin/content` lists the nine collections, `/admin/content/[collection]` filters and paginates, `/admin/content/[collection]/[id]` edits drafts and versions, and `/admin/preview/[collection]/[id]` reads the typed preview endpoint. Media, Approvals, Enquiries, Users and Audit are F5 placeholders. `src/app/admin/(auth)/` holds the public auth screens.
+- `src/lib/admin/access.ts` resolves the cached admin profile and injects the Supabase access token into the server-only Bearer client. `src/lib/admin/data.ts` wraps the typed list/detail/version/preview services. `src/lib/admin/actions-core.ts` holds the testable lifecycle handlers; `src/app/admin/(protected)/content/actions.ts` adds same-origin checks, redirects and revalidation.
+- `src/lib/admin/collections.ts`, `query.ts`, `payload.ts`, `issue.ts` and `action-state.ts` are shared with the client. They contain no token, server client or auth import. `src/lib/admin/boundary.test.ts` enforces that split.
+- `src/components/admin/` holds the shell navigation, list, editor, action forms, feedback and preview. The JSON editor validates syntax, the collection discriminator and obvious required fields locally; server-side 422 field errors are authoritative and rendered with the request id.
+- The staff preview lists `Cache-Control: no-store` and `X-Robots-Tag: noindex, nofollow` in `next.config.ts`; the preview read also uses the no-store authenticated client.
 
 The browser never calls FastAPI directly and never receives a Supabase key, an access token, `BFF_SHARED_SECRET` or a database credential. The BFF owns two host-only HttpOnly cookie sets: the Supabase session (`lc-sb-auth…`) and a signed admin session with no Supabase token. FastAPI accepts only Bearer JWTs. See `docs/auth.md` for the exact cookie model and the wording difference from the backend handoff.
 
@@ -102,12 +113,14 @@ The browser never calls FastAPI directly and never receives a Supabase key, an a
 ```text
 src/app/                 App Router pages and layouts
 src/app/(site)/          Public landing, legal routes, 404/error, metadata routes
-src/app/admin/           Auth screens and the protected admin shell
+src/app/admin/           Auth screens, protected shell, content lists/editor and preview
 src/app/auth/            Confirmation and expired-session route handlers
 src/app/status/          Runtime health check page
 src/components/site/     Public header, footer, landings, Markdown, enquiry form
+src/components/admin/    Admin nav, lists, editor, action forms, preview
 src/lib/api/             Generated types, clients, errors, services
 src/lib/api/services/    One function per OpenAPI operation
+src/lib/admin/           Server access/data/actions plus shared collection, query, payload and issue helpers
 src/lib/auth/            Server-only BFF auth, cookies, CSRF, throttle, guard
 src/lib/site/            Public loaders, metadata, links, enquiry state and action
 src/components/          Small shared form and UI components
@@ -119,8 +132,8 @@ docs/auth.md             BFF auth design and manual Supabase steps
 
 ## Tests
 
-`pnpm test` runs Vitest with mocked `fetch`; no test calls FastAPI or Supabase. Component view tests add `// @vitest-environment jsdom` and use the helpers in `src/test/react.tsx`; `src/test/site.ts` holds neutral fixtures. `src/lib/site/boundary.test.ts` checks the public site for secrets, direct FastAPI calls, client-side server imports and raw HTML injection.
+`pnpm test` runs 229 Vitest tests with mocked `fetch` or mocked service functions; no test calls FastAPI or Supabase. Component view tests add `// @vitest-environment jsdom` and use the helpers in `src/test/react.tsx`; `src/test/site.ts` holds neutral public fixtures and `src/test/admin.ts` holds admin fixtures. `src/lib/site/boundary.test.ts` checks the public site for secrets, direct FastAPI calls, client-side server imports and raw HTML injection. `src/lib/admin/boundary.test.ts` checks that no admin client component imports the typed services, server client, auth runtime or token marker.
 
 ## Next slice
 
-F4: the admin content screens. F3 still needs approved copy, brand assets, legal sign-off, a real Turnstile key and the browser accessibility/responsive pass.
+F5: Media, Approvals, Enquiries, Users and Audit. F4 still needs a live run against FastAPI and a real Supabase project; the content editor remains a JSON editor rather than typed forms, and media/category pickers wait for F5. F3 still needs approved copy, brand assets, legal sign-off, a real Turnstile key and the browser accessibility/responsive pass.

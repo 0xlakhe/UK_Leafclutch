@@ -1,15 +1,16 @@
 # Frontend delivery plan
 
-Status: F0, F1, F2 and F3 complete on `prabesh-00`; F2 manual Supabase verification and the F3 visual/content review are outstanding. This plan covers the Next.js app in `Frontend/`; it does not change the backend plan or contract.
+Status: F0, F1, F2, F3 and F4 complete in code on `prabesh-00`; F2 manual Supabase verification, the F3 visual/content review and the F4 live backend verification are outstanding. This plan covers the Next.js app in `Frontend/`; it does not change the backend plan or contract.
 
 ## Current baseline
 
 - Backend contract: `Backend/docs/openapi.yaml`, 52 operations.
 - Generated types: `src/lib/api/schema.d.ts` (openapi-typescript 7.13).
 - Service layer: 11 domain modules, one typed function per operation, all returning `ApiResult<T>`.
-- Tests: Vitest with React Testing Library and jsdom for component views; mocked `fetch`, no backend or Supabase calls.
+- Tests: 229 Vitest tests with React Testing Library and jsdom for component views; mocked `fetch` or mocked service calls, no backend or Supabase calls.
 - Status page: `/status`, dynamic, no build-time FastAPI request.
 - Public site: `(site)` route group, landing, four legal pages, sanitised Markdown, enquiry form, metadata, sitemap and robots.
+- Admin content: protected shell, collection lists, draft/published editor, version history, staff preview and the legal/product approval actions.
 
 ## F0 - Foundation
 
@@ -97,14 +98,30 @@ Manual verification outstanding:
 
 ## F4 - Admin content
 
-Status: Not started.
+Status: Done in code. Live backend/Supabase verification and a browser pass are outstanding; tests use mocked services and never call FastAPI.
 
-- [ ] `/admin` shell behind the BFF session and `aal2`; Editor/Admin differences come from the server profile.
-- [ ] Content list filters, status, pagination and reorder.
-- [ ] Content editor with draft/published tabs, save, submit, publish, unpublish, rollback, version history and delete.
-- [ ] Optimistic concurrency with `If-Match` / `expected_version_id`; surface `409 version_conflict`.
-- [ ] Preview route using `GET /admin/preview/{collection}/{id}`.
-- [ ] Legal-page and product approval actions with the correct role gate.
+- [x] `/admin` shell behind the BFF session and `aal2`; Editor/Admin differences come from the server profile.
+- [x] Content list filters, status, pagination and reorder.
+- [x] Content editor with draft/published tabs, save, submit, publish, unpublish, rollback, version history and delete.
+- [x] Optimistic concurrency with `If-Match` / `expected_version_id`; surface `409 version_conflict` with a reload path.
+- [x] Preview route using `GET /admin/preview/{collection}/{id}`.
+- [x] Legal-page and product approval actions with the correct role gate.
+
+Implementation notes:
+
+- The shell is `src/app/admin/(protected)/layout.tsx` plus `src/components/admin/admin-nav.tsx`. Content, Media, Approvals, Enquiries, Users and Audit are separate links; Media, Approvals, Enquiries, Users and Audit are honest F5 placeholders. Admin-only placeholders are hidden from Editors and still return a forbidden state on a direct visit.
+- `/admin/content` lists the nine collections. `/admin/content/[collection]` handles status, `q`, category and proof-kind filters, cursor pagination, draft/published indicators, last-changed metadata, create, delete links into the editor and Admin ordering. Fixed collections show their refusal reasons and omit create, delete and reorder.
+- `/admin/content/[collection]/[id]` renders draft and published tabs, a JSON payload editor for the current draft, server-side 422 field errors, version history, version inspection and all lifecycle actions the collection and role allow. Local validation catches JSON syntax, the collection discriminator and obvious required fields; FastAPI remains authoritative.
+- `src/lib/admin/actions-core.ts` sends `If-Match` and `expected_version_id` together and reloads the item on `409 version_conflict` to show the current draft. `src/app/admin/(protected)/content/actions.ts` checks same origin before reading FormData, then redirects `401 session_idle`/`invalid_token` to `/auth/session-expired`, `mfa_required` to `/admin/mfa`, and renders `403`, `404`, `409`, `422` and `503` with the backend request id.
+- `src/lib/admin/access.ts` resolves the cached admin profile and injects the Supabase access token into `createServerClient` on the server only. No admin client component imports the services, server client or auth runtime.
+- Fixed collections, the site-settings singleton, the four legal keys, service-category selection, proof kinds, media ids and client-approval gates have collection-specific affordances. Projects and proof items never fabricate an approval; legal and product approval call their typed endpoints and remain Admin-only.
+- `/admin/preview/[collection]/[id]` reads `GET /admin/preview/{collection}/{id}`, renders the stored draft with a clear staff-preview banner, and is covered by `next.config.ts` headers for `Cache-Control: no-store` and `X-Robots-Tag: noindex, nofollow`.
+- Tests: 229 Vitest tests, including list filters/pagination, draft save conflict, publish/unpublish/rollback, role-gated controls, fixed refusals, legal/product approval, preview headers and local JSON validation.
+
+Remaining typing and UX gap:
+
+- The editor is a JSON payload editor, not typed forms. Category labels use the live category slug until a typed picker exists. Media shows ids only because the media picker and signed URLs are F5. Client approvals must be recorded in F5 before a project or proof item can publish. The order panel loads the full collection (up to ten 100-item pages) and refuses to submit if the collection is larger, rather than making a partial order.
+- A live run against FastAPI and a real Supabase project still needs to prove token refresh, the aal2 redirects and every lifecycle transition end to end.
 
 Acceptance: every admin content operation in the service layer is exercised through the UI, and server-side 401/403/409 responses produce recoverable states.
 
