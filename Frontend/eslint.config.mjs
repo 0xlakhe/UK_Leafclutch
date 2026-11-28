@@ -10,6 +10,9 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "coverage/**",
+    "test-results/**",
+    "playwright-report/**",
+    ".playwright/**",
     "next-env.d.ts",
     // Generated from Backend/docs/openapi.yaml by `pnpm api:generate`.
     "src/lib/api/schema.d.ts",
