@@ -18,9 +18,9 @@ Legend: `[x]` done and proven; `[ ]` not done. A ticket marked **in progress** h
 
 ## Current position
 
-- **Done:** schema and guards, API contract, application design, development Supabase project and migration, environment and keys, first Admin, liveness and readiness, error envelope and request IDs, structured logging, CI, BFF handoff, auth foundation (`P1.1`–`P1.4`), admin staff lifecycle (`P1.5`–`P1.7`), public content read API (`P2`), enquiry path (`P3`), admin content core (`P4`), media (`P5.3`, `P5.3b`), projects, proof and approvals (`P5.1`, `P5.2`, `P5.4`, `P5.4b`), placeholder products (`P5.5`).
+- **Done:** schema and guards, API contract, application design, development Supabase project and migration, environment and keys, first Admin, liveness and readiness, error envelope and request IDs, structured logging, CI, BFF handoff, auth foundation (`P1.1`–`P1.4`), admin staff lifecycle (`P1.5`–`P1.7`), public content read API (`P2`), enquiry path (`P3`), admin content core (`P4`), media (`P5.3`, `P5.3b`), projects, proof and approvals (`P5.1`, `P5.2`, `P5.4`, `P5.4b`), placeholder products (`P5.5`), audit read, retention and observability (`P6.1`–`P6.3`).
 - **In progress:** none.
-- **Next:** operations — audit read, retention, observability, backups and deployment (`P6`), then launch readiness (`P7`).
+- **Next:** launch runbook, backups/restore and security review (`P6.4`, `P6.5`, `P7.1`); remaining launch items need human, infrastructure or frontend work.
 - **Resolved:** D-3 (PRD p.26) is closed as placeholder-only — the capability stays because SV-2 is a Must, but nothing is published without management approval and approved content.
 - **Open decisions:** brand and content inputs; production Supabase project in London; BFF implementation and frontend handoff.
 
@@ -113,9 +113,11 @@ Public reads return published content only. These slices can use seeded publishe
 
 ## P6 — Audit and operations
 
-- [ ] **P6.1 Audit read** — `GET /admin/audit`: Admin-only, 12-month retention, no PII, no message contents or tokens.
-- [ ] **P6.2 Retention worker** — enquiry hard delete at 24 months, audit rows at 12 months, and purge sent invite/recovery links from `email_outbox`; scheduler or separate worker process.
-- [ ] **P6.3 Observability** — Sentry, request IDs, uptime checks and alerts; logs and events remain free of PII and secrets.
+- [x] **P6.1 Audit read** — `GET /admin/audit`: Admin-only, 12-month window, filters and cursor pagination, defensive key/value redaction, no PII, no message contents or tokens. Proof: `c26aea7`, `4ad41f7`.
+- [x] **P6.2 Retention worker** — enquiry hard delete at 24 months, audit rows at 12 months under the transaction-local retention flag, and delivered staff invite/recovery outbox rows purged after 24 hours; fixed-clock tests. Proof: `c26aea7`, `4ad41f7`.
+  - Delivered invite/recovery outbox history is removed after 24 hours; delivery history is not retained beyond that.
+- [x] **P6.3 Observability** — Sentry with no default PII, event scrubbing, request-id tags, permanent outbox failures; no DSN is a no-op. Proof: `c26aea7`.
+  - Production Sentry project, DSN, issue alert rule, uptime monitor and alert owner remain human setup actions. Optional JSON log shipping is still not configured.
 - [ ] **P6.4 Backups and restore** — daily Supabase backups, a tested restore to staging, documented owner and frequency.
 - [ ] **P6.5 Deployment** — staging and production in London, secrets in the environment/secret manager, `SUPABASE_URL` set so public media URLs are absolute, worker process, smoke checks and rollback steps.
 
@@ -153,3 +155,4 @@ Public reads return published content only. These slices can use seeded publishe
 | 28 Nov 2026 | P5.3 | Commits `13aa083`, `fd4520c`, 323 tests, 61 mypy files clean, Ruff clean, Alembic clean, OpenAPI OK |
 | 28 Nov 2026 | P5.1, P5.2, P5.4 | Commit `9909763`, 337 tests, 63 mypy files clean, Ruff clean, Alembic clean, OpenAPI OK |
 | 28 Nov 2026 | P5.3b, P5.4b, P5.5 | Commit `26b94a1`, 353 tests, 63 mypy files clean, Ruff clean, Alembic clean, OpenAPI OK |
+| 28 Nov 2026 | P6.1–P6.3 | Commits `c26aea7`, `4ad41f7`, 372 tests, 68 mypy files clean, Ruff clean, Alembic clean, OpenAPI OK |
