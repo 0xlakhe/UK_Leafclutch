@@ -91,6 +91,28 @@ async def test_invite_token_in_the_path_is_redacted(api, caplog) -> None:
     assert token not in caplog.text
 
 
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/api/v1/auth/invites/raw-invite-token/",
+        "/api/v1/auth/invites/raw-invite-token/extra",
+        "/api/v1/auth/invites/raw-invite-token/extra/more",
+    ],
+)
+async def test_malformed_invite_token_paths_are_redacted(
+    api, caplog: pytest.LogCaptureFixture, path: str
+) -> None:
+    caplog.set_level(logging.INFO, logger=LOGGER)
+    token = "raw-invite-token"
+
+    response = await api.client.get(path, follow_redirects=False)
+
+    assert response.status_code in {307, 404}
+    [record] = completion_records(caplog)
+    assert record.path == "/api/v1/auth/invites/{token}"
+    assert token not in caplog.text
+
+
 async def test_unhandled_error_logs_request_id_and_exception_type_only(
     caplog: pytest.LogCaptureFixture,
 ) -> None:

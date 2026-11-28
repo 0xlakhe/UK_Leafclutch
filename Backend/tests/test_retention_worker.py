@@ -8,7 +8,7 @@ from sqlalchemy import text
 
 from app.services.audit import purge_expired_audit
 from app.services.enquiries import months_before
-from app.services.retention import purge_delivered_outbox_links
+from app.services.retention import purge_outbox_links
 from app.workers.retention import run_pass
 from tests.audit_helpers import create_audit_entry
 from tests.conftest import expect_db_error
@@ -100,6 +100,32 @@ async def test_outbox_link_purge_keeps_recent_and_unsent_rows(db_session) -> Non
         created_at=now - timedelta(days=3),
         text_body="Accept: https://example.test/admin/accept-invite?token=failed",
     )
+    expired_failed_invite = await create_outbox(
+        db_session,
+        enquiry_id,
+        kind="staff_invite",
+        status="failed",
+        attempts=5,
+        created_at=now - timedelta(days=8),
+        text_body="Accept: https://example.test/admin/accept-invite?token=expired",
+    )
+    expired_failed_reset = await create_outbox(
+        db_session,
+        enquiry_id,
+        kind="staff_password_reset",
+        status="failed",
+        attempts=5,
+        created_at=now - timedelta(days=8),
+        text_body="Reset: https://example.test/reset?token=expired",
+    )
+    old_failed_enquiry = await create_outbox(
+        db_session,
+        enquiry_id,
+        kind="enquiry_confirmation",
+        status="failed",
+        attempts=5,
+        created_at=now - timedelta(days=8),
+    )
     old_sent_enquiry = await create_outbox(
         db_session,
         enquiry_id,
@@ -108,21 +134,67 @@ async def test_outbox_link_purge_keeps_recent_and_unsent_rows(db_session) -> Non
         sent_at=now - timedelta(hours=25),
     )
 
-    deleted = await purge_delivered_outbox_links(db_session, now=now)
+    deleted = await purge_outbox_links(db_session, now=now)
 
-    assert deleted == 2
+    assert deleted == 4
     remaining = set(
         (await db_session.execute(text("SELECT id FROM email_outbox"))).scalars()
     )
     assert old_sent_invite not in remaining
     assert old_sent_reset not in remaining
+    assert expired_failed_invite not in remaining
+    assert expired_failed_reset not in remaining
     assert remaining == {
         recent_sent_invite,
         pending_invite,
         failed_invite,
+        old_failed_enquiry,
         old_sent_enquiry,
     }
-    assert await purge_delivered_outbox_links(db_session, now=now) == 0
+    assert await purge_outbox_links(db_session, now=now) == 0
+
+
+async def test_failed_staff_link_purge_uses_the_seven_day_cutoff(
+    db_session,
+) -> None:
+    now = datetime(2026, 11, 28, 12, 0, tzinfo=UTC)
+    version_id = await publish_privacy(db_session)
+    enquiry_id, _ = await create_enquiry(
+        db_session, privacy_version_id=version_id
+    )
+    cutoff = now - timedelta(days=7)
+    before_cutoff = await create_outbox(
+        db_session,
+        enquiry_id,
+        kind="staff_invite",
+        status="failed",
+        attempts=5,
+        created_at=cutoff - timedelta(seconds=1),
+    )
+    at_cutoff = await create_outbox(
+        db_session,
+        enquiry_id,
+        kind="staff_password_reset",
+        status="failed",
+        attempts=5,
+        created_at=cutoff,
+    )
+    after_cutoff = await create_outbox(
+        db_session,
+        enquiry_id,
+        kind="staff_invite",
+        status="failed",
+        attempts=5,
+        created_at=cutoff + timedelta(seconds=1),
+    )
+
+    assert await purge_outbox_links(db_session, now=now) == 1
+
+    remaining = set(
+        (await db_session.execute(text("SELECT id FROM email_outbox"))).scalars()
+    )
+    assert remaining == {at_cutoff, after_cutoff}
+    assert before_cutoff not in remaining
 
 
 async def test_retention_pass_is_idempotent_with_a_clock(db_session) -> None:
@@ -168,12 +240,20 @@ async def test_retention_pass_is_idempotent_with_a_clock(db_session) -> None:
         status="pending",
         created_at=now - timedelta(days=30),
     )
+    await create_outbox(
+        db_session,
+        recent_enquiry,
+        kind="staff_password_reset",
+        status="failed",
+        attempts=5,
+        created_at=now - timedelta(days=8),
+    )
 
     first = await run_pass(db_session, now=now)
 
     assert first.enquiries_deleted == 1
     assert first.audit_deleted == 1
-    assert first.outbox_links_deleted == 1
+    assert first.outbox_links_deleted == 2
     enquiries = set(
         (await db_session.execute(text("SELECT id FROM enquiries"))).scalars()
     )

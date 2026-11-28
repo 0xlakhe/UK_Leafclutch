@@ -321,3 +321,17 @@ async def test_turnstile_adapter_reports_an_outage() -> None:
     with pytest.raises(TurnstileUnavailable):
         await verifier.verify("token-value")
     await client.aclose()
+
+
+@pytest.mark.parametrize("payload", [[], "ok", 7, None])
+async def test_turnstile_adapter_rejects_a_non_object_response(payload) -> None:
+    client = httpx.AsyncClient(
+        transport=httpx.MockTransport(
+            lambda request: httpx.Response(200, json=payload)
+        )
+    )
+    verifier = CloudflareTurnstileVerifier(secret_key="test-secret", client=client)
+
+    with pytest.raises(TurnstileUnavailable):
+        await verifier.verify("token-value")
+    await client.aclose()

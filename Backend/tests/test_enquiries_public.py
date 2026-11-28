@@ -83,6 +83,23 @@ async def test_submission_stores_the_enquiry_and_queues_both_emails(
     assert str(row.service_label) in internal["text_body"]
 
 
+async def test_submission_accepts_a_normal_unicode_name(api, db_session) -> None:
+    version_id = await publish_privacy(db_session)
+    name = "Zoë Łukaszczyk 李"
+
+    response = await api.client.post(BASE, json=enquiry_payload(version_id, name=name))
+
+    assert response.status_code == 201
+    assert await db_session.scalar(text("SELECT name FROM enquiries")) == name
+    internal = next(
+        row
+        for row in await outbox_rows(db_session)
+        if row["kind"] == "enquiry_internal_alert"
+    )
+    assert name in internal["subject"]
+    assert f"Name: {name}" in internal["text_body"]
+
+
 async def test_submission_uses_the_published_service_snapshot(api, db_session) -> None:
     version_id = await publish_privacy(db_session)
     service_id = await publish_service(db_session, title="Web development")
@@ -118,6 +135,9 @@ async def test_submission_validates_the_required_fields(api, db_session) -> None
     cases = [
         {"name": ""},
         {"name": "   "},
+        {"name": "Alex\x00Example"},
+        {"name": "Alex\r\nBcc: someone@example.test"},
+        {"name": "Alex\tExample"},
         {"email": "not-an-email"},
         {"email": ""},
         {"message": ""},
@@ -206,6 +226,39 @@ async def test_turnstile_outage_returns_the_direct_email_fallback(
     assert body["code"] == "dependency_unavailable"
     assert body["details"]["fallback_email"] == FALLBACK_EMAIL
     assert await db_session.scalar(text("SELECT count(*) FROM enquiries")) == 0
+
+
+async def test_turnstile_non_object_response_uses_the_documented_fallback(
+    api, db_session
+) -> None:
+    import httpx
+
+    from app.api.deps import get_turnstile_verifier
+    from app.main import app
+    from app.services.turnstile import CloudflareTurnstileVerifier
+
+    version_id = await publish_privacy(db_session)
+    client = httpx.AsyncClient(
+        transport=httpx.MockTransport(
+            lambda request: httpx.Response(200, json=["not-an-object"])
+        )
+    )
+    verifier = CloudflareTurnstileVerifier(
+        secret_key="test-secret", client=client
+    )
+    app.dependency_overrides[get_turnstile_verifier] = lambda: verifier
+    try:
+        response = await api.client.post(BASE, json=enquiry_payload(version_id))
+    finally:
+        app.dependency_overrides[get_turnstile_verifier] = lambda: api.turnstile
+        await client.aclose()
+
+    assert response.status_code == 503
+    body = response.json()["error"]
+    assert body["code"] == "dependency_unavailable"
+    assert body["details"]["fallback_email"] == FALLBACK_EMAIL
+    assert await db_session.scalar(text("SELECT count(*) FROM enquiries")) == 0
+    assert await db_session.scalar(text("SELECT count(*) FROM email_outbox")) == 0
 
 
 async def test_rate_limit_returns_429_with_headers(api, db_session) -> None:

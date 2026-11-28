@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import logging
-import re
 import time
 
 from fastapi import Request
@@ -22,12 +21,18 @@ NO_STORE_PREFIXES = (
 
 # The raw invite token is a credential in the URL path. Log the route shape,
 # never the value, so access logs and error reports cannot replay an invite.
-_INVITE_TOKEN_PATH = re.compile(r"^/api/v1/auth/invites/(?!accept$)[^/]+$")
+# Only the exact acceptance route is safe; trailing slashes, extra segments and
+# malformed scanner paths after the prefix are all redacted.
+_INVITE_PREFIX = "/api/v1/auth/invites/"
+_INVITE_ACCEPT_PATH = "/api/v1/auth/invites/accept"
+_INVITE_TOKEN_PATH = "/api/v1/auth/invites/{token}"
 
 
 def _safe_path(path: str) -> str:
-    if _INVITE_TOKEN_PATH.match(path):
-        return "/api/v1/auth/invites/{token}"
+    if path == _INVITE_ACCEPT_PATH:
+        return path
+    if path.startswith(_INVITE_PREFIX):
+        return _INVITE_TOKEN_PATH
     return path
 
 

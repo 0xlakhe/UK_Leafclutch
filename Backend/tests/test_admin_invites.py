@@ -183,6 +183,13 @@ async def test_create_invite_validates_the_body(api, db_session, keypair) -> Non
     for payload in (
         {"email": "not-an-email", "name": "Name", "role": "Editor"},
         {"email": "valid@example.org", "name": "  ", "role": "Editor"},
+        {"email": "valid@example.org", "name": "Bad\x00Name", "role": "Editor"},
+        {
+            "email": "valid@example.org",
+            "name": "Bad\r\nBcc: someone@example.org",
+            "role": "Editor",
+        },
+        {"email": "valid@example.org", "name": "Bad\tName", "role": "Editor"},
         {"email": "valid@example.org", "name": "Name", "role": "Owner"},
         {"email": "valid@example.org", "name": "Name"},
     ):
@@ -191,6 +198,27 @@ async def test_create_invite_validates_the_body(api, db_session, keypair) -> Non
         assert response.json()["error"]["code"] == "validation_error"
 
     assert await db_session.scalar(text("SELECT count(*) FROM invites")) == 0
+
+
+async def test_create_invite_accepts_a_normal_unicode_name(
+    api, db_session, keypair
+) -> None:
+    private_key, _ = keypair
+    _, headers = await staff_headers(db_session, private_key)
+    name = "Siobhán O'Connor 李"
+
+    response = await api.client.post(
+        ADMIN,
+        headers=headers,
+        json={"email": "unicode@example.org", "name": name, "role": "Editor"},
+    )
+
+    assert response.status_code == 201
+    assert response.json()["name"] == name
+    row = await invite_row(db_session, UUID(response.json()["id"]))
+    assert row.name == name
+    outbox = await latest_outbox(db_session)
+    assert f"Hello {name}," in outbox.text_body
 
 
 async def test_invite_list_derives_the_contract_statuses(

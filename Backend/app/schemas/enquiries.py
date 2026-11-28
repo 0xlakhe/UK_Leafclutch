@@ -16,6 +16,7 @@ from pydantic import (
 )
 
 from app.schemas.admin_users import EMAIL_PATTERN, UserSummary
+from app.schemas.validation import validate_display_name
 
 EnquiryStatus = Literal["New", "In progress", "Closed"]
 
@@ -34,9 +35,16 @@ class EnquiryCreate(BaseModel):
     honeypot: str = Field(default="", max_length=200)
     turnstile_token: str
 
-    @field_validator("name", "message")
+    @field_validator("name")
     @classmethod
-    def trimmed_required_text(cls, value: str) -> str:
+    def valid_name(cls, value: str) -> str:
+        return validate_display_name(
+            value, required_message="This field is required."
+        )
+
+    @field_validator("message")
+    @classmethod
+    def trimmed_message(cls, value: str) -> str:
         value = value.strip()
         if not value:
             raise ValueError("This field is required.")

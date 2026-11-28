@@ -1,6 +1,6 @@
 # Phase 1 security review
 
-Status: read-only security and launch-readiness review completed 28 November 2026 against commit `8321e73` on branch `prabesh-00`. This is a code and database review, not a penetration test. No staging or production environment exists yet, so production RLS, bucket policies, backups and alerting are **unverified** and listed as launch blockers.
+Status: read-only security and launch-readiness review completed 28 November 2026 against commit `8321e73` on branch `prabesh-00`. P7.1a fixed L-1 to L-5 in code with regression tests; the medium/high findings and L-6/L-7 remain open as recorded. This is a code and database review, not a penetration test. No staging or production environment exists yet, so production RLS, bucket policies, backups and alerting are **unverified** and listed as launch blockers.
 
 Scope: the FastAPI backend (`app/`), Alembic migrations and guards (`migrations/`), the database contract (`docs/schema.md`), deployment and operations (`docs/deployment.md`), the API contract (`docs/api.md`, `docs/openapi.yaml`), tests and configuration. The Next.js BFF is a placeholder and was reviewed only through its documented handoff. Supabase, Cloudflare, Resend, Turnstile and Sentry dashboards were not accessed; the development Supabase project was not modified.
 
@@ -13,8 +13,8 @@ Method: code reading against the Phase 1 bar in `docs/design.md` §7 and `AGENTS
 | RLS on all 27 application tables | **Pass locally**: 27/27 enabled, 0 policies, anon denied. Production verification is a launch blocker because no production project exists. |
 | Role and `aal2` gates | **Pass**: every admin route resolves a staff profile from `public.users`, requires `aal2`, and applies Admin/Editor rules; tests cover 401/403/`mfa_required`. |
 | Last-Admin protection | **Pass**: service pre-check plus `protect_users` database trigger; tests cover disable, demote and delete. |
-| Invite-token handling and log redaction | **Pass with a low-severity edge gap**: only the SHA-256 hash is stored; the exact route is redacted in logs; malformed token paths can still be logged. |
-| Audit redaction and append-only | **Pass with a low-severity gap**: append-only trigger and read-time redaction work; `record_audit` does not sanitise at write time. |
+| Invite-token handling and log redaction | **Pass**: only the SHA-256 hash is stored; every invite path except the exact `/accept` route is redacted in logs; proxy access-log configuration remains operator setup. |
+| Audit redaction and append-only | **Pass**: append-only trigger, write-time sanitisation in `record_audit` and the same filter again on the admin read. |
 | Secret handling | **Pass in the repository**: `.env` gitignored, mode 600, no leaks in the full history. Production secret-manager placement is an open infrastructure step. |
 | Rate limiting | **Gap**: the enquiry limiter is in-process; `POST /auth/audit` and admin mutations are documented as rate-limited but are not. This is a contract and defence-in-depth gap. |
 | Storage consistency | **Gap**: object move happens before the database commit, completion trusts client metadata, and bucket policies/CORS are human setup. |
@@ -33,11 +33,11 @@ No **Critical** finding was identified. The highest-risk items are the unprovisi
 | M-2 | Medium | The application database role is planned as Supabase `postgres` (BYPASSRLS/superuser-equivalent), not a dedicated least-privilege role. | Open: decision + infrastructure |
 | M-3 | Medium | Storage move is committed after the object move; a failed commit can leave the object and row in different buckets with no repair path. Completion also trusts client-supplied MIME/size metadata. | Open |
 | M-4 | Medium | The non-approval `media_in_use` checks are service-level; a concurrent version creation can reference media between the check and the soft delete. | Open |
-| L-1 | Low | Audit redaction runs on read, not on write; a future caller could persist PII for 12 months. | Accepted for now |
-| L-2 | Low | Invite-token redaction misses malformed paths such as a trailing slash or suffix; proxy access logs must also be configured. | Open: hardening |
-| L-3 | Low | Failed `staff_invite` / `staff_password_reset` outbox rows keep the raw link indefinitely; only delivered rows are purged after 24 hours. | Accepted with controls |
-| L-4 | Low | A non-object JSON response from Turnstile raises `AttributeError` and returns `500` instead of the fail-closed `503`. | Open: hardening |
-| L-5 | Low | Visitor-controlled names can contain control characters and are used in an email subject; HTML is escaped and the text body is not a header. | Open: hardening |
+| L-1 | Low | Audit redaction runs on read, not on write; a future caller could persist PII for 12 months. | Fixed: P7.1a |
+| L-2 | Low | Invite-token redaction misses malformed paths such as a trailing slash or suffix; proxy access logs must also be configured. | Fixed in code: P7.1a; proxy setup remains |
+| L-3 | Low | Failed `staff_invite` / `staff_password_reset` outbox rows keep the raw link indefinitely; only delivered rows are purged after 24 hours. | Fixed: P7.1a |
+| L-4 | Low | A non-object JSON response from Turnstile raises `AttributeError` and returns `500` instead of the fail-closed `503`. | Fixed: P7.1a |
+| L-5 | Low | Visitor-controlled names can contain control characters and are used in an email subject; HTML is escaped and the text body is not a header. | Fixed: P7.1a |
 | L-6 | Low | API responses rely on the proxy for HSTS, `nosniff`, `Referrer-Policy` and frame denial; there is no `TrustedHostMiddleware`. | Open: infrastructure |
 | L-7 | Low | `GET /auth/invites/{token}` and the authenticated session routes have no rate limit. Token entropy and JWT verification make brute force impractical. | Accepted |
 
@@ -81,45 +81,25 @@ No **Critical** finding was identified. The highest-risk items are the unprovisi
 
 **Recommendation:** Add a database guard or a serialisable/locking check for media references, or accept the race with a repair query and an admin warning. The plan already records this as a known gap; keep it visible in the launch checklist.
 
-### L-1 Audit redaction is read-time only
+### L-1 Audit redaction was read-time only
 
-**Evidence:** `record_audit` in `app/services/audit.py` inserts `summary` and `changes` as supplied. Redaction (`_redact_text`, `_redact_metadata`) runs in `list_audit_entries` and in the Sentry scrubber. Current callers were reviewed and pass only ids, roles, dates, counts and status metadata.
-
-**Impact:** A future caller could persist an email, message body, token or hash in the audit table for 12 months, even though the admin read and Sentry would hide it.
-
-**Recommendation:** Apply the same filter in `record_audit` before insert, or add a database check/trigger for prohibited patterns. Keep the read-time filter as defence in depth.
+**Fixed in P7.1a:** `record_audit` now applies `_redact_text` and `_redact_metadata` before insert, and the admin read keeps the same filter as defence in depth. Sensitive keys and email, bearer-token, hash and `key=value` values are filtered, while ids, roles, dates, counts and status metadata are preserved. `tests/test_audit_write_redaction.py` and `tests/test_auth_audit.py` assert that emails, bearer tokens, hashes, passwords, message and note bodies and secret keys are not persisted.
 
 ### L-2 Invite-token redaction edge
 
-**Evidence:** `app/core/middleware.py` redacts `/api/v1/auth/invites/<token>` only when the path ends at the token; `/api/v1/auth/invites/<token>/` and `/api/v1/auth/invites/<token>/extra` are logged in full. `app/core/observability.py` uses a broader pattern and redacts those paths in Sentry. Uvicorn must run with `--no-access-log`; proxy logs must be configured separately.
+**Fixed in P7.1a:** `_safe_path` redacts every `/api/v1/auth/invites/` path except the exact `/accept` route, including trailing-slash and extra-segment forms. `tests/test_request_logging.py` covers those malformed paths. Proxy access logs still need the redaction rule in `docs/deployment.md` §4.4.6; uvicorn must keep `--no-access-log`.
 
-**Impact:** A malformed request or scanner can put a live invite token in the API completion line or proxy log. The token expires in seven days and is single-use on acceptance, but it is credential material.
+### L-3 Failed staff outbox rows retained raw links
 
-**Recommendation:** Broaden `_safe_path` to redact any path beginning `/api/v1/auth/invites/` except `/accept`, preserving only the suffix; add a regression test for trailing slash and suffix. Keep `--no-access-log` and the proxy redaction rule.
-
-### L-3 Failed staff outbox rows retain raw links
-
-**Evidence:** `app/services/retention.py` deletes delivered `staff_invite` / `staff_password_reset` rows after 24 hours. Failed rows stay for inspection, and their `text_body` contains the raw invite or recovery link. `docs/schema.md` and `docs/deployment.md` already say not to dump outbox rows.
-
-**Impact:** A database reader or backup can recover a live invite/recovery link from a failed row. Database access is restricted, the invite expires in seven days and the recovery link is single-use and short-lived.
-
-**Recommendation:** Purge failed staff rows after the invite expiry or a fixed 7-day window, or redact the link in the stored body after failure. Do not log the link.
+**Fixed in P7.1a:** the retention pass deletes delivered staff rows after 24 hours and permanently failed `staff_invite` / `staff_password_reset` rows after seven days, the invite expiry window. Recent failed rows stay available for inspection and resend; pending rows stay for the worker. Fixed-clock tests in `tests/test_retention_worker.py` cover the cutoff and idempotence.
 
 ### L-4 Turnstile response shape
 
-**Evidence:** `app/services/turnstile.py` calls `payload.get("success")` after `response.json()` without checking that the payload is a dict. A JSON array or scalar raises `AttributeError`, which the middleware maps to `500 internal_error`.
-
-**Impact:** A malformed Cloudflare response produces a 500 rather than the documented `503 dependency_unavailable` with the fallback email. No personal data is stored.
-
-**Recommendation:** Check `isinstance(payload, dict)` and raise `TurnstileUnavailable` otherwise; add a test. This is a small hardening fix, not a launch blocker.
+**Fixed in P7.1a:** a JSON response that is not an object raises `TurnstileUnavailable`, so the enquiry route returns `503 dependency_unavailable` with `details.fallback_email` instead of `500`. `tests/test_enquiries_worker.py` covers list, string and number shapes; `tests/test_enquiries_public.py` covers the route response and confirms no enquiry or outbox row is stored.
 
 ### L-5 Visitor name in email subject
 
-**Evidence:** `app/services/email_templates.py` puts `enquiry.name` in the internal subject and text body; HTML is escaped. `EnquiryCreate` trims but does not reject embedded control characters. `ResendEmailSender` sends the subject as a JSON field, and the visitor email is validated against `EMAIL_PATTERN`.
-
-**Impact:** A name containing CR/LF or a very long value can produce an invalid subject or a provider rejection. Modern email APIs construct headers from JSON and are expected to reject newlines; this is not a demonstrated header-injection path.
-
-**Recommendation:** Reject control characters in display names (enquiry name, invite name) or normalise them to spaces before building a subject. Keep HTML escaping.
+**Fixed in P7.1a:** `EnquiryCreate.name` and `InviteCreate.name` trim, reject C0 control characters and DEL, and accept normal Unicode names. Endpoint tests cover NUL, CR/LF, tab and Unicode names and check the stored row, internal subject and greeting. HTML escaping is unchanged.
 
 ### L-6 API security headers and host validation
 
@@ -177,15 +157,15 @@ Residual: the last-Admin trigger locks another Admin row, so two simultaneous cr
 
 - **Repository:** `.env` is gitignored (`Backend/.gitignore`) and mode `600`; `.env.example` contains placeholders only. `gitleaks` v8.28.0 scanned the full branch history and more than 3 MB with no leaks.
 - **Configuration:** `app/core/config.py` reads secrets from the environment or `.env`. Production must not ship `.env`; use the secret manager or a root-owned `EnvironmentFile` (§10.6). `SUPABASE_SECRET_KEY` is used only server-side for the Admin API and Storage, never returned to the browser or BFF.
-- **Logs:** one completion line per request with `request_id`, method, safe path, status and duration; query strings, headers and bodies are never logged. The exact invite route is redacted; L-2 covers malformed paths. `--no-access-log` is required.
+- **Logs:** one completion line per request with `request_id`, method, safe path, status and duration; query strings, headers and bodies are never logged. Every `/api/v1/auth/invites/` path except the exact `/accept` route is redacted, including malformed forms. `--no-access-log` is required.
 - **Sentry:** `send_default_pii=False`, no request bodies, no local variables, FastAPI-only integration; `before_send` removes headers, cookies, query strings, bodies, email addresses, bearer tokens and `key=value` secrets and keeps only the user id. Tests in `tests/test_observability.py`.
-- **Audit:** append-only trigger; only the retention job can delete, under `SET LOCAL leafclutch.audit_retention = 'on'` and older than 12 months. The admin read redacts sensitive keys and values; L-1 covers write-time sanitisation. Audit rows contain no enquiry message, note body, password, TOTP secret or token.
-- **Email/outbox:** raw invite and recovery links are stored in `email_outbox.text_body` until delivery, then purged after 24 hours if delivered. L-3 covers failed rows. Logs and Sentry report outbox ids, kinds and exception types only.
+- **Audit:** append-only trigger; only the retention job can delete, under `SET LOCAL leafclutch.audit_retention = 'on'` and older than 12 months. `record_audit` filters sensitive keys and values before insert and the admin read repeats the filter. Audit rows contain no enquiry message, note body, email, hash, password, TOTP secret or token.
+- **Email/outbox:** raw invite and recovery links are stored in `email_outbox.text_body` until delivery, then purged after 24 hours if delivered or after seven days if permanently failed. Pending rows stay for the worker. Logs and Sentry report outbox ids, kinds and exception types only.
 - **Error envelope:** `APIError`, validation, HTTP and unhandled exceptions all return `{error: {code, message, request_id}}`; a 500 exposes no exception, SQL or stack trace. `tests/test_request_logging.py` covers the unhandled path.
 
 ## 6. Rate limits and abuse controls
 
-Implemented: the public enquiry path has a 3-per-10-minute IP window and a 10-per-24-hour hashed-email window, after Turnstile; a filled honeypot returns the success shape without writing. Turnstile fails closed when unconfigured or unreachable and the enquiry route returns `503` with the direct-email fallback. CSV export neutralises formula-like cells.
+Implemented: the public enquiry path has a 3-per-10-minute IP window and a 10-per-24-hour hashed-email window, after Turnstile; a filled honeypot returns the success shape without writing. Turnstile fails closed when unconfigured, unreachable, returning invalid JSON or returning a non-object payload, and the enquiry route returns `503` with the direct-email fallback. Display names reject ASCII control characters before an email subject or body is built. CSV export neutralises formula-like cells.
 
 Not implemented or not durable:
 
@@ -206,11 +186,11 @@ Not implemented or not durable:
 
 | Check | Result |
 |---|---|
-| `uv run pytest -q` | 372 passed |
+| `uv run pytest -q` | 384 passed |
 | `uv run alembic check` | No new upgrade operations detected; head `9b7d2e4a6c1f` |
 | `uv run openapi-spec-validator docs/openapi.yaml` | OK |
 | `uv run ruff check` | All checks passed |
-| `uv run mypy app` | Success: no issues found in 68 source files |
+| `uv run mypy app` | Success: no issues found in 69 source files |
 | `uv audit` | 61 packages, no known vulnerabilities and no adverse project statuses (experimental command) |
 | `gitleaks detect` v8.28.0 | Full branch history, more than 3 MB, no leaks |
 | Local dump/restore rehearsal | Alembic head, 27/27 RLS, `auth.users` present; not a Supabase backup test |
@@ -221,7 +201,7 @@ Python target is `>=3.13`; the local run used 3.14.6 and CI pins 3.13. Dependenc
 
 - Enquiries are hard-deleted at 24 months by the retention worker, cascading notes and outbox rows; an Admin can hard-delete earlier. Tests in `tests/test_admin_enquiries.py` and `tests/test_retention_worker.py`.
 - Audit rows are deleted at 12 months only under the transaction-local retention flag; ordinary update/delete is blocked. Tests in `tests/test_invariants.py` and `tests/test_retention_worker.py`.
-- Delivered `staff_invite` / `staff_password_reset` outbox rows are purged after 24 hours; L-3 covers failed rows.
+- Delivered `staff_invite` / `staff_password_reset` outbox rows are purged after 24 hours and permanently failed staff rows after seven days; recent failed rows remain for inspection and resend.
 - Public reads return published content only; drafts, deleted rows, expired approvals, private evidence and audit/user rows never appear. Tests in `tests/test_public_content.py`.
 - A production backup and a staging restore contain personal data. Restrict access, do not copy to development and delete the restored staging project after verification (§8.2).
 - The privacy notice must be published and approved before the enquiry form can collect data; the database trigger requires a privacy-page consent version. Legal wording still needs human sign-off (P7.2).
@@ -235,8 +215,6 @@ These are accepted for Phase 1 only with the compensating controls shown. Each n
 | Development Supabase is in Singapore | Test data only; no production data; staging and production are London | Backend lead |
 | In-process enquiry limiter (D-RATE-LIMIT open) | Turnstile, honeypot, email hash window, one API worker, Cloudflare edge limit and origin firewall before launch | Team |
 | `postgres` database role if M-2 is accepted rather than fixed | Server-only credential, secret manager, origin/firewall isolation, rotation plan | Backend lead |
-| Audit redaction on read only (L-1) | Current callers reviewed; admin read and Sentry redact; future callers must use metadata only | Backend lead |
-| Failed staff outbox rows keep links (L-3) | Restricted database access; invite expiry and single-use recovery; no dumping or logging | Backend lead |
 | No WAF or third-party penetration test in Phase 1 | Cloudflare managed rules, rate limits and the controls in this review | Team |
 | No recovery beyond the daily backup if PITR is not bought | Documented 24-hour RPO and 4-hour RTO; owner accepts | Backend lead |
 

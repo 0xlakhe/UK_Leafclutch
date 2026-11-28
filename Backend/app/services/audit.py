@@ -1,9 +1,11 @@
 """Append-only audit writes, the bounded admin read and retention.
 
-Callers pass only metadata. Raw emails, message bodies, tokens, passwords,
-TOTP secrets and recovery codes must never reach ``summary`` or ``changes``.
-The admin read is always limited to the last 12 months; the retention job is
-the only code allowed to delete audit rows, under the transaction-local
+Callers pass only metadata, and ``record_audit`` applies the same sensitive-key
+and value filter as the admin read before inserting. Raw emails, message and
+note bodies, tokens, passwords, hashes, TOTP secrets and recovery codes are
+never persisted. The admin read keeps the filter as defence in depth and is
+always limited to the last 12 months; the retention job is the only code
+allowed to delete audit rows, under the transaction-local
 ``leafclutch.audit_retention`` exception.
 """
 
@@ -57,10 +59,17 @@ def _redact_text(value: str) -> str:
     return _HASH.sub(_REDACTED, value)
 
 
+def _is_sensitive_metadata_key(key: str) -> bool:
+    lowered = key.lower()
+    # Identifiers are legitimate metadata even when their name contains a
+    # sensitive word, such as ``note_id`` or ``message_id``.
+    if lowered == "id" or lowered.endswith("_id"):
+        return False
+    return any(part in lowered for part in _SENSITIVE_METADATA_KEY_PARTS)
+
+
 def _redact_metadata(value: Any, *, key: str | None = None) -> Any:
-    if key is not None and any(
-        part in key.lower() for part in _SENSITIVE_METADATA_KEY_PARTS
-    ):
+    if key is not None and _is_sensitive_metadata_key(key):
         return _REDACTED
     if isinstance(value, dict):
         return {
@@ -97,8 +106,8 @@ async def record_audit(
         entity_type=entity_type,
         entity_id=entity_id,
         actor_user_id=actor_user_id,
-        summary=summary,
-        changes=changes or {},
+        summary=_redact_text(summary),
+        changes=_redact_metadata(changes or {}),
         ip_address=ip_address,
         user_agent=user_agent,
     )

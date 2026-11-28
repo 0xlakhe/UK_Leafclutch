@@ -5,9 +5,10 @@
 The pass is idempotent and accepts a clock so tests can pin the cutoffs. It
 hard-deletes enquiries older than 24 months (notes and outbox rows cascade),
 audit rows older than 12 months under the transaction-local
-``leafclutch.audit_retention = 'on'`` exception, and delivered staff invite and
-password-reset rows older than 24 hours. Unsent and failed outbox rows, and
-recent audit rows, stay intact. The pass logs counts only.
+``leafclutch.audit_retention = 'on'`` exception, delivered staff invite and
+password-reset rows older than 24 hours, and failed staff invite and
+password-reset rows older than seven days. Pending outbox rows and recent audit
+rows stay intact. The pass logs counts only.
 """
 
 from __future__ import annotations
@@ -24,7 +25,7 @@ from app.core.observability import capture_exception, init_sentry
 from app.db.session import SessionLocal
 from app.services.audit import purge_expired_audit
 from app.services.enquiries import purge_expired_enquiries
-from app.services.retention import purge_delivered_outbox_links
+from app.services.retention import purge_outbox_links
 
 logger = logging.getLogger(__name__)
 
@@ -41,7 +42,7 @@ async def run_pass(
 ) -> RetentionReport:
     enquiries = await purge_expired_enquiries(session, now=now)
     audit = await purge_expired_audit(session, now=now)
-    links = await purge_delivered_outbox_links(session, now=now)
+    links = await purge_outbox_links(session, now=now)
     return RetentionReport(
         enquiries_deleted=enquiries,
         audit_deleted=audit,
@@ -75,7 +76,7 @@ async def run_once(*, now: datetime | None = None) -> RetentionReport:
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
-            "Delete expired enquiries, audit rows and delivered staff links."
+            "Delete expired enquiries, audit rows and staff email links."
         )
     )
     parser.add_argument(

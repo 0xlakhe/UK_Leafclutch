@@ -235,9 +235,9 @@ https://<project-ref>.supabase.co/auth/v1/verify?token=<token-hash>&type=signup&
 Redaction requirements, for the BFF and everything in front of it:
 
 - Access logs, CDN logs, proxy logs and error trackers must log the pathname only for `/admin/accept-invite`, `/admin/reset-password` and `/auth/confirm`; never `$request_uri`, `$args`, `Referer`, full URLs or request bodies. Exclude query strings and fragment hand-offs on those routes.
-- FastAPI logs `/api/v1/auth/invites/{token}` as `{token}` in its completion line and never logs query strings, headers or bodies. Run uvicorn with `--no-access-log`; if a proxy access log is required, redact these routes or omit their query strings.
+- FastAPI logs any `/api/v1/auth/invites/` path except the exact `/accept` route as `{token}` in its completion line, including trailing-slash and extra-segment forms. It never logs query strings, headers or bodies. Run uvicorn with `--no-access-log`; if a proxy access log is required, redact these routes or omit their query strings.
 - Serve token routes with `Cache-Control: no-store` and `Referrer-Policy: no-referrer`; no analytics, session replay or third-party scripts before the token is removed from the URL. Remove it with `history.replaceState` after the server has read it.
-- `email_outbox.text_body` holds the raw invite or recovery link until the worker sends it. Treat outbox rows as secrets: never dump them to logs, error reports or support tickets, and keep database access restricted.
+- `email_outbox.text_body` holds the raw invite or recovery link until the worker sends it. Delivered staff rows are purged after 24 hours and permanently failed staff rows after seven days, but any row still present is a secret: never dump outbox rows to logs, error reports or support tickets, and keep database access restricted.
 - The invite token is stored only as a SHA-256 hash and expires in seven days. The recovery link is single-use and short-lived. Neither is ever returned by an API response.
 
 #### 4.4.7 Explicit exclusions
@@ -294,13 +294,13 @@ Migrations are committed revisions. Never edit an applied migration; add a new r
 
 ## 7. Worker and email retries
 
-The worker polls `email_outbox` with `FOR UPDATE SKIP LOCKED`, sends through Resend, records attempts and backs off on failure. Run it as `uv run python -m app.workers.email_worker --interval 15`, or `--once` from cron. The daily retention job, `uv run python -m app.workers.retention --once`, hard-deletes enquiries older than 24 months, audit rows older than 12 months under the transaction-local `leafclutch.audit_retention = 'on'` exception, and delivered `staff_invite`/`staff_password_reset` outbox rows older than 24 hours. Recent sent rows, pending rows and failed rows stay intact. The pass is idempotent, logs counts only and exits non-zero on an unhandled failure. A failed email, retention pass or backup alerts the named owner.
+The worker polls `email_outbox` with `FOR UPDATE SKIP LOCKED`, sends through Resend, records attempts and backs off on failure. Run it as `uv run python -m app.workers.email_worker --interval 15`, or `--once` from cron. The daily retention job, `uv run python -m app.workers.retention --once`, hard-deletes enquiries older than 24 months, audit rows older than 12 months under the transaction-local `leafclutch.audit_retention = 'on'` exception, delivered `staff_invite`/`staff_password_reset` outbox rows older than 24 hours, and permanently failed staff rows older than seven days. Recent sent rows, failed rows inside the seven-day invite window and pending rows stay intact. The pass is idempotent, logs counts only and exits non-zero on an unhandled failure. A failed email, retention pass or backup alerts the named owner.
 
 The worker must run as a separate process, not inside a web request. If the host cannot run a second process, use a scheduled container/job that exits after one drain. The deployment is incomplete until the worker runs.
 
 Enquiry rate limiting is an in-process fixed window in Phase 1. It is per API process and is not durable, so a multi-worker API needs Cloudflare edge limiting plus a durable store before launch; D-RATE-LIMIT remains open. The limiter never persists the visitor IP.
 
-Staff invites are outbox rows like enquiry mail. A failed invite send is retried; the Admin can resend an unexpired invite. The worker never writes the raw invite token to logs.
+Staff invites are outbox rows like enquiry mail. A failed invite send is retried; the Admin can inspect or resend an unexpired invite. Permanently failed staff rows are purged after seven days, when the invite has expired. The worker never writes the raw invite token to logs.
 
 ## 8. Backups, restore and monitoring
 
@@ -712,7 +712,7 @@ Database rollback:
 Worker/email rollback:
 
 - Stop the worker if it is sending duplicates or the wrong template. Pending rows stay in `email_outbox` and retry when it restarts.
-- Do not delete failed rows to "clean up"; inspect the error type and resend through the Admin action or a reviewed SQL fix.
+- Do not delete failed rows within the seven-day window to "clean up"; inspect the error type and resend through the Admin action or a reviewed SQL fix. Staff link rows are purged automatically once the invite window expires.
 
 DNS/secret rollback:
 

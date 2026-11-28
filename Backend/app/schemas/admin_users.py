@@ -9,6 +9,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.schemas.validation import validate_display_name
+
 EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
@@ -84,8 +86,5 @@ class InviteCreate(BaseModel):
 
     @field_validator("name")
     @classmethod
-    def trim_name(cls, value: str) -> str:
-        value = value.strip()
-        if not value:
-            raise ValueError("Enter a name.")
-        return value
+    def valid_name(cls, value: str) -> str:
+        return validate_display_name(value)

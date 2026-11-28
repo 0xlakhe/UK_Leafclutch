@@ -63,4 +63,6 @@ class CloudflareTurnstileVerifier:
             payload = response.json()
         except ValueError as exc:
             raise TurnstileUnavailable("turnstile returned invalid JSON") from exc
+        if not isinstance(payload, dict):
+            raise TurnstileUnavailable("turnstile returned an unexpected shape")
         return payload.get("success") is True

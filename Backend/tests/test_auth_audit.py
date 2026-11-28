@@ -58,7 +58,9 @@ async def test_audit_records_hashed_email_and_maps_every_event(
         assert row.actor_user_id is None
         assert row.ip == "203.0.113.4"
         assert row.user_agent == "pytest-agent"
-        assert json.loads(row.changes) == {"email_hash": digest}
+        # Write-time redaction keeps the hash out of the 12-month audit table.
+        assert json.loads(row.changes) == {"email_hash": "[Filtered]"}
+        assert digest not in row.changes
         assert raw_email not in row.summary
         assert raw_email not in row.changes
 
