@@ -18,9 +18,9 @@ Legend: `[x]` done and proven; `[ ]` not done. A ticket marked **in progress** h
 
 ## Current position
 
-- **Done:** schema and guards, API contract, application design, development Supabase project and migration, environment and keys, first Admin, liveness.
-- **In progress:** the auth foundation child session (`P1.1`–`P1.4`): JWT/JWKS, session, audit and invites.
-- **Next after auth:** public content read API, then the public enquiry path.
+- **Done:** schema and guards, API contract, application design, development Supabase project and migration, environment and keys, first Admin, liveness, error envelope and request IDs, auth foundation (`P1.1`–`P1.4`).
+- **In progress:** none.
+- **Next:** P1.5–P1.7 admin staff lifecycle, then the public content read API.
 - **Resolved:** D-3 (PRD p.26) is closed as placeholder-only — the capability stays because SV-2 is a Must, but nothing is published without management approval and approved content.
 - **Open decisions:** brand and content inputs; production Supabase project in London; BFF implementation and frontend handoff.
 
@@ -36,16 +36,18 @@ Legend: `[x]` done and proven; `[ ]` not done. A ticket marked **in progress** h
 - [x] **P0.6 Environment and secrets** — `.env` uses `postgresql+asyncpg://` on the session pooler, `SUPABASE_SECRET_KEY` (Admin API, `apikey` only), `SUPABASE_PUBLISHABLE_KEY` (BFF only), `SUPABASE_JWKS_URL`, issuer, audience and `BFF_SHARED_SECRET`; `.env` is gitignored and mode `600`; legacy `service_role` naming removed from current code and docs.
 - [x] **P0.7 First Admin** — `prabeshstha24@gmail.com`, display name `test`, confirmed in Supabase Auth, role `Admin` in `public.users`, IDs match, one user only.
 - [x] **P0.8 Liveness** — `GET /health`.
-- [ ] **P0.9 Error envelope, request IDs and logging baseline** — the contract error shape, a request id on every response, structured logs that never contain PII, tokens or secrets; tests for both.
-- [ ] **P0.10 Readiness** — `GET /health/ready` with a database check and `503` when a dependency is unavailable.
-- [ ] **P0.11 CI** — lint, type check, `pytest`, `alembic check`, OpenAPI validation and secret scanning. Local commands first; GitHub Actions when the branch is pushed.
+- [x] **P0.9 Error envelope and request IDs** — contract error shape, `X-Request-ID` on every response and `Cache-Control: no-store` on auth/admin routes; tests in `cd89bcb`.
+- [ ] **P0.10 Structured logging baseline** — request id on every entry, structured fields, no PII, tokens or secrets; test or redaction check.
+- [ ] **P0.11 Readiness** — `GET /health/ready` with a database check and `503` when a dependency is unavailable.
+- [ ] **P0.12 CI** — lint, type check, `pytest`, `alembic check`, OpenAPI validation and secret scanning. Local commands first; GitHub Actions when the branch is pushed.
 
 ## P1 — Auth and staff
 
-- [ ] **P1.1 Bearer JWT verification and current staff** — *in progress.* Verify Supabase JWTs through JWKS: ES256, issuer, audience `authenticated`, expiry and required claims. Load `public.users` by `sub`; reject unknown, disabled or soft-deleted staff; role comes only from the profile; Admin operations require `aal2`. Tests for valid, expired, wrong issuer/audience, bad signature, unknown and disabled users.
-- [ ] **P1.2 Session and profile** — *in progress.* `POST /auth/session` and `GET /auth/me`: update `last_sign_in_at`, initialise/refresh `last_seen_at`, return `401 session_idle` outside 12 hours, set `mfa_enrolled_at` on the first `aal2`, sync the verified JWT email (409 on another profile), audit `auth.sign_in`. Never take `name` or role from `user_metadata`.
-- [ ] **P1.3 BFF audit** — *in progress.* `POST /auth/audit` with `X-BFF-Secret`: accept only the contract events, SHA-256 email hashes for failures, append-only rows, no raw emails, tokens or message contents.
-- [ ] **P1.4 Invites** — *in progress.* `GET /auth/invites/{token}` and `POST /auth/invites/accept`: seven-day app-managed invites, expiry and state checks, confirmed Supabase user through the Admin API (`apikey` only), matching profile, invite marked accepted, audit row. No Supabase invite email, no password or hash stored.
+- [x] **P1.1 Bearer JWT verification and current staff** — ES256/JWKS with issuer, audience `authenticated`, expiry and required claims; load `public.users` by `sub`; reject unknown, disabled or soft-deleted staff; role comes only from the profile; Admin operations require `aal2`. Tests for valid, expired, wrong issuer/audience, bad signature, unknown and disabled users. Proof: `cd89bcb`.
+- [x] **P1.2 Session and profile** — `POST /auth/session` and `GET /auth/me`: update `last_sign_in_at`, initialise/refresh `last_seen_at`, `401 session_idle` outside 12 hours, set `mfa_enrolled_at` on the first `aal2`, sync the verified JWT email (409 on another profile), audit `auth.sign_in`. Never take `name` or role from `user_metadata`. Proof: `cd89bcb`.
+- [x] **P1.3 BFF audit** — `POST /auth/audit` with `X-BFF-Secret`: accept only the contract events, SHA-256 email hashes for failures, append-only rows, no raw emails, tokens or message contents. Proof: `cd89bcb`.
+  - Known gap: the contract's `429` rate limiting for `/auth/audit` is not implemented. The Phase 1 rate-limit store lands with P3.1 or before P7.1.
+- [x] **P1.4 Invites** — `GET /auth/invites/{token}` and `POST /auth/invites/accept`: seven-day app-managed invites, expiry and state checks, confirmed Supabase user through the Admin API (`apikey` only), matching profile, invite marked accepted, audit row. No Supabase invite email, no password or hash stored. Proof: `cd89bcb`.
 - [ ] **P1.5 Admin user lifecycle** — `GET /admin/users`, `GET/PATCH /admin/users/{id}`: list, role change, disable/enable, last active Admin guard, ban the Supabase user and delete `auth.sessions` on disable, audit every change. Admin-only and `aal2`.
 - [ ] **P1.6 Invite administration** — `GET/POST /admin/users/invites`, resend and revoke: derived status `pending`/`accepted`/`expired`/`revoked`, `q` and cursor pagination, token hash never returned, seven-day expiry enforced.
 - [ ] **P1.7 Credential and MFA reset** — `POST /admin/users/{id}/password-reset` and `/mfa/reset` through the Supabase Admin API; audit the action; no secrets in responses or logs.
@@ -100,7 +102,7 @@ Public reads return published content only. These slices can use seeded publishe
 
 ## P7 — Launch readiness
 
-- [ ] **P7.1 Security review** — RLS 27/27, anon denial, role and `aal2` checks, last-Admin guard, secret scan, dependency audit and a review of the auth/error paths.
+- [ ] **P7.1 Security review** — RLS 27/27, anon denial, role and `aal2` checks, last-Admin guard, secret scan, dependency audit and a review of the auth/error paths. Redact invite tokens from access logs and proxies.
 - [ ] **P7.2 Content and legal sign-off** — approved landing copy, services, projects, proof permissions, FAQs and the four legal pages; human legal sign-off recorded.
 - [ ] **P7.3 BFF end-to-end** — sign-in, TOTP, invite acceptance, `POST /auth/session`, `GET /auth/me`, one Admin-only mutation and the public enquiry flow against the real BFF.
 - [ ] **P7.4 Production launch** — London project, DNS/TLS, environment secrets, smoke checks, monitoring, backups and the PRD launch checklist.
@@ -121,3 +123,5 @@ Public reads return published content only. These slices can use seeded publishe
 |---|---|---|
 | 28 Nov 2026 | P0.1–P0.8 | Schema and contract commits, 52 tests, `alembic check` clean, first Admin verified |
 | 28 Nov 2026 | P0.6 key migration | Commit `ce47677`, 52 tests, Admin API `apikey`-only probe accepted |
+| 28 Nov 2026 | P0.9 | Error envelope, `X-Request-ID`, no-store; tests in `cd89bcb` |
+| 28 Nov 2026 | P1.1–P1.4 | Commit `cd89bcb`, 119 tests, 27 auth contract tests, Alembic clean, OpenAPI OK, Ruff clean |
