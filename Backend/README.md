@@ -4,6 +4,10 @@ FastAPI, SQLAlchemy 2.0 async, Alembic and Pydantic v2. The backend slices throu
 
 Approved stack deviation: FastAPI with SQLAlchemy and Alembic replaces PRD §9's Next.js route handlers and Prisma. No other stack change is approved; Next.js remains the frontend and Supabase remains Postgres, Storage and Auth.
 
+## Documentation
+
+Start at [`docs/README.md`](docs/README.md) for the documentation home, current status and audience-based reading paths. The comprehensive guide is [`docs/backend.md`](docs/backend.md); the wire contract is [`docs/openapi.yaml`](docs/openapi.yaml) with the narrative contract in [`docs/api.md`](docs/api.md).
+
 ## Local setup
 
 Requirements: uv, Docker with Compose, and Python 3.13 or newer.
