@@ -26,7 +26,7 @@ Status: draft for review, 28 November 2026.
 3. `POST /auth/invites/accept` takes the token and a password, creates a confirmed Supabase user through the Admin API, inserts the `public.users` profile with the invite's name and role, and marks the invite accepted.
 4. The BFF signs the user in through Supabase, forces TOTP enrolment when no factor exists, verifies `aal2`, and only then calls `POST /auth/session` with the Bearer token.
 5. Later sign-ins happen entirely in the BFF: Supabase password sign-in, TOTP verification, then `POST /auth/session` to register the sign-in and load the profile. FastAPI never sees the password or TOTP code.
-6. Password reset is a Supabase email flow owned by the BFF; `mailer_otp_exp` stays at one hour. Admin-initiated resets and factor resets use the Admin API and are audited.
+6. Password reset is a Supabase email flow owned by the BFF; `mailer_otp_exp` stays at one hour. An Admin-initiated reset generates a Supabase recovery link and queues it through the Resend outbox; factor resets use the Admin API. Both are audited.
 
 We configure Supabase `password_min_length=12`; Supabase enforces the configured policy (its default is 6). FastAPI verifies the access token against JWKS, loads `public.users` by `sub`, rejects missing or disabled profiles, and requires `aal2` for admin operations. Recovery codes are not promised in Phase 1.
 
@@ -361,12 +361,14 @@ All routes require a Bearer token, `aal2` and the Admin role.
 | POST   | `/api/v1/admin/users/invites/{id}/resend` | `202`                      | Re-sends an unexpired invite; an expired invite is revoked and replaced. |
 | DELETE | `/api/v1/admin/users/invites/{id}`        | `204`                      | Revokes an unaccepted invite.                                          |
 | PATCH  | `/api/v1/admin/users/{id}`                | `200 AdminUser`            | `role`, `disabled`; last-Admin guard. Disabling bans the Supabase user and deletes `auth.sessions`. Enabling reverses the ban. |
-| POST   | `/api/v1/admin/users/{id}/password-reset` | `202`                      | Sends a Supabase reset email; audited. No delete endpoint.             |
-| POST   | `/api/v1/admin/users/{id}/mfa/reset`      | `202`                      | Removes every TOTP factor through the Admin API; the user enrols again at next sign-in. Audited. |
+| POST   | `/api/v1/admin/users/{id}/password-reset` | `202`                      | Generates a Supabase recovery link, queues it through the outbox and audits it; no link in the response. No delete endpoint. |
+| POST   | `/api/v1/admin/users/{id}/mfa/reset`      | `202`                      | Removes every TOTP factor through the Admin API and clears `mfa_enrolled_at`; the user enrols again at next sign-in. Audited. |
 
 `AdminUser` is `{id, name, email, role, mfa_enrolled_at, last_sign_in_at, last_seen_at, disabled_at, created_at, updated_at}`. Removing a factor or banning a Supabase user never deletes the `public.users` profile.
 
-`InviteList` items are `{id, email, name, role, expires_at, created_at, invited_by}`; `invited_by` is `{id, name}` or null. The token hash is never returned. The server derives one status per invite: `accepted` if `accepted_at` is set; otherwise `revoked` if `revoked_at` is set; otherwise `expired` if `expires_at <= now()`; otherwise `pending`. The `status` filter selects that derived status, `q` is a case-insensitive contains match on name or email, and the default is `pending`. Results are newest first by `created_at, id`.
+`InviteList` items are `{id, email, name, role, expires_at, created_at, invited_by}`; `invited_by` is `{id, name}` or null. The token hash is never returned. The server derives one status per invite: `accepted` if `accepted_at` is set; otherwise `revoked` if `revoked_at` is set; otherwise `expired` if `expires_at <= now()`; otherwise `pending`. The `status` filter selects that derived status, `q` is a case-insensitive contains match on name or email, and the default is `pending`. Results are newest first by `created_at, id`. Creating an invite for an email that already has a profile returns `409 email_conflict`; one that already has a pending invite returns `409 invalid_state`.
+
+Resending an unexpired invite rotates its token (only the hash is stored) and keeps its original expiry, so the seven-day window is never extended. An expired invite is revoked and replaced by a new seven-day invite. Both paths queue a fresh Resend message and audit `auth.invite`, and neither returns the token.
 
 ### 4.11 Admin audit
 
@@ -379,8 +381,8 @@ Audit `action` vocabulary (append-only; new actions are additive):
 | Action | When |
 |---|---|
 | `auth.sign_in`, `auth.sign_in_failed`, `auth.sign_out` | Staff sign-in outcomes and sign-out. Failed sign-ins carry only an email hash. |
-| `auth.invite`, `auth.invite_accept`, `auth.password_reset`, `auth.mfa_enrolled` | Invite lifecycle, first `aal2` registration and password reset. |
-| `user.role_change`, `user.disable` | Staff authorisation and account status. |
+| `auth.invite`, `auth.invite_accept`, `auth.password_reset`, `auth.mfa_enrolled`, `auth.mfa_reset` | Invite lifecycle, first `aal2` registration, password reset and TOTP factor reset. |
+| `user.role_change`, `user.disable`, `user.enable` | Staff authorisation and account status. |
 | `content.create`, `content.draft`, `content.submit`, `content.publish`, `content.unpublish`, `content.rollback`, `content.delete`, `content.order` | Editorial lifecycle. |
 | `approval.record`, `approval.revoke` | Client proof approval changes. |
 | `legal.approve`, `product.approve` | Staff approval of legal pages and products. |

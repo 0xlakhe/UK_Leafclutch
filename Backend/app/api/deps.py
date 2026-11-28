@@ -7,6 +7,7 @@ from functools import lru_cache
 
 from fastapi import Depends, Header
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings, get_settings
 from app.core.errors import APIError
@@ -17,6 +18,9 @@ from app.core.security import (
     TokenVerificationError,
     VerifiedToken,
 )
+from app.db.session import get_session
+from app.models import User
+from app.services.auth import load_profile, touch_session
 from app.services.supabase_admin import HttpSupabaseAdminClient
 
 bearer_scheme = HTTPBearer(auto_error=False)
@@ -79,3 +83,23 @@ async def require_bff_secret(
         raise APIError(503, "dependency_unavailable")
     if not x_bff_secret or not secrets.compare_digest(x_bff_secret, expected):
         raise APIError(401, "unauthorized")
+
+
+async def require_admin(
+    token: VerifiedToken = Depends(get_verified_token),
+    session: AsyncSession = Depends(get_session),
+) -> User:
+    """Authenticate an Admin with a verified second factor.
+
+    The role comes only from ``public.users``; it is never read from a JWT
+    claim or ``user_metadata``. The idle boundary and disabled-profile check
+    are the same ones ``GET /auth/me`` uses. Authenticated admin requests
+    refresh ``last_seen_at`` and record the first ``aal2`` enrolment.
+    """
+    profile = await load_profile(session, token, enforce_idle=True, lock=True)
+    if token.aal != "aal2":
+        raise APIError(403, "mfa_required")
+    if profile.role != "Admin":
+        raise APIError(403, "forbidden")
+    await touch_session(session, profile, token)
+    return profile

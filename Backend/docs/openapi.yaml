@@ -1180,6 +1180,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/Validation'
   /api/v1/admin/users/invites:
     get:
       tags: [Admin users]
@@ -1256,6 +1258,11 @@ paths:
       x-required-role: Admin
       x-requires-mfa: true
       summary: Resend an invite
+      description: |
+        Re-sends an unexpired invite without extending its seven-day expiry;
+        the token is rotated because only its hash is stored. An expired
+        invite is revoked and replaced by a new seven-day invite. The response
+        never contains the token.
       security:
         - bearerAuth: []
       responses:
@@ -1355,6 +1362,10 @@ paths:
       x-required-role: Admin
       x-requires-mfa: true
       summary: Send a Supabase password-reset email
+      description: |
+        Generates a Supabase recovery link and queues it through the Resend
+        outbox. The link is never returned in the response or written to an
+        audit row.
       security:
         - bearerAuth: []
       responses:
@@ -1380,6 +1391,10 @@ paths:
       x-required-role: Admin
       x-requires-mfa: true
       summary: Remove every TOTP factor for a user
+      description: |
+        Removes every TOTP factor through the Supabase Admin API and clears
+        `mfa_enrolled_at`; the user enrols again at next sign-in. The user's
+        password and other factors are untouched.
       security:
         - bearerAuth: []
       responses:

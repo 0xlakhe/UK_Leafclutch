@@ -184,6 +184,17 @@ class FakeSupabaseAdmin:
         self.error: Exception | None = None
         self.error_on_delete: Exception | None = None
         self.on_create: Callable[[str, uuid.UUID], Awaitable[None]] | None = None
+        self.banned: list[uuid.UUID] = []
+        self.unbanned: list[uuid.UUID] = []
+        self.error_on_ban: Exception | None = None
+        self.error_on_unban: Exception | None = None
+        self.recovery_emails: list[str] = []
+        self.recovery_link: str | None = None
+        self.error_on_recovery: Exception | None = None
+        self.factors: dict[uuid.UUID, list[uuid.UUID]] = {}
+        self.factor_lookups: list[uuid.UUID] = []
+        self.deleted_factors: list[tuple[uuid.UUID, uuid.UUID]] = []
+        self.error_on_factors: Exception | None = None
 
     async def create_user(self, email: str, password: str) -> uuid.UUID:
         self.calls.append({"email": email, "password": password})
@@ -198,3 +209,35 @@ class FakeSupabaseAdmin:
         self.deleted.append(user_id)
         if self.error_on_delete is not None:
             raise self.error_on_delete
+
+    async def ban_user(self, user_id: uuid.UUID) -> None:
+        if self.error_on_ban is not None:
+            raise self.error_on_ban
+        self.banned.append(user_id)
+
+    async def unban_user(self, user_id: uuid.UUID) -> None:
+        if self.error_on_unban is not None:
+            raise self.error_on_unban
+        self.unbanned.append(user_id)
+
+    async def generate_recovery_link(self, email: str) -> str:
+        if self.error_on_recovery is not None:
+            raise self.error_on_recovery
+        self.recovery_emails.append(email)
+        return self.recovery_link or (
+            "https://test-project.supabase.co/auth/v1/verify?"
+            f"token=recovery-{uuid.uuid4().hex}&type=recovery"
+        )
+
+    async def list_totp_factors(self, user_id: uuid.UUID) -> list[uuid.UUID]:
+        if self.error_on_factors is not None:
+            raise self.error_on_factors
+        self.factor_lookups.append(user_id)
+        return list(self.factors.get(user_id, []))
+
+    async def delete_factor(
+        self, user_id: uuid.UUID, factor_id: uuid.UUID
+    ) -> None:
+        if self.error_on_factors is not None:
+            raise self.error_on_factors
+        self.deleted_factors.append((user_id, factor_id))

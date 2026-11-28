@@ -13,6 +13,10 @@ from typing import Any, Protocol
 import httpx
 
 ADMIN_TIMEOUT_SECONDS = 30
+# GoTrue parses ``ban_duration`` as a Go duration; 100 years is effectively
+# permanent for this application. ``none`` lifts the ban.
+PERMANENT_BAN = "876000h"
+NO_BAN = "none"
 
 
 class SupabaseAdminError(Exception):
@@ -27,6 +31,18 @@ class SupabaseAdminClient(Protocol):
     async def create_user(self, email: str, password: str) -> uuid.UUID: ...
 
     async def delete_user(self, user_id: uuid.UUID) -> None: ...
+
+    async def ban_user(self, user_id: uuid.UUID) -> None: ...
+
+    async def unban_user(self, user_id: uuid.UUID) -> None: ...
+
+    async def generate_recovery_link(self, email: str) -> str: ...
+
+    async def list_totp_factors(self, user_id: uuid.UUID) -> list[uuid.UUID]: ...
+
+    async def delete_factor(
+        self, user_id: uuid.UUID, factor_id: uuid.UUID
+    ) -> None: ...
 
 
 class HttpSupabaseAdminClient:
@@ -68,6 +84,66 @@ class HttpSupabaseAdminClient:
         )
         if response.is_error:
             raise SupabaseAdminError("supabase admin delete failed")
+
+    async def ban_user(self, user_id: uuid.UUID) -> None:
+        await self._set_ban(user_id, PERMANENT_BAN)
+
+    async def unban_user(self, user_id: uuid.UUID) -> None:
+        await self._set_ban(user_id, NO_BAN)
+
+    async def generate_recovery_link(self, email: str) -> str:
+        response = await self._post(
+            "/auth/v1/admin/generate_link",
+            {"type": "recovery", "email": email},
+        )
+        if response.is_error:
+            raise SupabaseAdminError("supabase admin recovery link failed")
+        link = _safe_payload(response).get("action_link")
+        if not isinstance(link, str) or not link:
+            raise SupabaseAdminError("supabase admin recovery link failed")
+        return link
+
+    async def list_totp_factors(self, user_id: uuid.UUID) -> list[uuid.UUID]:
+        response = await self._request(
+            "GET", f"/auth/v1/admin/users/{user_id}/factors"
+        )
+        if response.is_error:
+            raise SupabaseAdminError("supabase admin factors failed")
+        try:
+            payload = response.json()
+        except ValueError as exc:
+            raise SupabaseAdminError("supabase admin factors failed") from exc
+        if not isinstance(payload, list):
+            raise SupabaseAdminError("supabase admin factors failed")
+        factors: list[uuid.UUID] = []
+        for factor in payload:
+            if not isinstance(factor, dict):
+                continue
+            if factor.get("factor_type") != "totp":
+                continue
+            try:
+                factors.append(uuid.UUID(str(factor["id"])))
+            except (KeyError, TypeError, ValueError):
+                continue
+        return factors
+
+    async def delete_factor(
+        self, user_id: uuid.UUID, factor_id: uuid.UUID
+    ) -> None:
+        response = await self._request(
+            "DELETE", f"/auth/v1/admin/users/{user_id}/factors/{factor_id}"
+        )
+        if response.is_error:
+            raise SupabaseAdminError("supabase admin factor delete failed")
+
+    async def _set_ban(self, user_id: uuid.UUID, duration: str) -> None:
+        response = await self._request(
+            "PUT",
+            f"/auth/v1/admin/users/{user_id}",
+            json={"ban_duration": duration},
+        )
+        if response.is_error:
+            raise SupabaseAdminError("supabase admin ban failed")
 
     async def _post(self, path: str, json: dict[str, Any]) -> httpx.Response:
         return await self._request("POST", path, json=json)

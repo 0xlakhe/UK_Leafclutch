@@ -225,7 +225,15 @@ def test_admin_operations_declare_required_roles(spec: dict) -> None:
         ("/api/v1/admin/media/{id}", "delete"),
         ("/api/v1/admin/enquiries/{id}", "delete"),
         ("/api/v1/admin/enquiries/{id}", "patch"),
+        ("/api/v1/admin/users", "get"),
+        ("/api/v1/admin/users/{id}", "get"),
         ("/api/v1/admin/users/{id}", "patch"),
+        ("/api/v1/admin/users/invites", "get"),
+        ("/api/v1/admin/users/invites", "post"),
+        ("/api/v1/admin/users/invites/{id}/resend", "post"),
+        ("/api/v1/admin/users/invites/{id}", "delete"),
+        ("/api/v1/admin/users/{id}/password-reset", "post"),
+        ("/api/v1/admin/users/{id}/mfa/reset", "post"),
         ("/api/v1/admin/audit", "get"),
     ]
     for path, method in admin_only:
@@ -499,3 +507,55 @@ def test_approval_create_requires_exactly_one_subject_and_valid_expiry() -> None
                 "project_version_id": str(uuid4()),
             }
         )
+
+
+def test_admin_user_lifecycle_contract(spec: dict) -> None:
+    operations = {
+        ("/api/v1/admin/users", "get"): "200",
+        ("/api/v1/admin/users/{id}", "get"): "200",
+        ("/api/v1/admin/users/{id}", "patch"): "200",
+        ("/api/v1/admin/users/invites", "get"): "200",
+        ("/api/v1/admin/users/invites", "post"): "201",
+        ("/api/v1/admin/users/invites/{id}/resend", "post"): "202",
+        ("/api/v1/admin/users/invites/{id}", "delete"): "204",
+        ("/api/v1/admin/users/{id}/password-reset", "post"): "202",
+        ("/api/v1/admin/users/{id}/mfa/reset", "post"): "202",
+    }
+    for (path, method), success in operations.items():
+        operation = spec["paths"][path][method]
+        assert operation["tags"] == ["Admin users"], path
+        assert operation["security"] == [{"bearerAuth": []}], path
+        assert operation["x-required-role"] == "Admin", path
+        assert operation["x-requires-mfa"] is True, path
+        assert success in operation["responses"], path
+
+    users_list = spec["paths"]["/api/v1/admin/users"]["get"]
+    assert users_list["responses"]["200"]["content"]["application/json"][
+        "schema"
+    ]["$ref"] == "#/components/schemas/AdminUserList"
+    assert "422" in users_list["responses"]
+
+    patch = spec["components"]["schemas"]["UserPatch"]
+    assert patch["minProperties"] == 1
+    assert set(patch["properties"]) == {"role", "disabled"}
+    assert spec["paths"]["/api/v1/admin/users/{id}"]["patch"]["requestBody"][
+        "content"
+    ]["application/json"]["schema"]["$ref"] == "#/components/schemas/UserPatch"
+
+    invite_create = spec["paths"]["/api/v1/admin/users/invites"]["post"]
+    assert invite_create["responses"]["201"]["content"]["application/json"][
+        "schema"
+    ]["$ref"] == "#/components/schemas/Invite"
+    assert "503" in spec["paths"]["/api/v1/admin/users/{id}/password-reset"][
+        "post"
+    ]["responses"]
+    assert "503" in spec["paths"]["/api/v1/admin/users/{id}/mfa/reset"]["post"][
+        "responses"
+    ]
+
+    removed = {
+        "/api/v1/admin/users/sign-out-all",
+        "/api/v1/admin/users/{id}/sessions",
+        "/api/v1/admin/users/{id}/logout",
+    }
+    assert removed.isdisjoint(spec["paths"])
