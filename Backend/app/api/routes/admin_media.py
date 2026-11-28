@@ -14,22 +14,60 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Path, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_storage_adapter, require_staff
+from app.api.deps import get_storage_adapter, require_admin, require_staff
 from app.core.config import Settings, get_settings
 from app.db.session import get_session
 from app.models import User
 from app.schemas.media import (
     MediaCompleteRequest,
+    MediaList,
     MediaOut,
     MediaPatch,
     MediaUploadRequest,
     MediaUploadResponse,
     SignedUrl,
+    Visibility,
 )
 from app.services import media as media_service
 from app.services.storage import StorageAdapter
 
 router = APIRouter(prefix="/api/v1/admin/media", tags=["Admin media"])
+
+
+@router.get("", response_model=MediaList)
+async def list_media(
+    q: Annotated[str | None, Query(max_length=200)] = None,
+    visibility: Annotated[Visibility | None, Query()] = None,
+    cursor: str | None = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    _actor: User = Depends(require_staff),
+    session: AsyncSession = Depends(get_session),
+) -> MediaList:
+    return await media_service.list_media(
+        session,
+        q=q,
+        visibility=visibility,
+        cursor=cursor,
+        limit=limit,
+    )
+
+
+@router.get("/{media_id}", response_model=MediaOut)
+async def read_media(
+    media_id: Annotated[UUID, Path()],
+    _actor: User = Depends(require_staff),
+    session: AsyncSession = Depends(get_session),
+) -> MediaOut:
+    return await media_service.get_media(session, media_id)
+
+
+@router.delete("/{media_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_media(
+    media_id: Annotated[UUID, Path()],
+    actor: User = Depends(require_admin),
+    session: AsyncSession = Depends(get_session),
+) -> None:
+    await media_service.delete_media(session, actor, media_id)
 
 
 @router.post(

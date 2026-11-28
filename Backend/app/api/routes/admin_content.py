@@ -236,6 +236,22 @@ async def approve_legal_page(
     )
 
 
+@router.post(
+    "/products/{content_id}/approve",
+    response_model=ContentItemDetail,
+)
+async def approve_product(
+    content_id: Annotated[UUID, Path()],
+    payload: ApproveVersionRequest,
+    actor: User = Depends(require_admin),
+    session: AsyncSession = Depends(get_session),
+) -> ContentItemDetail:
+    adapter = get_collection_adapter("products")
+    return await content.approve_product_version(
+        session, adapter, actor, content_id, payload.version_id
+    )
+
+
 @router.get(
     "/content/{collection}/{content_id}/versions",
     response_model=ContentVersionList,

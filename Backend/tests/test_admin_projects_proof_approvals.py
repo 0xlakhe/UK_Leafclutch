@@ -1071,6 +1071,59 @@ async def test_public_landing_lists_only_approved_unexpired_projects(
 # ---------------------------------------------------------------------------
 
 
+async def test_project_with_unpublished_category_cannot_be_published(
+    api, db_session, keypair
+) -> None:
+    private_key, _ = keypair
+    _, headers = await staff_headers(db_session, private_key)
+    evidence_id = await private_evidence(api, headers)
+    category = await create_category(api, headers, slug="unpublished-category")
+    project = await create_project(
+        api,
+        headers,
+        slug="blocked-project",
+        title="Blocked project",
+        category_id=category["id"],
+    )
+    approval = await record_approval(
+        api,
+        headers,
+        project_version_id=project["draft"]["id"],
+        evidence_id=evidence_id,
+    )
+    assert approval.status_code == 201
+
+    blocked = await publish(api, headers, PROJECTS, project["id"])
+
+    assert blocked.status_code == 409
+    assert blocked.json()["error"]["code"] == "invalid_state"
+    assert "category" in blocked.json()["error"]["message"].lower()
+    detail = await read_detail(api, PROJECTS, project["id"], headers)
+    assert detail["published_version_id"] is None
+
+    assert (
+        await publish(api, headers, CATEGORIES, category["id"])
+    ).status_code == 200
+    published = await publish(api, headers, PROJECTS, project["id"])
+    assert published.status_code == 200, published.text
+    assert published.json()["published_version_id"] == project["draft"]["id"]
+
+    uncategorised = await create_project(
+        api, headers, slug="uncategorised-project", title="Uncategorised"
+    )
+    assert (
+        await record_approval(
+            api,
+            headers,
+            project_version_id=uncategorised["draft"]["id"],
+            evidence_id=evidence_id,
+        )
+    ).status_code == 201
+    assert (
+        await publish(api, headers, PROJECTS, uncategorised["id"])
+    ).status_code == 200
+
+
 async def test_category_dependency_counts_project_versions(
     api, db_session, keypair
 ) -> None:

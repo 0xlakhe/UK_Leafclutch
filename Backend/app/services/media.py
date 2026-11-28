@@ -13,17 +13,29 @@ from datetime import UTC, datetime, timedelta
 from typing import cast
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, or_, select, tuple_
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
 from app.core.errors import APIError
+from app.core.pagination import decode_cursor, encode_cursor
 from app.db.ids import uuid7
-from app.models import Approval, Media, User
+from app.models import (
+    Approval,
+    Media,
+    PageSectionVersion,
+    ProductVersion,
+    ProjectMedia,
+    ProofItemVersion,
+    ServiceVersion,
+    SiteSettingVersion,
+    User,
+)
 from app.schemas.admin_users import UserSummary
 from app.schemas.media import (
     MediaCompleteRequest,
+    MediaList,
     MediaOut,
     MediaPatch,
     MediaUploadRequest,
@@ -403,3 +415,144 @@ async def get_signed_url(
         url=url,
         expires_at=datetime.now(UTC) + timedelta(seconds=expires_in),
     )
+
+
+def _escape_like(value: str) -> str:
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def _search_condition(q: str):
+    needle = f"%{_escape_like(q.strip().lower())}%"
+    return or_(
+        func.lower(Media.original_filename).like(needle, escape="\\"),
+        func.lower(func.coalesce(Media.alt_text, "")).like(needle, escape="\\"),
+    )
+
+
+async def _uploader_map(
+    session: AsyncSession, media_rows: list[Media]
+) -> dict[UUID, UserSummary]:
+    user_ids = {
+        media.uploader_user_id
+        for media in media_rows
+        if media.uploader_user_id is not None
+    }
+    if not user_ids:
+        return {}
+    rows = (
+        await session.execute(
+            select(User.id, User.name).where(User.id.in_(user_ids))
+        )
+    ).all()
+    return {row.id: UserSummary(id=row.id, name=row.name) for row in rows}
+
+
+async def list_media(
+    session: AsyncSession,
+    *,
+    q: str | None,
+    visibility: Visibility | None,
+    cursor: str | None,
+    limit: int,
+) -> MediaList:
+    query = select(Media).where(Media.deleted_at.is_(None))
+    if visibility is not None:
+        query = query.where(Media.visibility == visibility)
+    if q and q.strip():
+        query = query.where(_search_condition(q))
+    query = query.order_by(Media.created_at.desc(), Media.id.desc())
+    if cursor is not None:
+        created_at, media_id = decode_cursor(cursor)
+        query = query.where(
+            tuple_(Media.created_at, Media.id) < (created_at, media_id)
+        )
+
+    rows = list(await session.scalars(query.limit(limit + 1)))
+    has_more = len(rows) > limit
+    rows = rows[:limit]
+    uploaders = await _uploader_map(session, rows)
+    next_cursor = (
+        encode_cursor(rows[-1].created_at, rows[-1].id)
+        if has_more and rows
+        else None
+    )
+    return MediaList(
+        items=[
+            _media_response(
+                media,
+                uploaders.get(media.uploader_user_id)
+                if media.uploader_user_id is not None
+                else None,
+            )
+            for media in rows
+        ],
+        next_cursor=next_cursor,
+    )
+
+
+async def get_media(session: AsyncSession, media_id: UUID) -> MediaOut:
+    media = await session.scalar(
+        select(Media).where(
+            Media.id == media_id, Media.deleted_at.is_(None)
+        )
+    )
+    if media is None:
+        raise APIError(404, "not_found")
+    return _media_response(media, await _uploader_summary(session, media))
+
+
+async def _media_is_referenced(session: AsyncSession, media_id: UUID) -> bool:
+    """Any approval or editorial version that still points at the media."""
+    references = (
+        select(Approval.id).where(Approval.evidence_media_id == media_id),
+        select(ProjectMedia.id).where(ProjectMedia.media_id == media_id),
+        select(ProofItemVersion.id).where(
+            ProofItemVersion.media_id == media_id
+        ),
+        select(ServiceVersion.id).where(
+            ServiceVersion.icon_media_id == media_id
+        ),
+        select(ProductVersion.id).where(
+            ProductVersion.cover_media_id == media_id
+        ),
+        select(PageSectionVersion.id).where(
+            PageSectionVersion.payload["media_id"].astext
+            == str(media_id)
+        ),
+        select(SiteSettingVersion.id).where(
+            SiteSettingVersion.seo_defaults[
+                "default_social_image_media_id"
+            ].astext
+            == str(media_id)
+        ),
+    )
+    for reference in references:
+        if await session.scalar(reference.limit(1)) is not None:
+            return True
+    return False
+
+
+async def delete_media(
+    session: AsyncSession, actor: User, media_id: UUID
+) -> None:
+    media = await session.scalar(
+        select(Media)
+        .where(Media.id == media_id, Media.deleted_at.is_(None))
+        .with_for_update()
+    )
+    if media is None:
+        raise APIError(404, "not_found")
+    if await _media_is_referenced(session, media.id):
+        raise APIError(409, "media_in_use")
+
+    media.deleted_at = datetime.now(UTC)
+    await record_audit(
+        session,
+        action="media.delete",
+        entity_type="media",
+        entity_id=media.id,
+        actor_user_id=actor.id,
+        summary="Media soft-deleted.",
+        changes={"visibility": media.visibility},
+    )
+    await session.commit()

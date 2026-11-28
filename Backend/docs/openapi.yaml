@@ -398,8 +398,8 @@ paths:
       summary: Publish the order for a collection
       description: |
         Sets the collection-level published order for `services`,
-        `service-categories`, `projects`, `proof-items` and `faqs` in one
-        transaction and returns the collection in the new order. Fixed
+        `service-categories`, `projects`, `proof-items`, `faqs` and `products`
+        in one transaction and returns the collection in the new order. Fixed
         collections (`page-sections`, `legal-pages`, `site-settings`) return
         `409 invalid_state`.
       security:
@@ -550,7 +550,12 @@ paths:
         a revoked record returns `409 approval_required`, and an unrevoked
         expired record returns `409 approval_expired`. A legal page additionally
         requires approval by an Admin other than the author on the chosen
-        version and returns `409 approval_required` otherwise. Calls the private
+        version and returns `409 approval_required` otherwise. A product
+        requires `approved_for_uk`, `approved_by_user_id` and `approved_at` on
+        the chosen version and returns `409 approval_required` otherwise; the
+        database trigger is the backstop. A project that names a service
+        category can only be published while that category has a published
+        version and returns `409 invalid_state` otherwise. Calls the private
         Next.js revalidation hook when `NEXT_REVALIDATE_URL` and
         `REVALIDATE_SECRET` are configured; an unconfigured hook is a logged
         no-op and a hook failure does not undo the publish.
@@ -745,6 +750,14 @@ paths:
       x-required-role: Admin
       x-requires-mfa: true
       summary: Record UK approval for a product version
+      description: |
+        Clones the current draft, records `approved_for_uk`,
+        `approved_by_user_id` and `approved_at` on the clone, and points the
+        draft at it. Only the current draft can be approved; an unknown version
+        returns `404 not_found` and a stale version returns `409 invalid_state`.
+        Publish then requires that approved clone and returns
+        `409 approval_required` without it. No public product route or payload
+        exists, so an unapproved product cannot reach the site.
       security:
         - bearerAuth: []
       requestBody:
@@ -1019,6 +1032,12 @@ paths:
       x-required-role: Admin
       x-requires-mfa: true
       summary: Soft-delete media
+      description: |
+        Soft-deletes an unreferenced media record. Media referenced by an
+        approval, a project version, a proof item, a service icon, a product
+        cover, a page-section payload or the site SEO social image returns
+        `409 media_in_use`; approval evidence also cannot be deleted by the
+        database trigger.
       security:
         - bearerAuth: []
       responses:
@@ -2544,8 +2563,8 @@ components:
       description: |
         Registered collections are `page-sections`, `services`,
         `service-categories`, `projects`, `proof-items`, `faqs`,
-        `legal-pages` and `site-settings`. `products` is reserved for P5.5 and
-        currently returns `404 not_found`.
+        `legal-pages`, `products` and `site-settings`. Products are
+        placeholder-only and have no public route or payload.
       enum: [page-sections, services, service-categories, projects, proof-items, faqs, legal-pages, products, site-settings]
     ContentStatus:
       type: string

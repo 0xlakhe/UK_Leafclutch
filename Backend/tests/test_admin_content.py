@@ -183,19 +183,19 @@ async def test_aal1_staff_must_verify_the_second_factor(api, db_session, keypair
     assert response.json()["error"]["code"] == "mfa_required"
 
 
-async def test_unknown_collection_is_rejected_and_unimplemented_collection_is_not_found(
+async def test_unknown_collection_is_rejected_and_products_are_registered(
     api, db_session, keypair
 ) -> None:
     private_key, _ = keypair
     _, headers = await staff_headers(db_session, private_key, role="Editor")
 
     unknown = await api.client.get("/api/v1/admin/content/not-a-collection", headers=headers)
-    unimplemented = await api.client.get("/api/v1/admin/content/products", headers=headers)
+    products = await api.client.get("/api/v1/admin/content/products", headers=headers)
 
     assert unknown.status_code == 422
     assert unknown.json()["error"]["code"] == "validation_error"
-    assert unimplemented.status_code == 404
-    assert unimplemented.json()["error"]["code"] == "not_found"
+    assert products.status_code == 200
+    assert products.json()["items"] == []
 
 
 async def test_editor_saves_immutable_draft_versions(

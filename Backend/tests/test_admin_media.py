@@ -1003,3 +1003,315 @@ async def test_patch_rejects_invalid_technical_metadata(
         )
         assert response.status_code == 422, payload
         assert response.json()["error"]["code"] == "validation_error"
+
+
+# ---------------------------------------------------------------------------
+# P5.3b media library: list, detail and soft delete
+# ---------------------------------------------------------------------------
+
+
+async def test_media_list_is_newest_first_and_filters_by_search_and_visibility(
+    api, db_session, keypair
+) -> None:
+    private_key, _ = keypair
+    _, headers = await staff_headers(db_session, private_key, role="Editor")
+    first = await create_media(
+        api, headers, filename="alpha.jpg", alt_text="Alpha screenshot"
+    )
+    second = await create_media(
+        api, headers, filename="beta.jpg", alt_text="Beta screenshot"
+    )
+    third = await create_media(
+        api,
+        headers,
+        visibility="private",
+        mime_type="application/pdf",
+        filename="gamma.pdf",
+        alt_text=None,
+        width=None,
+        height=None,
+    )
+
+    listed = await api.client.get(MEDIA, headers=headers)
+    assert listed.status_code == 200, listed.text
+    assert [item["id"] for item in listed.json()["items"]] == [
+        third["id"],
+        second["id"],
+        first["id"],
+    ]
+    assert listed.json()["next_cursor"] is None
+    assert set(listed.json()["items"][0]) == {
+        "id",
+        "bucket",
+        "object_key",
+        "original_filename",
+        "mime_type",
+        "byte_size",
+        "width",
+        "height",
+        "checksum",
+        "alt_text",
+        "visibility",
+        "uploader",
+        "created_at",
+        "deleted_at",
+    }
+    assert listed.headers["cache-control"] == "no-store"
+    assert listed.headers["x-robots-tag"] == "noindex"
+
+    search = await api.client.get(f"{MEDIA}?q=beta", headers=headers)
+    assert [item["id"] for item in search.json()["items"]] == [second["id"]]
+
+    private = await api.client.get(f"{MEDIA}?visibility=private", headers=headers)
+    assert [item["id"] for item in private.json()["items"]] == [third["id"]]
+
+    await api.session.execute(
+        text("UPDATE media SET deleted_at = now() WHERE id = :id"),
+        {"id": UUID(first["id"])},
+    )
+    live = await api.client.get(MEDIA, headers=headers)
+    assert first["id"] not in {item["id"] for item in live.json()["items"]}
+
+
+async def test_media_list_paginates_with_an_opaque_cursor(
+    api, db_session, keypair
+) -> None:
+    private_key, _ = keypair
+    _, headers = await staff_headers(db_session, private_key)
+    first = await create_media(api, headers, filename="one.jpg")
+    second = await create_media(api, headers, filename="two.jpg")
+
+    page = await api.client.get(f"{MEDIA}?limit=1", headers=headers)
+    assert page.status_code == 200, page.text
+    assert [item["id"] for item in page.json()["items"]] == [second["id"]]
+    cursor = page.json()["next_cursor"]
+    assert cursor
+
+    next_page = await api.client.get(
+        f"{MEDIA}?limit=1&cursor={cursor}", headers=headers
+    )
+    assert next_page.status_code == 200, next_page.text
+    assert [item["id"] for item in next_page.json()["items"]] == [first["id"]]
+    assert next_page.json()["next_cursor"] is None
+
+    invalid = await api.client.get(f"{MEDIA}?cursor=not-a-cursor", headers=headers)
+    assert invalid.status_code == 422
+    assert "cursor" in invalid.json()["error"]["fields"]
+
+
+async def test_media_detail_returns_live_media_and_hides_unknown_or_deleted(
+    api, db_session, keypair
+) -> None:
+    private_key, _ = keypair
+    actor_id, headers = await staff_headers(
+        db_session, private_key, role="Editor"
+    )
+    media = await create_media(api, headers)
+
+    detail = await api.client.get(f"{MEDIA}/{media['id']}", headers=headers)
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["id"] == media["id"]
+    assert detail.json()["uploader"] == {
+        "id": str(actor_id),
+        "name": "Editor user",
+    }
+    assert detail.headers["cache-control"] == "no-store"
+
+    unknown = await api.client.get(
+        "/api/v1/admin/media/00000000-0000-0000-0000-000000000000",
+        headers=headers,
+    )
+    assert unknown.status_code == 404
+    assert unknown.json()["error"]["code"] == "not_found"
+
+    await api.session.execute(
+        text("UPDATE media SET deleted_at = now() WHERE id = :id"),
+        {"id": UUID(media["id"])},
+    )
+    deleted = await api.client.get(f"{MEDIA}/{media['id']}", headers=headers)
+    assert deleted.status_code == 404
+
+
+async def test_admin_soft_deletes_unreferenced_media_without_pii_in_audit(
+    api, db_session, keypair
+) -> None:
+    private_key, _ = keypair
+    _, headers = await staff_headers(db_session, private_key)
+    media = await create_media(
+        api, headers, filename="deletable.jpg", alt_text="Deletable screenshot"
+    )
+
+    response = await api.client.delete(f"{MEDIA}/{media['id']}", headers=headers)
+
+    assert response.status_code == 204, response.text
+    assert response.content == b""
+    assert response.headers["cache-control"] == "no-store"
+    assert response.headers["x-robots-tag"] == "noindex"
+
+    deleted_at = await api.session.scalar(
+        text("SELECT deleted_at FROM media WHERE id = :id"),
+        {"id": UUID(media["id"])},
+    )
+    assert deleted_at is not None
+    assert (
+        await api.client.get(f"{MEDIA}/{media['id']}", headers=headers)
+    ).status_code == 404
+
+    rows = (
+        await api.session.execute(
+            text(
+                "SELECT action, entity_id, summary, changes FROM audit_log "
+                "WHERE entity_type = 'media' ORDER BY created_at"
+            )
+        )
+    ).all()
+    assert [row[0] for row in rows] == ["media.upload", "media.delete"]
+    action, entity_id, summary, changes = rows[-1]
+    assert action == "media.delete"
+    assert entity_id == UUID(media["id"])
+    assert changes == {"visibility": "public"}
+    serialised = f"{summary} {changes} {entity_id}"
+    for private_value in (
+        media["object_key"],
+        media["original_filename"],
+        media["alt_text"],
+    ):
+        assert private_value not in serialised
+
+    unknown = await api.client.delete(
+        "/api/v1/admin/media/00000000-0000-0000-0000-000000000000",
+        headers=headers,
+    )
+    already_deleted = await api.client.delete(
+        f"{MEDIA}/{media['id']}", headers=headers
+    )
+    assert unknown.status_code == 404
+    assert already_deleted.status_code == 404
+
+
+async def test_delete_returns_media_in_use_for_approval_evidence(
+    api, db_session, keypair
+) -> None:
+    private_key, _ = keypair
+    _, headers = await staff_headers(db_session, private_key)
+    media = await create_media(
+        api,
+        headers,
+        visibility="private",
+        mime_type="application/pdf",
+        filename="evidence.pdf",
+        alt_text=None,
+        width=None,
+        height=None,
+    )
+    await attach_as_evidence(api.session, UUID(media["id"]))
+
+    response = await api.client.delete(f"{MEDIA}/{media['id']}", headers=headers)
+
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "media_in_use"
+    still_live = await api.session.scalar(
+        text("SELECT deleted_at FROM media WHERE id = :id"),
+        {"id": UUID(media["id"])},
+    )
+    assert still_live is None
+
+
+async def test_delete_returns_media_in_use_for_project_media(
+    api, db_session, keypair
+) -> None:
+    from app.db.ids import uuid7
+    from tests.conftest import create_project
+
+    private_key, _ = keypair
+    _, headers = await staff_headers(db_session, private_key)
+    media = await create_media(api, headers)
+    _, version_id = await create_project(api.session)
+    await api.session.execute(
+        text(
+            "INSERT INTO project_media "
+            "(id, project_version_id, media_id, role, sort_order) "
+            "VALUES (:id, :version, :media, 'cover', 0)"
+        ),
+        {
+            "id": uuid7(),
+            "version": version_id,
+            "media": UUID(media["id"]),
+        },
+    )
+
+    response = await api.client.delete(f"{MEDIA}/{media['id']}", headers=headers)
+
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "media_in_use"
+
+
+async def test_delete_returns_media_in_use_for_page_section_payload(
+    api, db_session, keypair
+) -> None:
+    import json
+
+    from app.db.ids import uuid7
+
+    private_key, _ = keypair
+    _, headers = await staff_headers(db_session, private_key)
+    media = await create_media(api, headers)
+    section_id = await api.session.scalar(
+        text("SELECT id FROM page_sections WHERE section_key = 'hero'")
+    )
+    await api.session.execute(
+        text(
+            "INSERT INTO page_section_versions "
+            "(id, page_section_id, version_number, payload) "
+            "VALUES (:id, :section, 1, CAST(:payload AS jsonb))"
+        ),
+        {
+            "id": uuid7(),
+            "section": section_id,
+            "payload": json.dumps(
+                {
+                    "section_key": "hero",
+                    "headline": "Headline",
+                    "media_id": media["id"],
+                }
+            ),
+        },
+    )
+
+    response = await api.client.delete(f"{MEDIA}/{media['id']}", headers=headers)
+
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "media_in_use"
+
+
+async def test_media_library_rbac(api, db_session, keypair) -> None:
+    private_key, _ = keypair
+    _, admin_headers = await staff_headers(db_session, private_key)
+    media = await create_media(api, admin_headers)
+    _, editor_headers = await staff_headers(
+        db_session, private_key, role="Editor"
+    )
+    _, aal1_headers = await staff_headers(
+        db_session, private_key, aal="aal1"
+    )
+
+    assert (
+        await api.client.get(MEDIA, headers=editor_headers)
+    ).status_code == 200
+    assert (
+        await api.client.get(f"{MEDIA}/{media['id']}", headers=editor_headers)
+    ).status_code == 200
+
+    editor_delete = await api.client.delete(
+        f"{MEDIA}/{media['id']}", headers=editor_headers
+    )
+    assert editor_delete.status_code == 403
+    assert editor_delete.json()["error"]["code"] == "forbidden"
+
+    aal1_list = await api.client.get(MEDIA, headers=aal1_headers)
+    assert aal1_list.status_code == 403
+    assert aal1_list.json()["error"]["code"] == "mfa_required"
+
+    anonymous = await api.client.get(MEDIA)
+    assert anonymous.status_code == 401
+    assert anonymous.json()["error"]["code"] == "invalid_token"

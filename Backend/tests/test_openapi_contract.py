@@ -734,14 +734,62 @@ def test_media_contract_covers_upload_visibility_and_signed_urls(spec: dict) -> 
         "null",
     ]
 
-    expires_in = next(
+    expiry = next(
         item
         for item in signed["parameters"]
         if item.get("name") == "expires_in"
     )
-    assert expires_in["schema"] == {
+    assert expiry["schema"] == {
         "type": "integer",
         "minimum": 30,
         "maximum": 300,
         "default": 300,
     }
+
+    listed = spec["paths"]["/api/v1/admin/media"]["get"]
+    detail = spec["paths"]["/api/v1/admin/media/{id}"]["get"]
+    delete = spec["paths"]["/api/v1/admin/media/{id}"]["delete"]
+    assert listed["x-required-role"] == "Editor/Admin"
+    assert detail["x-required-role"] == "Editor/Admin"
+    assert delete["x-required-role"] == "Admin"
+    assert delete["x-requires-mfa"] is True
+    assert "409" in delete["responses"]
+    query_names = {
+        item.get("name")
+        for item in listed["parameters"]
+        if "name" in item
+    }
+    assert query_names == {"q", "visibility"}
+
+
+def test_products_stay_off_the_public_surface(spec: dict) -> None:
+    assert not [
+        path
+        for path in spec["paths"]
+        if path.startswith("/api/v1/public/product")
+    ]
+
+    approve = spec["paths"]["/api/v1/admin/products/{id}/approve"]["post"]
+    assert approve["x-required-role"] == "Admin"
+    assert approve["x-requires-mfa"] is True
+    assert "409" in approve["responses"]
+
+    collection = spec["components"]["schemas"]["Collection"]["enum"]
+    assert "products" in collection
+
+    product = spec["components"]["schemas"]["ProductData"]
+    assert set(product["properties"]) == {
+        "collection",
+        "name",
+        "summary",
+        "description",
+        "cover_media_id",
+    }
+    assert "approved_for_uk" not in product["properties"]
+
+    order = spec["paths"]["/api/v1/admin/content/{collection}/order"]["post"]
+    assert "products" in order["description"]
+    publish = spec["paths"][
+        "/api/v1/admin/content/{collection}/{id}/publish"
+    ]["post"]
+    assert "product" in publish["description"].lower()

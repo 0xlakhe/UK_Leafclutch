@@ -158,6 +158,11 @@ class MediaOut(BaseModel):
     deleted_at: datetime | None
 
 
+class MediaList(BaseModel):
+    items: list[MediaOut]
+    next_cursor: str | None = None
+
+
 class SignedUrl(BaseModel):
     url: str
     expires_at: datetime | None

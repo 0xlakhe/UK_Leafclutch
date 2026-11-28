@@ -242,10 +242,11 @@ async def test_registry_exposes_the_implemented_collections(
         assert response.headers["cache-control"] == "no-store"
         assert response.headers["x-robots-tag"] == "noindex"
 
-    unimplemented = await api.client.get(
+    products = await api.client.get(
         "/api/v1/admin/content/products", headers=headers
     )
-    assert unimplemented.status_code == 404
+    assert products.status_code == 200
+    assert products.json()["items"] == []
 
 
 async def test_editor_creates_a_category_and_service_with_immutable_versions(
