@@ -1,6 +1,8 @@
 # Leafclutch UK backend — Phase 1 foundation
 
-FastAPI, SQLAlchemy 2.0 async, Alembic and Pydantic v2. The only implemented HTTP route is `GET /health`; the Phase 1 contract for auth, content, enquiries and admin is in [`docs/api.md`](docs/api.md) and [`docs/openapi.yaml`](docs/openapi.yaml). Supabase Auth is the staff identity provider; the Next.js BFF owns sign-in, TOTP, reset and HttpOnly cookies, and FastAPI verifies Bearer JWTs. See [`docs/schema.md`](docs/schema.md) for the schema contract and [`docs/deployment.md`](docs/deployment.md) for the self-hosted FastAPI and Supabase setup.
+FastAPI, SQLAlchemy 2.0 async, Alembic and Pydantic v2. The only implemented HTTP route is `GET /health`; the Phase 1 contract for auth, content, enquiries and admin is in [`docs/api.md`](docs/api.md) and [`docs/openapi.yaml`](docs/openapi.yaml). Supabase Auth is the staff identity provider; the Next.js BFF owns sign-in, TOTP, reset and its own HttpOnly session cookie, and FastAPI verifies Bearer JWTs. See [`docs/schema.md`](docs/schema.md) for the schema contract and [`docs/deployment.md`](docs/deployment.md) for the self-hosted FastAPI and Supabase setup.
+
+Approved stack deviation: FastAPI with SQLAlchemy and Alembic replaces PRD §9's Next.js route handlers and Prisma. No other stack change is approved; Next.js remains the frontend and Supabase remains Postgres, Storage and Auth.
 
 ## Local setup
 
@@ -33,7 +35,7 @@ uv run alembic upgrade head
 uv run alembic check
 ```
 
-There are three revisions: initial schema and guards, structural seeds, and the Supabase Auth profile rewrite. Never edit an applied revision.
+There are three revisions: initial schema and guards, structural seeds, and the Supabase Auth profile rewrite; the head is `9b7d2e4a6c1f`. Never edit an applied revision.
 
 ## Create the first Admin
 
@@ -43,7 +45,7 @@ Supabase Auth owns the password. Set `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_K
 uv run python -m scripts.create_admin --email admin@example.org --name "Admin name"
 ```
 
-The script never handles TOTP secrets. Enrol TOTP through the BFF at first sign-in; FastAPI requires `aal2` for admin operations. There is no `TOTP_ENCRYPTION_KEY` and no Fernet code.
+The script never handles TOTP secrets. Enrol TOTP through the BFF at first sign-in; FastAPI requires `aal2` for admin operations. The backend never stores password hashes or MFA secrets.
 
 Staff invites are app-managed for seven days: an Admin creates the invite, FastAPI stores a hashed token and queues the email in `email_outbox`, and acceptance calls the Supabase Admin API to create the confirmed user with the invite's name and role. Supabase's own invite email is not used; `mailer_otp_exp` stays at one hour for password reset. Public sign-ups are disabled in Supabase.
 

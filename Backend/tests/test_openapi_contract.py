@@ -158,6 +158,12 @@ def test_auth_paths_use_the_expected_scheme(spec: dict) -> None:
                 continue
             assert operation["security"] == []
 
+    invite_lookup = spec["paths"]["/api/v1/auth/invites/{token}"]["get"]
+    assert set(invite_lookup["responses"]) >= {"404", "410"}
+    assert invite_lookup["responses"]["404"]["$ref"] == "#/components/responses/NotFound"
+    assert invite_lookup["responses"]["410"]["$ref"] == "#/components/responses/Gone"
+    assert "Gone" in spec["components"]["responses"]
+
 
 def test_custom_auth_paths_are_absent(spec: dict) -> None:
     removed = {
@@ -282,6 +288,11 @@ def test_admin_user_and_invite_schemas_are_supabase_shaped(spec: dict) -> None:
         "sign_in_failed", "sign_out", "password_reset"
     }
     assert schemas["SessionInfo"]["properties"]["aal"]["enum"] == ["aal1", "aal2"]
+    session_info = schemas["SessionInfo"]
+    assert set(session_info["required"]) == {
+        "session_id", "aal", "idle_expires_at", "token_expires_at"
+    }
+    assert "absolute_expires_at" not in session_info["properties"]
 
 
 def test_admin_invite_list_contract(spec: dict) -> None:
@@ -350,6 +361,7 @@ def test_session_email_sync_conflict_contract(spec: dict) -> None:
     description = operation["description"].lower()
     assert "jwt email" in description
     assert "user_metadata" in description
+    assert "last_seen_at" in description
 
 
 def test_auth_and_admin_user_endpoint_catalogue(spec: dict) -> None:

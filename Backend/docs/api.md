@@ -6,11 +6,12 @@ Status: draft for review, 28 November 2026.
 
 ## 1. Conventions
 
-- Base path: `/api/v1`. Health checks stay at `/health` and `/health/ready` for the host.
-- JSON only, UTF-8, `snake_case` fields. IDs are UUIDv7 strings. Timestamps are RFC 3339 UTC (`2026-11-28T12:00:00Z`); dates are `YYYY-MM-DD`. Slugs are lowercase hyphenated strings.
-- The browser calls the Next.js origin. A server-side Next.js BFF handles Supabase sign-in, TOTP, invite acceptance, password reset and HttpOnly cookies, then calls FastAPI with `Authorization: Bearer <access token>`. The frontend never receives a database credential or a Supabase service-role key. `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` belong to the frontend environment, not this API.
+- Base path: `/api/v1`. `GET /health` is implemented now; `GET /health/ready` is part of the deploy slice.
+- Supabase project settings are listed once in `docs/deployment.md`; this document states their API effects, not a second settings inventory.
+- JSON only, UTF-8, `snake_case` fields. IDs are UUID strings: application content identities use UUIDv7, while staff profile ids are Supabase `auth.users` ids. Timestamps are RFC 3339 UTC (`2026-11-28T12:00:00Z`); dates are `YYYY-MM-DD`. Slugs are lowercase hyphenated strings.
+- The browser calls the Next.js origin. A server-side Next.js BFF handles Supabase sign-in, TOTP, invite acceptance, password reset and its own HttpOnly session cookie, then calls FastAPI with `Authorization: Bearer <access token>`. The frontend BFF uses server-only `SUPABASE_URL` and `SUPABASE_ANON_KEY`; the browser never receives the anon key, a database credential or a service-role key. These values are not backend environment variables.
 - Public endpoints return published content only. Authenticated endpoints require a valid Supabase Bearer token; admin endpoints also require `aal2` and a server-side role check. Enquiries are Admin-only.
-- Auth is Supabase Auth: the BFF owns the HttpOnly session cookie; FastAPI accepts only Bearer JWTs. Session inactivity is 12 hours (Supabase plus the FastAPI `last_seen_at` boundary) and the absolute cap is 7 days.
+- Auth is Supabase Auth: the BFF owns its HttpOnly session cookie; FastAPI accepts only Bearer JWTs. Supabase's session settings are recorded in `docs/deployment.md`; the configured timebox is effective at refresh plus up to one JWT lifetime, and FastAPI enforces the hard 12-hour idle boundary from `last_seen_at`.
 - Requests from the BFF that record an auth event FastAPI did not observe carry `X-BFF-Secret`. No CSRF header or CSRF endpoint exists on FastAPI; the BFF protects its own same-origin form posts.
 - Every response carries `X-Request-ID`. Logs and Sentry use it; errors return it.
 - Additive changes are preferred. A removed or renamed field, changed type, or changed auth requirement is a breaking change and needs a new version. No `Idempotency-Key` store exists in Phase 1; publish and approval are guarded by state and unique constraints, and the enquiry form disables double-submit. Add an idempotency table if duplicate enquiries appear.
@@ -27,7 +28,7 @@ Status: draft for review, 28 November 2026.
 5. Later sign-ins happen entirely in the BFF: Supabase password sign-in, TOTP verification, then `POST /auth/session` to register the sign-in and load the profile. FastAPI never sees the password or TOTP code.
 6. Password reset is a Supabase email flow owned by the BFF; `mailer_otp_exp` stays at one hour. Admin-initiated resets and factor resets use the Admin API and are audited.
 
-Supabase hashes passwords with bcrypt and enforces a minimum length of 12 characters. FastAPI verifies the access token against JWKS, loads `public.users` by `sub`, rejects missing or disabled profiles, and requires `aal2` for admin operations. Recovery codes are not promised in Phase 1.
+We configure Supabase `password_min_length=12`; Supabase enforces the configured policy (its default is 6). FastAPI verifies the access token against JWKS, loads `public.users` by `sub`, rejects missing or disabled profiles, and requires `aal2` for admin operations. Recovery codes are not promised in Phase 1.
 
 ### 2.2 Role matrix
 
@@ -48,7 +49,7 @@ The server checks the role on every request. Hiding a button in the UI is not a 
 
 ### 2.3 Session responses
 
-`GET /auth/me` returns the profile and session summary. A missing, malformed, wrongly issued or expired JWT returns `401 invalid_token`; a valid token whose `last_seen_at` is older than 12 hours returns `401 session_idle`; a missing or disabled profile returns `403 forbidden`. A signed-in Editor calling an Admin-only endpoint gets `403 forbidden`; an `aal1` token calling any admin endpoint gets `403 mfa_required`.
+`GET /auth/me` returns the profile and session summary. A missing, malformed, wrongly issued or expired JWT returns `401 invalid_token`; a valid token whose `last_seen_at` is absent or older than 12 hours returns `401 session_idle`; a missing or disabled profile returns `403 forbidden`. A signed-in Editor calling an Admin-only endpoint gets `403 forbidden`; an `aal1` token calling any admin endpoint gets `403 mfa_required`.
 
 ## 3. Error model
 
@@ -72,12 +73,13 @@ All errors use one shape:
 | HTTP | Code                       | When                                                                                                           |
 | ---- | -------------------------- | -------------------------------------------------------------------------------------------------------------- |
 | 400  | `malformed_request`      | Unparseable body or wrong content type.                                                                        |
+| 400  | `turnstile_failed`       | The Cloudflare Turnstile token was missing, invalid or expired.                                                |
 | 401  | `invalid_token`          | Missing, malformed, wrongly issued or expired Supabase access token.                                           |
-| 401  | `session_idle`           | The profile's `last_seen_at` is older than 12 hours.                                                           |
+| 401  | `session_idle`           | The profile's `last_seen_at` is absent or older than 12 hours.                                                 |
 | 401  | `unauthorized`           | Bad BFF shared secret or another authentication failure without a more specific code.                          |
 | 403  | `forbidden`              | Wrong role or a disabled user.                                                                                 |
 | 403  | `mfa_required`           | The caller has `aal1` but the admin operation requires `aal2`.                                                 |
-| 404  | `not_found`              | Unknown id, unpublished public content, invalid/expired invite, or a resource the caller may not know exists.   |
+| 404  | `not_found`              | Unknown id, unpublished public content, unknown invite token, or a resource the caller may not know exists.     |
 | 409  | `version_conflict`       | Stale draft write.                                                                                             |
 | 409  | `invalid_state`          | Submit/publish/delete from a state that does not allow it.                                                     |
 | 409  | `approval_required`      | Project or proof publication without an active approval.                                                       |
@@ -88,6 +90,7 @@ All errors use one shape:
 | 409  | `last_admin`             | Disabling or demoting the last active Admin.                                                                   |
 | 409  | `media_in_use`           | Deleting or exposing media that is still referenced.                                                           |
 | 409  | `email_conflict`         | The verified JWT email already belongs to another staff profile.                                               |
+| 410  | `not_found`              | The invite has expired or was revoked.                                                                         |
 | 422  | `validation_error`       | Field validation failed.                                                                                       |
 | 429  | `rate_limited`           | Rate limit hit; includes `Retry-After`.                                                                      |
 | 503  | `dependency_unavailable` | Database, email enqueue or another dependency failed; the enquiry response includes `details.fallback_email`. |
@@ -102,21 +105,21 @@ Public unpublished content returns `404`, not `403`, so drafts are not disclosed
 | Method | Path              | Auth | Success                    | Notes                                        |
 | ------ | ----------------- | ---- | -------------------------- | -------------------------------------------- |
 | GET    | `/health`       | None | `200 {"status":"ok"}`    | Liveness.                                    |
-| GET    | `/health/ready` | None | `200 {"status":"ready"}` | Checks the database; `503` when not ready. |
+| GET    | `/health/ready` | None | `200 {"status":"ready"}` | Deploy slice: checks the database; `503` when not ready. |
 
 ### 4.2 Auth
 
 | Method | Path                             | Auth           | Success                                             | Notes                                                           |
 | ------ | -------------------------------- | -------------- | --------------------------------------------------- | --------------------------------------------------------------- |
-| GET    | `/api/v1/auth/invites/{token}` | None           | `200 {id, name, email, role, expires_at, created_at}` | Validates the app-managed invite; `404` when invalid, expired or revoked. |
+| GET    | `/api/v1/auth/invites/{token}` | None           | `200 {id, name, email, role, expires_at, created_at}` | Validates the app-managed invite; `404` when the token is unknown, `410` when it has expired or been revoked. |
 | POST   | `/api/v1/auth/invites/accept`  | None           | `201 {user}`                                      | Token + password; creates the confirmed Supabase user and profile. `409` when already accepted. |
 | POST   | `/api/v1/auth/session`         | Bearer         | `200 {user, session}`                             | Registers a successful BFF sign-in; updates sign-in, last-seen, profile email and first-MFA timestamps; audits `auth.sign_in`; `409 email_conflict` if the JWT email belongs to another profile. |
 | GET    | `/api/v1/auth/me`              | Bearer         | `200 {user, session}`                             | Current staff profile and session summary.                      |
 | POST   | `/api/v1/auth/audit`           | `X-BFF-Secret` | `202 {status:"accepted"}`                         | Records BFF-only auth events: failed sign-in, sign-out, self-service reset. |
 
-The `user` shape is `{id, name, email, role, mfa_enrolled_at, last_sign_in_at, last_seen_at}`. The `session` shape is `{session_id, aal, idle_expires_at, absolute_expires_at}`, where `aal` is `aal1` or `aal2`. These are not credentials; the bearer token remains the only authentication material.
+The `user` shape is `{id, name, email, role, mfa_enrolled_at, last_sign_in_at, last_seen_at}`. The `session` shape is `{session_id, aal, idle_expires_at, token_expires_at}`, where `aal` is `aal1` or `aal2`. `idle_expires_at` is `last_seen_at` plus 12 hours; `token_expires_at` is the JWT exp claim. FastAPI does not read `auth.sessions` for this response. These are not credentials; the bearer token remains the only authentication material.
 
-`POST /auth/session` treats Supabase as the source of truth for the email. When the verified JWT email differs from `public.users.email`, FastAPI updates the profile email in the same transaction and returns the synced profile. It never copies `name` or role from `user_metadata` or any user-editable claim. If another profile already owns the verified email, the unique constraint fails and the endpoint returns `409 email_conflict` without changing the profile; an Admin must resolve the duplicate.
+`POST /auth/session` treats Supabase as the source of truth for the email. When the verified JWT email differs from `public.users.email`, FastAPI updates the profile email in the same transaction and returns the synced profile. It never copies `name` or role from `user_metadata` or any user-editable claim. If another profile already owns the verified email, the unique constraint fails and the endpoint returns `409 email_conflict` without changing the profile; an Admin must resolve the duplicate. The endpoint initialises `last_seen_at` when it is absent (first sign-in after creation) and refreshes it on subsequent sign-ins.
 
 `POST /auth/audit` accepts `{event, email_hash, user_id?, ip?, user_agent?}`. The BFF calls it for the three events FastAPI does not observe directly:
 
@@ -125,6 +128,8 @@ The `user` shape is `{id, name, email, role, mfa_enrolled_at, last_sign_in_at, l
 - `password_reset` when the user requests a self-service reset; maps to `auth.password_reset`.
 
 A successful sign-in is recorded by `POST /auth/session`, not by this endpoint. An Admin-initiated password reset is recorded by the Admin endpoint. `email_hash` is the SHA-256 hex of the trimmed, lowercased email. The audit row stores the hash, never the raw email. The endpoint is rate-limited and only callable with the BFF secret.
+
+Failed-login throttle: the BFF allows 5 failed password attempts per 15 minutes per email+IP, then applies a 15-minute backoff/lock for that pair. Supabase's built-in sign-in and verification limits also apply. There is no FastAPI lock table; every failure is audited through `POST /auth/audit` with the email hash and optional IP/user agent. This implements PRD AD-10 without a second credential store.
 
 Sign-in, TOTP verification, sign-out, password reset, cookie handling and CSRF protection are BFF/Supabase responsibilities. FastAPI exposes no login, MFA, logout, forgot/reset/change-password or CSRF endpoint.
 
@@ -399,7 +404,7 @@ Preview is authenticated. There is no public share token in Phase 1.
 - Public content: ETag and `Cache-Control: public, s-maxage=60, stale-while-revalidate=300`. `If-None-Match` returns `304`.
 - Admin, auth, enquiries, preview and signed URLs: `Cache-Control: no-store`; admin/preview also `X-Robots-Tag: noindex`.
 - Publishing calls a private Next.js revalidate endpoint with a shared secret. The 60-second TTL is the fallback that keeps the PRD one-minute rule.
-- Rate limits return `429`, `Retry-After`, and `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`. Supabase applies sign-in, verification and email-send limits; the BFF adds per-email/IP throttling for sign-in and reset. `POST /auth/audit` is rate-limited per BFF secret. Admin mutations: 120 per minute per profile. Tune after launch.
+- Rate limits return `429`, `Retry-After`, and `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`. Sign-in: the BFF allows 5 failed attempts per 15 minutes per email+IP, then a 15-minute backoff/lock; Supabase's built-in limits also apply. Password reset is throttled by the BFF and Supabase. `POST /auth/audit` is rate-limited per BFF secret. Admin mutations: 120 per minute per profile. Tune after launch.
 - CORS is unnecessary because the BFF calls FastAPI server-to-server. If a direct origin is ever used, allow only the app origin; never `*`. FastAPI accepts no cookies, so credentialed CORS is never enabled.
 - Security headers (CSP, HSTS, no framing, no MIME sniffing, strict referrer) belong at the Next.js/Vercel edge and the FastAPI host; the contract assumes both enforce them.
 
@@ -430,7 +435,7 @@ Authorization: Bearer <supabase-access-token>
     "session_id": "...",
     "aal": "aal2",
     "idle_expires_at": "2026-11-29T00:00:00Z",
-    "absolute_expires_at": "2026-12-05T12:00:00Z"
+    "token_expires_at": "2026-11-28T13:00:00Z"
   }
 }
 ```

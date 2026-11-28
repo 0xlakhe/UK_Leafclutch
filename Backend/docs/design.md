@@ -17,13 +17,15 @@ In scope:
 
 Out of scope for Phase 1: client accounts, payments, CRM, multi-language content, marketing automation, AI assistant, blog, careers, team profiles and separate service/project pages. The schema and slugs leave room for those later.
 
+PRD stack deviation: the user approved FastAPI with SQLAlchemy and Alembic replacing PRD §9's Next.js route handlers and Prisma. No other stack change is approved by this deviation; Next.js remains the frontend and Supabase remains Postgres, Storage and Auth.
+
 ## 2. Design gates
 
 The build starts only when each gate has an approved artifact. No feature implementation before its contract; no staging or production deployment before gate 3. Local implementation can start once its contract and tests are agreed.
 
 | Gate | Artifact | Done when |
 |---|---|---|
-| 0. Data | `Backend/docs/schema.md`, `Backend/docs/adr/` | 27 tables, 50 tests (23 database invariants + 3 payload schema + 1 health + 23 contract), three clean migrations and RLS verified. Complete. |
+| 0. Data | `Backend/docs/schema.md`, `Backend/docs/adr/` | 27 tables, RLS 27, 50 tests (23 database invariants + 3 payload schema + 1 health + 23 contract), three migrations at head `9b7d2e4a6c1f`. Complete. |
 | 1. Backend application design | this document | Architecture, API style, security and build order approved. |
 | 2. API contract | `Backend/docs/api.md` plus OpenAPI 3.1 | Every endpoint has request, response, errors, auth and role rules; examples cover the critical success and failure flows in the guide and key OpenAPI operations; the OpenAPI validator and `tests/test_openapi_contract.py` pass. |
 | 3. Operations | `Backend/docs/deployment.md` plus an ADR | Self-hosted FastAPI host, environments, domains, secrets, CI, backups, restore test and monitoring approved. |
@@ -61,7 +63,7 @@ flowchart LR
 ### 3.1 Request and deployment topology
 
 - Next.js deploys to Vercel, London (`lhr1`), from the repository.
-- FastAPI is self-hosted by the team for Phase 1. The frontend does not depend on the host: it calls relative `/api/v1`; Next.js server code calls `API_ORIGIN`, set per environment, with an `Authorization: Bearer` access token. The host must provide: HTTPS, a UK/London region, `/health` and `/health/ready`, a path-preserving base URL, normal request timeouts, a worker or scheduler for the outbox and retention jobs, secrets in the environment, and Sentry/uptime. The BFF sets and reads HttpOnly cookies on its own origin; FastAPI never sets a cookie. This is decision **D-HOST**, owned by the team.
+- FastAPI is self-hosted by the team for Phase 1. The frontend does not depend on the host: it calls relative `/api/v1`; Next.js server code calls `API_ORIGIN`, set per environment, with an `Authorization: Bearer` access token. The host must provide: HTTPS, a UK/London region, `/health` now (`/health/ready` joins in the deploy slice), a path-preserving base URL, normal request timeouts, a worker or scheduler for the outbox and retention jobs, secrets in the environment, and Sentry/uptime. The BFF sets and reads its own HttpOnly cookie; FastAPI never sets a cookie. This is decision **D-HOST**, owned by the team and closed by ADR 0006.
 - Supabase project, Auth and Storage buckets are London (`eu-west-2`). One project per environment.
 - Cloudflare holds DNS and DNSSEC. Next.js and FastAPI sit on the approved domain; no second proxy in front of Vercel unless deliberately configured.
 - Three environments: development, staging, production, each with its own Supabase project, Auth configuration, buckets, Resend key, Turnstile key and secrets. Production data is never copied down.
@@ -70,19 +72,20 @@ flowchart LR
 
 Supabase Auth is the identity provider (ADR 0007), reached only from the Next.js server-side BFF:
 
-- The browser posts sign-in, TOTP, invite-acceptance and password-reset forms to Next.js route handlers/server actions. Those call Supabase Auth with `@supabase/ssr`'s `createServerClient`. No browser Supabase client is shipped, so no token is readable from JavaScript.
-- The BFF stores the Supabase session in HttpOnly cookies (`sb-<ref>-auth-token`, chunked when large) with `Secure`, `HttpOnly`, `SameSite=Lax`, `Path=/` and no `Domain`. The cookie lifetime is not the session lifetime; Supabase enforces expiry and refresh.
+- The browser posts sign-in, TOTP, invite-acceptance and password-reset forms to Next.js route handlers/server actions. Those run server-side Supabase Auth calls using server-only `SUPABASE_URL` and `SUPABASE_ANON_KEY`. No browser Supabase client is shipped; the browser never receives the anon key, a service-role key or a token readable from JavaScript.
+- The BFF owns its own HttpOnly session cookie (`Secure`, `HttpOnly`, `SameSite=Lax`, `Path=/`, no `Domain`). Supabase tokens stay server-side. The cookie lifetime is not the session lifetime; Supabase enforces expiry and refresh.
 - Every FastAPI call from the BFF carries `Authorization: Bearer <access token>`. FastAPI accepts no cookie, so browser CSRF cannot reach it; CSRF protection remains the BFF's same-origin responsibility for its own form posts.
 - FastAPI verifies the JWT against `https://<ref>.supabase.co/auth/v1/.well-known/jwks.json`: ES256 signature, issuer `https://<ref>.supabase.co/auth/v1`, audience `authenticated`, expiry. It caches JWKS for no longer than the documented window and refreshes around key rotation.
 - After verification, FastAPI loads `public.users` by `sub` and rejects a missing or disabled profile. Role comes only from `public.users.role`, never `user_metadata`. Admin operations additionally require `aal2`; `aal1` returns `403 mfa_required`.
 - `POST /auth/session` treats the verified JWT email as authoritative: if it differs from `public.users.email`, FastAPI updates the profile email in the same transaction. It never copies `name` or role from `user_metadata`. If another profile already owns the email, the unique constraint returns `409 email_conflict` and the profile is unchanged; an Admin resolves the duplicate.
 - The BFF writes `auth.sign_out` and self-service `auth.password_reset` through `POST /auth/audit` with `X-BFF-Secret`, alongside `auth.sign_in_failed`. `POST /auth/session` writes `auth.sign_in`; the admin reset endpoints write their own audit rows. The audit vocabulary stays `auth.sign_in`, `auth.sign_in_failed`, `auth.sign_out`, `auth.invite`, `auth.invite_accept`, `auth.password_reset` and `auth.mfa_enrolled`.
-- Sessions: Supabase `sessions_inactivity_timeout=43200`, `sessions_timebox=604800`, `jwt_expiry=3600` (Pro plan). Supabase evaluates inactivity at refresh, so FastAPI enforces a hard 12-hour boundary on `users.last_seen_at` and returns `401 session_idle`. Authenticated requests update `last_seen_at`; the BFF also signs out on inactivity. There is no custom session table.
+- Sign-in throttle: the BFF allows 5 failed attempts per 15 minutes per email+IP, then a 15-minute backoff/lock; Supabase's built-in sign-in and verification limits also apply. There is no FastAPI lock table. Failures are audited through `POST /auth/audit` with the SHA-256 email hash, meeting PRD AD-10.
+- Sessions: the Supabase session settings in `docs/deployment.md` configure the inactivity timeout, timebox and JWT lifetime. The timebox is effective at refresh plus up to one JWT lifetime, so it is not a hard 7-day cut-off. FastAPI enforces the hard 12-hour idle boundary from `users.last_seen_at` and returns `401 session_idle` when it is absent or older than 12 hours. `/auth/session` initialises `last_seen_at` when absent and refreshes it on sign-in. There is no custom session table and FastAPI does not read `auth.sessions` for the session response.
 - Invites are app-managed for seven days and sent through the Resend outbox. Acceptance creates a confirmed Supabase user through the Admin API, inserts the profile and marks the invite accepted. Supabase's invite email is not used; `mailer_otp_exp` stays at one hour for password reset. Admins list invites by derived status (`pending`, `accepted`, `expired`, `revoked`), with `q` and cursor pagination; the token hash is never returned.
 - Disabling a user sets `users.disabled_at`, bans the Supabase user and deletes `auth.sessions` rows. Enabling clears the ban and `disabled_at`. There is no admin sign-out-all endpoint.
 - The first Admin is created by `scripts/create_admin.py` through the Supabase Admin API and a profile insert; no TOTP encryption key exists.
 
-Decision **D-AUTH-PROVIDER** is closed: Supabase Auth, not custom credential handling. Decision **D-AUTH-TRANSPORT** is revised and closed: HttpOnly Supabase cookies between browser and BFF, Bearer JWT between BFF and FastAPI. A FastAPI cookie session, CSRF token and custom login/MFA/reset endpoints are removed.
+Decision **D-AUTH-PROVIDER** is closed: Supabase Auth, not custom credential handling. Decision **D-AUTH-TRANSPORT** is revised and closed: the BFF owns an HttpOnly session cookie between browser and BFF, and forwards a Bearer JWT to FastAPI. Supabase tokens stay server-side. A FastAPI cookie session, CSRF token and custom login/MFA/reset endpoints are removed.
 
 ### 3.3 Caching and publishing
 
@@ -113,7 +116,7 @@ The API is REST over JSON, versioned under `/api/v1`. FastAPI generates OpenAPI 
 
 | Group | Endpoints | Notes |
 |---|---|---|
-| Health | `GET /health`, `GET /health/ready` | Liveness and DB readiness. |
+| Health | `GET /health`, `GET /health/ready` | Liveness now; `/health/ready` and its database check are part of the deploy slice. |
 | Auth | `GET /auth/invites/{token}`, `POST /auth/invites/accept`, `POST /auth/session`, `GET /auth/me`, `POST /auth/audit` | Invite acceptance creates the Supabase user; `POST /auth/session` registers a successful BFF sign-in and returns the profile; `POST /auth/audit` records BFF-only failures with `X-BFF-Secret`. Sign-in, TOTP, reset, logout and cookies are BFF/Supabase, not FastAPI. |
 | Public content | `GET /public/site`, `GET /public/landing`, `GET /public/legal/{key}` | Published only; the layout fetches `/public/site`, the page fetches landing or legal content. |
 | Public enquiries | `POST /public/enquiries` | Honeypot, Turnstile, rate limit, validation, commit, outbox. |
@@ -204,7 +207,7 @@ Next.js modules: generated API client, auth/session, admin feature modules, desi
 ## 7. Security, privacy and compliance
 
 - HTTPS only, HSTS, CSP, no framing, no MIME sniffing, strict referrer policy; admin and preview noindex.
-- Supabase bcrypt passwords and TOTP factors; HttpOnly Supabase cookies at the BFF; FastAPI verifies JWTs and never sees a password, TOTP secret or refresh token; 12-hour hard idle boundary, 7-day absolute cap; last-Admin protection; BFF rate limiting and Supabase auth rate limits.
+- Supabase password hashing and TOTP factors; the BFF owns an HttpOnly session cookie; FastAPI verifies JWTs and never sees a password, TOTP secret or refresh token; hard 12-hour idle boundary from `last_seen_at`; last-Admin protection; BFF failed-login throttle and Supabase auth rate limits.
 - Turnstile, honeypot and a server rate limit on enquiries; validation in the browser and again on the server.
 - Uploads checked for type and size; public alt text required; proof evidence private and signed.
 - Server-only database access; no Supabase Data API; RLS deny-by-default; least-privilege API role.
@@ -236,14 +239,21 @@ Build vertical slices, not layers. Each slice ends in a demoable path with tests
 
 Dependencies: auth before admin content; content before public read; enquiry can run in parallel with admin content after auth; launch last. The frontend team can start from the API contract in parallel.
 
-## 10. Open decisions
+## 10. Decisions and status
+
+Closed decisions:
+
+| ID | Decision | Status |
+|---|---|---|
+| D-HOST | FastAPI hosting | Closed by ADR 0006: self-hosted by the team for Phase 1. The frontend is host-agnostic via `API_ORIGIN`; §3.1 is the deployment contract. |
+| D-APP-STRUCTURE | One Next.js app or separate public/admin apps | Closed: one app in `Frontend/` with `/admin`; `Admin/` stays a placeholder. |
+| D-AUTH-PROVIDER | Identity provider | Closed by ADR 0007: Supabase Auth owns passwords, email confirmation, TOTP factors and sessions; FastAPI is a Bearer consumer. |
+| D-AUTH-TRANSPORT | Cookie vs bearer | Closed: the BFF owns its HttpOnly session cookie; Supabase tokens stay server-side; FastAPI accepts only Bearer JWTs and has no CSRF token endpoint. |
+
+Open decisions:
 
 | ID | Decision | Recommendation | Needed before |
 |---|---|---|---|
-| D-HOST | FastAPI hosting | Self-hosted by the team for Phase 1. The frontend is host-agnostic via `API_ORIGIN` and the Next.js proxy; §3.1 is the deployment contract. | Deployment gate (team) |
-| D-APP-STRUCTURE | One Next.js app or separate public/admin apps | Closed: one app in `Frontend/` with `/admin`; `Admin/` stays a placeholder. | Closed |
-| D-AUTH-PROVIDER | Identity provider | Closed: Supabase Auth. It owns passwords (bcrypt), email confirmation, TOTP factors and sessions; FastAPI is a Bearer consumer. | Closed |
-| D-AUTH-TRANSPORT | Cookie vs bearer | Closed: HttpOnly Supabase cookies between browser and Next.js BFF; Bearer JWT between BFF and FastAPI. FastAPI accepts no cookie and has no CSRF token endpoint. | Closed |
 | D-BRAND | Brand tokens, logo and fonts | Frontend team; source from the Leafclutch brand guide, do not invent | Frontend gate (external) |
 | D-3 | Products in Phase 1 | The schema already has a minimal products table; decide whether any product is published | Content/API |
 | D-HEADER | Header logo/CTA fixed or editable | Frontend team; fixed brand chrome, with a small migration if it becomes editable | Frontend gate (external) |
@@ -256,7 +266,7 @@ Dependencies: auth before admin content; content before public read; enquiry can
 
 - [ ] This backend design approved.
 - [ ] API contract approved; OpenAPI validates; `tests/test_openapi_contract.py` passes. The generated TypeScript client is the frontend team's deliverable.
-- [ ] Hosting, environments, domains, secrets, CI and backup/restore approved with the mentors.
+- [ ] Hosting, environments, domains, secrets, CI and backup/restore approved by the team.
 - [ ] Content and legal inputs scheduled with owners.
 - [ ] Backend build tickets sliced with acceptance checks.
 - [ ] No backend implementation beyond the existing schema until these are met. The frontend team can start from the API contract in parallel.

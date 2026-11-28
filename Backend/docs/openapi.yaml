@@ -75,7 +75,7 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '410':
-          $ref: '#/components/responses/NotFound'
+          $ref: '#/components/responses/Gone'
   /api/v1/auth/invites/accept:
     post:
       tags: [Auth]
@@ -108,10 +108,14 @@ paths:
       summary: Register a successful BFF sign-in and return the staff profile
       description: |
         Verifies the Supabase JWT, loads `public.users` by `sub`, updates
-        `last_sign_in_at` and `last_seen_at`, sets `mfa_enrolled_at` on the
-        first `aal2` request, and audits `auth.sign_in`. If the verified JWT
-        email differs from `public.users.email`, the profile email is synced to
-        the JWT email. `name` is never taken from `user_metadata`.
+        `last_sign_in_at`, initialises or updates `last_seen_at`, sets
+        `mfa_enrolled_at` on the first `aal2` request, and audits
+        `auth.sign_in`. If the verified JWT email differs from
+        `public.users.email`, the profile email is synced to the JWT email.
+        `name` is never taken from `user_metadata`. The response derives
+        `idle_expires_at` from `last_seen_at` plus 12 hours and
+        `token_expires_at` from the JWT exp claim; FastAPI does not read
+        `auth.sessions`.
       security:
         - bearerAuth: []
       responses:
@@ -1556,7 +1560,13 @@ components:
           schema:
             $ref: '#/components/schemas/ErrorResponse'
     NotFound:
-      description: Not found, unpublished content, or an invalid, expired or revoked invite.
+      description: Not found, unpublished public content, or an unknown invite token.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Gone:
+      description: The invite has expired or was revoked.
       content:
         application/json:
           schema:
@@ -1698,7 +1708,7 @@ components:
               format: date-time
     SessionInfo:
       type: object
-      required: [session_id, aal, idle_expires_at, absolute_expires_at]
+      required: [session_id, aal, idle_expires_at, token_expires_at]
       properties:
         session_id:
           type: string
@@ -1709,9 +1719,11 @@ components:
         idle_expires_at:
           type: string
           format: date-time
-        absolute_expires_at:
+          description: last_seen_at plus 12 hours; FastAPI's hard idle boundary.
+        token_expires_at:
           type: string
           format: date-time
+          description: The JWT exp claim.
     AuthSessionResponse:
       type: object
       required: [user, session]
