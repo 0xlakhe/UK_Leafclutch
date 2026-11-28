@@ -1,0 +1,19 @@
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: leafclutch
+      POSTGRES_USER: leafclutch
+      POSTGRES_PASSWORD: leafclutch
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U leafclutch -d leafclutch"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+    volumes:
+      - leafclutch-postgres:/var/lib/postgresql/data
+
+volumes:
+  leafclutch-postgres:
