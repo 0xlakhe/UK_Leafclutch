@@ -14,26 +14,29 @@
 --
 -- The password is a psql variable and is never stored in this file, the
 -- repository, shell history or a log. The script is idempotent: it creates the
--- role when absent, rotates the password on every run, converges the `public`
--- grants and applies the `auth` grants.
+-- role when absent, rotates the password on every run, and converges the
+-- `public` grants.
 --
 -- Grants:
---   * CONNECT through PostgreSQL's PUBLIC grant; USAGE on `public` and `auth`
+--   * CONNECT through PostgreSQL's PUBLIC grant; USAGE on `public`, no USAGE on
+--     `auth` and no CREATE on the database or either schema
 --   * SELECT, INSERT, UPDATE, DELETE on every `public` table (including
 --     `alembic_version`, which the runtime never writes)
 --   * USAGE, SELECT on every `public` sequence
---   * DELETE on `auth.sessions`, plus column-level SELECT on `user_id` because
---     PostgreSQL requires SELECT on columns read by the DELETE predicate
+--   * EXECUTE on `public.revoke_user_sessions(uuid)`, the SECURITY DEFINER
+--     function that deletes one user's `auth.sessions` rows as the migration
+--     role (revision `b4e7c2a9d1f5`)
 --   * default privileges for future `public` tables and sequences created by
 --     the role running this script (the migration role)
 --   * no persistent DDL, no superuser, no CREATEDB/CREATEROLE/REPLICATION, and
---     no access to any other `auth` table
+--     no access to any `auth` table
 --
--- The `public` grants are converged on every run. The `auth` grants are added
--- without revoking unrelated `auth` privileges, because a hosted Supabase
--- `postgres` may not own the `auth` schema. The final check fails closed if
--- `leafclutch_api` did not receive USAGE on `auth`; see the hosted-Supabase
--- note in `docs/schema.md` before retrying.
+-- The script never grants anything in the `auth` schema. Hosted Supabase's
+-- `postgres` may not own that schema, and the SECURITY DEFINER function removes
+-- the need. If an older run left `auth` grants on this role, the final check
+-- fails closed; remove them as the `auth` schema owner (`supabase_admin`) or
+-- recreate the role before rerunning. See docs/schema.md "Supabase and RLS
+-- setup".
 --
 -- The role keeps BYPASSRLS because RLS stays enabled as an anonymous-access
 -- backstop: `public` has no policies and the API authorises in the service
@@ -69,12 +72,11 @@ ALTER ROLE leafclutch_api WITH
 -- CREATE grant rather than revoking a database ACL the migration role may not
 -- own. TEMPORARY also comes from PUBLIC; temp tables are session-local.
 --
--- Schema-level privileges: USAGE only; CREATE is explicitly refused on
--- `public`. The `auth` USAGE grant may be a no-op on hosted Supabase; the
--- check at the end of this script catches that.
+-- Schema-level privileges: USAGE only on `public`; CREATE is explicitly refused.
+-- The role needs no `auth` schema access because the SECURITY DEFINER function
+-- runs the session delete as the migration role.
 REVOKE ALL ON SCHEMA public FROM leafclutch_api;
 GRANT USAGE ON SCHEMA public TO leafclutch_api;
-GRANT USAGE ON SCHEMA auth TO leafclutch_api;
 
 -- Application data. DELETE is required by the retention worker and an Admin
 -- hard delete; the append-only triggers still block ordinary audit deletes.
@@ -83,12 +85,10 @@ REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM leafclutch_api;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO leafclutch_api;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO leafclutch_api;
 
--- The only `auth` access: disabling a staff user deletes their sessions.
--- PostgreSQL requires SELECT on the predicate column for DELETE, so grant it
--- at column level only; session tokens and every other auth table stay closed.
--- No broad revoke on `auth`: `postgres` may not own those tables on Supabase.
-GRANT DELETE ON auth.sessions TO leafclutch_api;
-GRANT SELECT (user_id) ON auth.sessions TO leafclutch_api;
+-- Session revocation for a disabled staff user. The function is SECURITY
+-- DEFINER and owned by the migration role, so this EXECUTE grant is the only
+-- privilege the runtime role needs; it has no `auth` schema or table grant.
+GRANT EXECUTE ON FUNCTION public.revoke_user_sessions(uuid) TO leafclutch_api;
 
 -- Future tables and sequences created by the migration role in `public`.
 -- Default privileges follow the role that runs this script, so run it as the
@@ -98,10 +98,12 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public
 ALTER DEFAULT PRIVILEGES IN SCHEMA public
     GRANT USAGE, SELECT ON SEQUENCES TO leafclutch_api;
 
--- Fail closed instead of leaving a role that cannot disable a staff user.
--- Hosted Supabase's `postgres` has USAGE on `auth` without grant option, so the
--- GRANT above is a no-op there; see docs/schema.md "Supabase and RLS setup".
+-- Fail closed instead of leaving a role that cannot disable a staff user or
+-- that has broader `auth` access than the revocation function needs.
 DO $$
+DECLARE
+    table_name text;
+    privilege_name text;
 BEGIN
     IF has_database_privilege(
         'leafclutch_api', current_database(), 'CREATE'
@@ -109,27 +111,61 @@ BEGIN
         RAISE EXCEPTION
             'leafclutch_api has CREATE on the database';
     END IF;
-    IF NOT has_schema_privilege('leafclutch_api', 'auth', 'USAGE') THEN
+    IF to_regprocedure('public.revoke_user_sessions(uuid)') IS NULL THEN
         RAISE EXCEPTION
-            'leafclutch_api has no USAGE on schema auth; the migration role cannot grant it';
+            'public.revoke_user_sessions(uuid) is missing; run alembic upgrade head first';
     END IF;
-    IF NOT has_table_privilege('leafclutch_api', 'auth.sessions', 'DELETE') THEN
+    IF NOT has_function_privilege(
+        'leafclutch_api', 'public.revoke_user_sessions(uuid)', 'EXECUTE'
+    ) THEN
         RAISE EXCEPTION
-            'leafclutch_api has no DELETE on auth.sessions';
+            'leafclutch_api cannot execute public.revoke_user_sessions(uuid)';
     END IF;
-    IF has_table_privilege('leafclutch_api', 'auth.users', 'SELECT')
-       OR has_table_privilege('leafclutch_api', 'auth.users', 'INSERT')
-       OR has_table_privilege('leafclutch_api', 'auth.users', 'UPDATE')
-       OR has_table_privilege('leafclutch_api', 'auth.users', 'DELETE') THEN
+    IF EXISTS (
+        SELECT 1 FROM pg_proc
+        WHERE oid = 'public.revoke_user_sessions(uuid)'::regprocedure
+          AND (
+              NOT prosecdef
+              OR NOT (proconfig @> ARRAY['search_path=public, pg_temp'])
+          )
+    ) THEN
         RAISE EXCEPTION
-            'leafclutch_api has access to auth.users';
+            'public.revoke_user_sessions(uuid) must be SECURITY DEFINER with search_path=public, pg_temp';
     END IF;
-    IF has_table_privilege('leafclutch_api', 'auth.sessions', 'SELECT')
-       OR has_table_privilege('leafclutch_api', 'auth.sessions', 'INSERT')
-       OR has_table_privilege('leafclutch_api', 'auth.sessions', 'UPDATE') THEN
+    IF EXISTS (
+        SELECT 1 FROM pg_proc p,
+             aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) acl
+        WHERE p.oid = 'public.revoke_user_sessions(uuid)'::regprocedure
+          AND acl.grantee = 0
+          AND acl.privilege_type = 'EXECUTE'
+    ) THEN
         RAISE EXCEPTION
-            'leafclutch_api has more than DELETE on auth.sessions';
+            'PUBLIC can execute public.revoke_user_sessions(uuid)';
     END IF;
+
+    -- The function is the only `auth` access, so any direct privilege on an
+    -- `auth` table is a fail-closed configuration error.
+    FOR table_name IN
+        SELECT c.relname
+        FROM pg_class c
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'auth' AND c.relkind IN ('r', 'p')
+    LOOP
+        FOREACH privilege_name IN ARRAY ARRAY[
+            'SELECT', 'INSERT', 'UPDATE', 'DELETE'
+        ] LOOP
+            IF has_table_privilege(
+                'leafclutch_api',
+                format('auth.%I', table_name),
+                privilege_name
+            ) THEN
+                RAISE EXCEPTION
+                    'leafclutch_api has % on auth.%',
+                    privilege_name,
+                    table_name;
+            END IF;
+        END LOOP;
+    END LOOP;
 END
 $$;
 

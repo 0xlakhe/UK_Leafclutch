@@ -94,11 +94,11 @@ Production data is never copied to development or previews. A staging restore ma
    unset RUNTIME_DB_PASSWORD ADMIN_PSQL_URL
    ```
 
-   The runtime role is `leafclutch_api`: `LOGIN`, `BYPASSRLS`, no superuser/CREATEDB/CREATEROLE/REPLICATION, `CONNECT`, `USAGE` on `public` and `auth`, `SELECT`/`INSERT`/`UPDATE`/`DELETE` on `public` tables, `USAGE`/`SELECT` on `public` sequences, and `DELETE` plus column-level `SELECT (user_id)` on `auth.sessions`. It cannot run persistent DDL and cannot read `auth.users` or any other `auth` table. Exact grants and the verification queries are in `docs/schema.md` "Supabase and RLS setup". Never commit the runtime password.
+   The runtime role is `leafclutch_api`: `LOGIN`, `BYPASSRLS`, no superuser/CREATEDB/CREATEROLE/REPLICATION, `CONNECT`, `USAGE` on `public` (no `auth` access), `SELECT`/`INSERT`/`UPDATE`/`DELETE` on `public` tables, `USAGE`/`SELECT` on `public` sequences, and `EXECUTE` on `public.revoke_user_sessions(uuid)`, the `SECURITY DEFINER` function that deletes a disabled user's `auth.sessions` rows as the migration role. It cannot run persistent DDL and cannot read `auth.users` or any other `auth` table. Exact grants and the verification queries are in `docs/schema.md` "Supabase and RLS setup". Never commit the runtime password.
 
    `psql` needs a libpq URI: strip `+asyncpg` (and `?prepared_statement_cache_size=0` if present) from the SQLAlchemy URL.
 
-   **Hosted Supabase:** the `auth` schema is owned by `supabase_admin`; `postgres` has `USAGE` without grant option, so the `auth` grant is a no-op and the script fails its final check. Do not run the API role without a working session-delete path. Resolve it with a `SECURITY DEFINER` function (needs a migration and a service change), `supabase_admin` if available, or a recorded acceptance of JWT-expiry-only revocation. `docs/schema.md` records the options.
+   **Hosted Supabase:** the `auth` schema is owned by `supabase_admin`; `postgres` has `USAGE` without grant option, so the runtime role gets no `auth` grant. Revision `b4e7c2a9d1f5` adds `public.revoke_user_sessions(uuid)`, which performs the session delete as the migration role; the script grants only `EXECUTE` and fails closed if that grant is missing or the role has any `auth` table privilege. This resolves the old auth-schema blocker, but staging and production must still run the migration, create and verify the role, and exercise a disable. `docs/schema.md` records the function and the verification.
 6. Create Storage buckets: `site-media` (public; `file_size_limit` 10 MB; allowed MIME types `image/jpeg`, `image/png`, `image/webp`, `image/avif`) and `proof-evidence` (private; 20 MB; `application/pdf`). These bucket limits are the backstop for the signed upload URL. Confirm the private bucket has no anon/authenticated read or list policy and that both buckets restrict the allowed MIME types; a public bucket is readable by anyone who knows the object URL. Add a CORS rule for the site origin on `PUT` with `content-type` and `x-upsert` so the browser can use the signed upload URL. Put the project URL and secret key in `SUPABASE_URL` and `SUPABASE_SECRET_KEY`; `SUPABASE_URL` must be the `https://<ref>.supabase.co` project URL so public media URLs are absolute. Never expose the secret key to the browser.
 7. Disable the Supabase Data API for the application tables: **Integrations → Data API → Enable Data API off**. Auth and Storage keep working. RLS remains enabled deny-by-default; the runtime role has `BYPASSRLS` but no DDL. Verify with the publishable key that the Data API is unreachable; RLS is the backstop, not the only control.
 8. Enable the backup policy in §8.1: daily backups on a paid plan, or PITR instead of daily backups; copy both media buckets to a second location; record the settings and owner. Supabase database backups include the `auth` schema but not Storage objects.
@@ -158,7 +158,7 @@ Auth audit:
 - Failed-login throttle: the BFF allows 5 failed attempts per 15 minutes per email+IP, then applies a 15-minute backoff/lock. Supabase's built-in sign-in and verification limits also apply. There is no FastAPI lock table; every failure is audited through `/auth/audit` with the email hash. This implements PRD AD-10.
 - On a successful sign-in, the BFF calls `POST /api/v1/auth/session` with the Bearer token. FastAPI updates `last_sign_in_at`, initialises or updates `last_seen_at`, records `mfa_enrolled_at` on the first `aal2` request, and writes `auth.sign_in`.
 - Sign-out and self-service password reset are BFF-only. The BFF records `auth.sign_out` and `auth.password_reset` through `POST /api/v1/auth/audit` with `X-BFF-Secret`; Admin password resets and factor resets are audited by FastAPI.
-- Disabling a user sets `public.users.disabled_at`, bans the Supabase user and deletes their `auth.sessions` rows. Enabling removes the ban and clears `disabled_at`. There is no admin sign-out-all API.
+- Disabling a user sets `public.users.disabled_at`, bans the Supabase user and calls `public.revoke_user_sessions(uuid)` to delete their `auth.sessions` rows. Enabling removes the ban and clears `disabled_at`. There is no admin sign-out-all API.
 
 ### 4.4 BFF handoff
 
@@ -339,7 +339,7 @@ Required production settings:
 | Encryption key | None in Phase 1 | If Vault or pgsodium is ever used, copy the project root key separately. Daily backups do not contain it. |
 | RPO / RTO target | 24 hours / 4 hours with daily backups | PITR reduces the RPO to minutes; the 4-hour RTO still assumes an operator is available. |
 
-A production database backup contains the `public` schema (27 tables, guards, RLS and seeds), the `auth` schema (staff users, hashed passwords, factors and sessions) and database roles. It does **not** contain Storage objects, Auth settings, API keys, project settings, Edge Functions or integrations; those are reconfigured from §10 after a restore. Daily backups do not store passwords for custom login roles; after an in-place restore, reset the `leafclutch_api` password with `scripts/create_runtime_role.sql` and update `DATABASE_URL`.
+A production database backup contains the `public` schema (27 tables, guards, RLS, seeds and the session-revocation function), the `auth` schema (staff users, hashed passwords, factors and sessions) and database roles. It does **not** contain Storage objects, Auth settings, API keys, project settings, Edge Functions or integrations; those are reconfigured from §10 after a restore. Daily backups do not store passwords for custom login roles; after an in-place restore, reset the `leafclutch_api` password with `scripts/create_runtime_role.sql` and update `DATABASE_URL`.
 
 Owner and cadence:
 
@@ -373,7 +373,7 @@ Preferred path (Supabase-managed restore to a new project):
 3. Name it `leafclutch-staging-restore-YYYYMMDD`, confirm the cost and wait for completion. The source project stays available; the new project is independent.
 4. Treat the restored project as staging: restrict dashboard access, do not publish its URL, do not send real email from it and never copy it to development.
 5. Reconfigure what the restore does not carry: Auth Site URL and redirects, SMTP, session/JWT settings, signing keys, API keys, Storage buckets, limits and CORS, Data API off, project settings and integrations. Use the staging values from §10.2–§10.5.
-6. Point the staging FastAPI at the restored project. Run `uv run alembic current` (expect `5f1c8a2d7b64`) and `uv run alembic check`; both must be clean.
+6. Point the staging FastAPI at the restored project. Run `uv run alembic current` (expect `b4e7c2a9d1f5`) and `uv run alembic check`; both must be clean.
 7. Copy the Storage objects from the production second copy, then compare object counts and spot-check one public URL and one private signed URL.
 8. Run the §10.10 smoke checks against staging.
 9. Record the result in §8.3, then delete the restored project or keep it as staging with a documented owner and retention. Do not leave production PII in an unowned project.
@@ -400,7 +400,7 @@ The logical path does not dump `auth` users or Storage objects by default and do
 Verification queries (read-only; run on the restored project):
 
 ```sql
-SELECT version_num FROM alembic_version;                     -- 5f1c8a2d7b64
+SELECT version_num FROM alembic_version;                     -- b4e7c2a9d1f5
 SELECT count(*) AS app_tables,
        count(*) FILTER (WHERE c.relrowsecurity) AS rls_enabled
 FROM pg_class c
@@ -506,15 +506,15 @@ Legend: **[CODE]**, **[HUMAN]**, **[INFRA]**, **[VERIFY]**.
 - [ ] **[HUMAN]** Create the production project in London (`eu-west-2`). Store the database password in the secret manager; never in the repository, chat or a ticket.
 - [ ] **[HUMAN]** Copy the **session pooler** admin URI and prefix the scheme with `postgresql+asyncpg://` as `MIGRATION_DATABASE_URL`. Use the direct connection for Alembic DDL if the pooler refuses DDL. If using the transaction pooler on 6543, append `?prepared_statement_cache_size=0`.
 - [ ] **[HUMAN]** Set `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `SUPABASE_JWKS_URL`, `SUPABASE_JWT_ISSUER`, `SUPABASE_JWT_AUDIENCE=authenticated` and `MIGRATION_DATABASE_URL` in the production secret store (§10.6). Do not put the `postgres` URI in `DATABASE_URL`.
-- [ ] **[CODE]** Apply migrations from the release commit with `MIGRATION_DATABASE_URL`: `uv sync --frozen && uv run alembic upgrade head`. On a fresh project this creates the 27 tables, guards, RLS and seeds and adds the `auth.users` foreign key.
-- [ ] **[CODE]** Run `uv run alembic current` (expect `5f1c8a2d7b64`) and `uv run alembic check` (expect no new operations).
+- [ ] **[CODE]** Apply migrations from the release commit with `MIGRATION_DATABASE_URL`: `uv sync --frozen && uv run alembic upgrade head`. On a fresh project this creates the 27 tables, guards, RLS and seeds, the session-revocation function and the `auth.users` foreign key.
+- [ ] **[CODE]** Run `uv run alembic current` (expect `b4e7c2a9d1f5`) and `uv run alembic check` (expect no new operations).
 - [ ] **[CODE]** Create the runtime role with `scripts/create_runtime_role.sql` as the migration role, using a password from the secret manager (§4.1 step 5). Copy the `leafclutch_api` session-pooler URI (username `leafclutch_api.<project-ref>`) into `DATABASE_URL`. Never commit or log the password.
-- [ ] **[VERIFY]** Verify the runtime role with the queries in §10.2.1. Expect 28/28 `public` tables with DML, sequence use, `DELETE` on `auth.sessions`, and permission denied for persistent DDL and for row reads of `auth.users`/`auth.sessions`. Record the output in §10.12.
+- [ ] **[VERIFY]** Verify the runtime role with the queries in §10.2.1. Expect 28/28 `public` tables with DML, sequence use, `EXECUTE` on `public.revoke_user_sessions(uuid)`, and permission denied for persistent DDL, direct `auth.sessions` access and row reads of `auth.users`/`auth.sessions`. Record the output in §10.12.
 - [ ] **[HUMAN]** Disable the Data API for the application tables: **Integrations → Data API → Enable Data API off**. Auth and Storage keep working. Verify the publishable key cannot query a table.
 - [ ] **[VERIFY]** Run the RLS and anon checks in §10.9 and record the result.
 - [ ] **[HUMAN]** Configure backups in §8.1 and record the policy, retention and owner. Do not continue to launch without a recent backup.
 
-**Hosted Supabase:** the `auth` grant in §4.1 fails closed because `postgres` cannot grant `USAGE` on the `auth` schema. Resolve it before the runtime-role step with the `SECURITY DEFINER` function in `docs/schema.md`; do not continue to launch with a role that cannot disable a staff user.
+**Hosted Supabase:** revision `b4e7c2a9d1f5` and `scripts/create_runtime_role.sql` remove the old `auth` grant blocker. The function owns the `auth.sessions` delete as the migration role, and the runtime role needs only `EXECUTE`. The script fails closed if the function is missing or not `SECURITY DEFINER` with the pinned `search_path`, if `PUBLIC` can execute it, if `leafclutch_api` lacks `EXECUTE`, or if it can `SELECT`/`INSERT`/`UPDATE`/`DELETE` any `auth` table. If an older role still has `auth` grants, remove them as `supabase_admin` or recreate the role; the script does not grant or revoke anything in `auth`.
 
 #### 10.2.1 Runtime-role verification
 
@@ -529,7 +529,8 @@ psql "$RUNTIME_PSQL_URL" --set=ON_ERROR_STOP=off
 ```sql
 SELECT current_user;
 SELECT has_schema_privilege('public', 'USAGE') AS public_usage,
-       has_schema_privilege('public', 'CREATE') AS public_create;
+       has_schema_privilege('public', 'CREATE') AS public_create,
+       has_schema_privilege('auth', 'USAGE') AS auth_usage;
 SELECT count(*) AS public_tables,
        count(*) FILTER (WHERE has_table_privilege(c.oid, 'SELECT')) AS can_select,
        count(*) FILTER (WHERE has_table_privilege(c.oid, 'INSERT')) AS can_insert,
@@ -537,19 +538,20 @@ SELECT count(*) AS public_tables,
        count(*) FILTER (WHERE has_table_privilege(c.oid, 'DELETE')) AS can_delete
 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
 WHERE n.nspname = 'public' AND c.relkind = 'r';
-SELECT has_table_privilege('auth.sessions', 'DELETE') AS sessions_delete,
-       has_column_privilege('auth.sessions', 'user_id', 'SELECT') AS user_id_select,
-       has_column_privilege('auth.sessions', 'id', 'SELECT') AS session_id_select;
+SELECT has_function_privilege(
+           current_user, 'public.revoke_user_sessions(uuid)', 'EXECUTE'
+       ) AS can_revoke_sessions,
+       has_table_privilege('auth.sessions', 'DELETE') AS sessions_delete,
+       has_table_privilege('auth.sessions', 'SELECT') AS sessions_select;
 SELECT count(*) FROM public.enquiries;
-BEGIN;
-DELETE FROM auth.sessions WHERE user_id = '00000000-0000-0000-0000-000000000000';
-ROLLBACK;
+SELECT public.revoke_user_sessions('00000000-0000-0000-0000-000000000000') AS revoked;
 CREATE TABLE public.runtime_role_must_fail (id int);   -- expect permission denied
 SELECT * FROM auth.users LIMIT 1;                       -- expect permission denied
 SELECT * FROM auth.sessions LIMIT 1;                    -- expect permission denied
+DELETE FROM auth.sessions WHERE user_id = '00000000-0000-0000-0000-000000000000'; -- expect permission denied
 ```
 
-Expected: 28/28 for each public-table DML count, `public_usage = t`, `public_create = f`, `sessions_delete = t`, `user_id_select = t`, `session_id_select = f`, and the last three statements fail with `permission denied`. `DROP OWNED BY` is not needed on the production project; the role is permanent.
+Expected: 28/28 for each public-table DML count, `public_usage = t`, `public_create = f`, `auth_usage = f`, `can_revoke_sessions = t`, `sessions_delete = f`, `sessions_select = f`, `revoked = 0`, and the last four statements fail with `permission denied`. `DROP OWNED BY` is not needed on the production project; the role is permanent.
 
 ### 10.3 Auth, SMTP and redirects
 
@@ -794,7 +796,7 @@ Fill this in during the launch. A blank row is an open step.
 | Auth settings and redirects | screenshots/values, no secrets | |
 | Storage buckets and limits | names, size/MIME, private policy | |
 | RLS 27/27 and anon denial | §10.9 output | |
-| Runtime role `leafclutch_api` | attributes, 28/28 DML, denied DDL and auth reads (§10.2.1) | |
+| Runtime role `leafclutch_api` | attributes, 28/28 DML, function execute, denied DDL and auth access (§10.2.1) | |
 | Cloudflare rate-limit rules | rule ids, thresholds, action | |
 | Secrets in secret manager | names only, no values | |
 | DNS/TLS/HSTS | headers and certificate check | |
@@ -821,7 +823,7 @@ Fill this in during the launch. A blank row is an open step.
 | CI runner and deploy secrets | Team | First deploy |
 | Backup policy, Storage copy and a production-derived restore to staging | Backend lead | Launch; restore not yet run (§8.3) |
 | Cloudflare edge rate-limit rules; no durable limiter store in Phase 1 (D-RATE-LIMIT closed) | Team | Launch |
-| Create and verify the `leafclutch_api` runtime role in staging/production (decision closed; script and local proof in P7.1c) | Backend lead | Launch |
+| Create and verify the `leafclutch_api` runtime role and `public.revoke_user_sessions(uuid)` in staging/production (decision closed; migration, script and local proof in P7.1c/P7.1c2) | Backend lead | Launch |
 | BFF end-to-end sign-in, TOTP, invite, admin mutation and enquiry (P7.3) | Frontend team | Launch |
 | Approved content and legal sign-off (P7.2) | Management | Launch |
 | Named owners for launch, backups, alerts, content, enquiries and privacy | Management | Launch |

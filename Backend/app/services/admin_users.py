@@ -2,7 +2,7 @@
 
 Authorisation is enforced by the route dependency before these functions run.
 The service owns the last-active-Admin check, the Supabase ban/unban calls and
-the direct ``auth.sessions`` deletion that a disable needs. The database
+the ``public.revoke_user_sessions`` call that a disable needs. The database
 trigger remains the final, race-resistant guard; a trigger rejection is mapped
 back to the contract's ``409 last_admin``.
 
@@ -116,7 +116,7 @@ async def update_user(
         profile.disabled_at = now
         await _ban(session, admin, profile.id)
         await session.execute(
-            text("DELETE FROM auth.sessions WHERE user_id = :user_id"),
+            text("SELECT public.revoke_user_sessions(:user_id)"),
             {"user_id": profile.id},
         )
         await record_audit(

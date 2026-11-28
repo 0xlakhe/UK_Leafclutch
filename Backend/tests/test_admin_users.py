@@ -6,7 +6,7 @@ import json
 from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import text
+from sqlalchemy import event, text
 
 from app.services.supabase_admin import SupabaseAdminError
 from tests.auth_helpers import create_profile, mint_token
@@ -370,6 +370,39 @@ async def test_disabling_bans_the_user_and_deletes_sessions(
         ("user.disable", "Staff account disabled.")
     ]
     assert "editor" not in rows[0]["changes"].lower()
+
+
+async def test_disabling_calls_the_session_revocation_function(
+    api, db_session, keypair
+) -> None:
+    private_key, _ = keypair
+    _, headers = await staff_headers(db_session, private_key)
+    editor_id = await create_profile(db_session, role="Editor")
+    await add_sessions(db_session, editor_id, 2)
+
+    statements: list[str] = []
+
+    def capture(conn, cursor, statement, parameters, context, executemany):
+        statements.append(" ".join(statement.split()))
+
+    connection = db_session.bind.sync_connection
+    event.listen(connection, "before_cursor_execute", capture)
+    try:
+        response = await api.client.patch(
+            f"{ADMIN}/{editor_id}", headers=headers, json={"disabled": True}
+        )
+    finally:
+        event.remove(connection, "before_cursor_execute", capture)
+
+    assert response.status_code == 200
+    assert any(
+        "public.revoke_user_sessions" in statement for statement in statements
+    )
+    assert not any(
+        statement.upper().startswith("DELETE FROM AUTH.SESSIONS")
+        for statement in statements
+    )
+    assert await session_count(db_session, editor_id) == 0
 
 
 async def test_enabling_clears_the_ban_and_disabled_at(
