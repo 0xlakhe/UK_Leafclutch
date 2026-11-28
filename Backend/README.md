@@ -39,7 +39,7 @@ There are three revisions: initial schema and guards, structural seeds, and the 
 
 ## Create the first Admin
 
-Supabase Auth owns the password. Set `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`, then run the script from this `Backend/` directory. It prompts for the password twice, requires at least 12 characters, creates a confirmed Supabase user and inserts the `public.users` profile with role `Admin`:
+Supabase Auth owns the password. Set `SUPABASE_URL` and `SUPABASE_SECRET_KEY`, then run the script from this `Backend/` directory. It prompts for the password twice, requires at least 12 characters, creates a confirmed Supabase user and inserts the `public.users` profile with role `Admin`:
 
 ```bash
 uv run python -m scripts.create_admin --email admin@example.org --name "Admin name"

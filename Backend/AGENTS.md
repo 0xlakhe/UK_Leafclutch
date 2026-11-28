@@ -32,7 +32,7 @@ Run from this `Backend/` directory:
 - The profile id is `auth.users.id` with `ON DELETE RESTRICT`. Disable staff; never delete them. The last active Admin cannot be disabled or demoted.
 - Invites are app-managed for seven days in `public.invites` and sent through the Resend outbox; do not use Supabase invite emails and keep `mailer_otp_exp` at one hour.
 - The 12-hour idle boundary is enforced by Supabase settings and by `users.last_seen_at` in FastAPI, which returns `401 session_idle` when it is absent or older than 12 hours. `/auth/session` initialises it on first sign-in. The configured 7-day Supabase timebox is effective at refresh plus up to one JWT lifetime; it is not a hard cut-off.
-- `SUPABASE_SERVICE_ROLE_KEY`, `BFF_SHARED_SECRET` and `DATABASE_URL` come from the environment or secret manager and must never be logged, committed or exposed to the browser. The backend stores no password hashes or credential material.
+- `SUPABASE_SECRET_KEY`, `BFF_SHARED_SECRET` and `DATABASE_URL` come from the environment or secret manager and must never be logged, committed or exposed to the browser. The backend stores no password hashes or credential material.
 - Never put enquiry contents, note bodies, raw email addresses, passwords, TOTP secrets, tokens or recovery codes in logs, audit `summary` or `changes`, or notification emails. Failed sign-ins use a SHA-256 email hash.
 
 ## Tests

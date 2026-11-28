@@ -4,7 +4,8 @@ Supabase Auth owns the credential. This script creates a confirmed Supabase
 user and inserts the matching ``public.users`` profile with the Admin role. It
 never handles Argon2 hashes or TOTP secrets.
 
-Required environment: ``SUPABASE_URL`` and ``SUPABASE_SERVICE_ROLE_KEY``.
+Required environment: ``SUPABASE_URL`` and ``SUPABASE_SECRET_KEY``. The secret
+key is not a JWT and is sent on the ``apikey`` header only.
 Run from ``Backend/``:
 
     uv run python -m scripts.create_admin --email admin@example.org --name "Admin name"
@@ -50,17 +51,16 @@ def prompt_password() -> str:
 
 def admin_api_settings() -> tuple[str, str]:
     settings = get_settings()
-    if not settings.supabase_url or not settings.supabase_service_role_key:
+    if not settings.supabase_url or not settings.supabase_secret_key:
         raise SystemExit(
-            "SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY must be set to create an Admin."
+            "SUPABASE_URL and SUPABASE_SECRET_KEY must be set to create an Admin."
         )
-    return settings.supabase_url.rstrip("/"), settings.supabase_service_role_key
+    return settings.supabase_url.rstrip("/"), settings.supabase_secret_key
 
 
-def admin_headers(service_role_key: str) -> dict[str, str]:
+def admin_headers(secret_key: str) -> dict[str, str]:
     return {
-        "apikey": service_role_key,
-        "Authorization": f"Bearer {service_role_key}",
+        "apikey": secret_key,
         "Content-Type": "application/json",
     }
 
@@ -106,14 +106,14 @@ async def delete_supabase_user(
 
 async def main() -> None:
     args = parse_args()
-    base_url, service_role_key = admin_api_settings()
+    base_url, secret_key = admin_api_settings()
     password = prompt_password()
 
     async with SessionLocal() as session:
         if await session.scalar(select(User.id).where(User.email == args.email)):
             raise SystemExit("A profile with that email already exists.")
 
-    headers = admin_headers(service_role_key)
+    headers = admin_headers(secret_key)
     async with httpx.AsyncClient(timeout=30) as client:
         user_id = await create_supabase_user(
             client, base_url, headers, args.email, password

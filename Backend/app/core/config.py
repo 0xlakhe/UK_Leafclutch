@@ -14,9 +14,9 @@ class Settings(BaseSettings):
         "postgresql+asyncpg://leafclutch:leafclutch@localhost:5432/leafclutch"
     )
 
-    # Supabase Auth. The service-role key and BFF shared secret stay server-side.
+    # Supabase Auth. The secret key and BFF shared secret stay server-side.
     supabase_url: str | None = None
-    supabase_service_role_key: str | None = None
+    supabase_secret_key: str | None = None
     supabase_jwks_url: str | None = None
     supabase_jwt_issuer: str | None = None
     supabase_jwt_audience: str = "authenticated"

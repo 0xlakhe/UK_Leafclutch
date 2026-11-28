@@ -53,7 +53,7 @@ flowchart LR
 
 - **Next.js** (App Router, TypeScript, Tailwind) renders the public site and the admin. Public pages are server-rendered for SEO. Admin pages are client-heavy forms with a server-rendered shell. A server-side BFF owns Supabase Auth calls and HttpOnly cookies; there is no browser Supabase client.
 - **Supabase Auth** is the identity provider: passwords (bcrypt), email confirmation, TOTP factors, recovery of credentials and session storage. Staff accounts are created by the first-Admin bootstrap or app-managed invite acceptance; public sign-ups are disabled.
-- **FastAPI** owns all business rules, authorisation, publishing, approvals, enquiries and email outbox. It is the only database client. It verifies Supabase access tokens through JWKS and is a Bearer-only consumer. The browser never receives a database credential, Supabase anon key or Data API key.
+- **FastAPI** owns all business rules, authorisation, publishing, approvals, enquiries and email outbox. It is the only database client. It verifies Supabase access tokens through JWKS and is a Bearer-only consumer. The browser never receives a database credential, a Supabase API key or a Data API key.
 - **Postgres** is Supabase London, accessed through SQLAlchemy async. `public.users` is a profile keyed by `auth.users.id`. The schema and its guards are the last line of defence; services do not bypass them.
 - **Storage** is Supabase Storage London: a public bucket for site images, a private bucket for proof evidence served through short-lived signed URLs.
 - **Resend** sends visitor confirmations and internal enquiry alerts from the sending subdomain. Sending happens after the enquiry commit, through the outbox.
@@ -72,7 +72,7 @@ flowchart LR
 
 Supabase Auth is the identity provider (ADR 0007), reached only from the Next.js server-side BFF:
 
-- The browser posts sign-in, TOTP, invite-acceptance and password-reset forms to Next.js route handlers/server actions. Those run server-side Supabase Auth calls using server-only `SUPABASE_URL` and `SUPABASE_ANON_KEY`. No browser Supabase client is shipped; the browser never receives the anon key, a service-role key or a token readable from JavaScript.
+- The browser posts sign-in, TOTP, invite-acceptance and password-reset forms to Next.js route handlers/server actions. Those run server-side Supabase Auth calls using server-only `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`. No browser Supabase client is shipped; the browser never receives a Supabase key, the backend's secret key or a token readable from JavaScript.
 - The BFF owns its own HttpOnly session cookie (`Secure`, `HttpOnly`, `SameSite=Lax`, `Path=/`, no `Domain`). Supabase tokens stay server-side. The cookie lifetime is not the session lifetime; Supabase enforces expiry and refresh.
 - Every FastAPI call from the BFF carries `Authorization: Bearer <access token>`. FastAPI accepts no cookie, so browser CSRF cannot reach it; CSRF protection remains the BFF's same-origin responsibility for its own form posts.
 - FastAPI verifies the JWT against `https://<ref>.supabase.co/auth/v1/.well-known/jwks.json`: ES256 signature, issuer `https://<ref>.supabase.co/auth/v1`, audience `authenticated`, expiry. It caches JWKS for no longer than the documented window and refreshes around key rotation.
@@ -200,7 +200,7 @@ FastAPI modules:
 - `outbox`: enqueue and deliver. Adapter: email sender.
 - `settings`, `audit`: focused interfaces; no pass-through modules.
 
-External adapters: `EmailSender` (Resend or console in development), `Storage` (Supabase or local fake), `TurnstileVerifier`, `SupabaseAdmin` (service-role calls for user creation, ban and factor reset), `Clock` for expiry tests, `AuditWriter`. Introduce an adapter only where a real second implementation exists (test/dev or provider swap). Do not wrap SQLAlchemy in a second generic repository layer.
+External adapters: `EmailSender` (Resend or console in development), `Storage` (Supabase or local fake), `TurnstileVerifier`, `SupabaseAdmin` (secret-key calls for user creation, ban and factor reset), `Clock` for expiry tests, `AuditWriter`. Introduce an adapter only where a real second implementation exists (test/dev or provider swap). Do not wrap SQLAlchemy in a second generic repository layer.
 
 Next.js modules: generated API client, auth/session, admin feature modules, design system, preview, public section renderers and the enquiry form. The frontend does not reimplement approval, publishing or role rules; it renders the API's answers and errors.
 

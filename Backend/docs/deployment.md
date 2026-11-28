@@ -71,7 +71,7 @@ Production data is never copied to development or previews. Each environment has
 2. Open **Project Settings → Database → Connection string** and copy the **session pooler** URI. Prefix the scheme with `postgresql+asyncpg://` for SQLAlchemy.
 3. If using the transaction pooler on port 6543, append `?prepared_statement_cache_size=0`; use the session pooler or direct connection for Alembic DDL.
 4. Put the URI in `DATABASE_URL`. The migration creates `citext`, all 27 application tables, guards, RLS and structural seeds, then adds the `public.users` profile foreign key to Supabase's `auth.users`.
-5. Create Storage buckets: `site-media` (public) and `proof-evidence` (private). Put the project URL and service-role key in `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`; never expose the service key to the browser.
+5. Create Storage buckets: `site-media` (public) and `proof-evidence` (private). Put the project URL and secret key in `SUPABASE_URL` and `SUPABASE_SECRET_KEY`; never expose the secret key to the browser.
 6. Disable the Supabase Data API for the application tables: **Integrations → Data API → Enable Data API off**. Auth and Storage keep working. RLS remains enabled deny-by-default; the FastAPI role is privileged.
 7. Enable daily backups and point-in-time recovery if the plan supports it. Copy the media bucket to a second location. Supabase backups include the `auth` schema.
 
@@ -142,10 +142,11 @@ Auth audit:
 | `APP_BASE_URL` | No | Now | Public site origin, e.g. `https://leafclutch.co.uk`. |
 | `DATABASE_URL` | Yes | Now | Supabase session-pooler URI, `postgresql+asyncpg://...`. |
 | `SUPABASE_URL` | No | Now | Supabase project URL. |
-| `SUPABASE_SERVICE_ROLE_KEY` | Yes | Now | Admin API and server-only operations; never in the browser. |
+| `SUPABASE_SECRET_KEY` | Yes | Now | Admin API and server-only operations; never in the browser. |
 | `SUPABASE_JWKS_URL` | No | Now | `https://<ref>.supabase.co/auth/v1/.well-known/jwks.json`. |
 | `SUPABASE_JWT_ISSUER` | No | Now | `https://<ref>.supabase.co/auth/v1`. |
 | `SUPABASE_JWT_AUDIENCE` | No | Now | `authenticated`. |
+| `SUPABASE_PUBLISHABLE_KEY` | No | BFF now | BFF-only server-side Supabase Auth key; not read by FastAPI and never prefixed `NEXT_PUBLIC_`. |
 | `BFF_SHARED_SECRET` | Yes | Now | Shared with the Next.js BFF for `POST /auth/audit`. |
 | `SUPABASE_PUBLIC_BUCKET` | No | Media slice | `site-media`. |
 | `SUPABASE_PRIVATE_BUCKET` | No | Media slice | `proof-evidence`. |
@@ -159,7 +160,7 @@ Auth audit:
 | `NEXT_REVALIDATE_URL` | No | Publish slice | Frontend revalidation route. |
 | `REVALIDATE_SECRET` | Yes | Publish slice | Shared with the frontend team. |
 
-The frontend BFF uses server-only `SUPABASE_URL` and `SUPABASE_ANON_KEY`; the browser never receives the anon key or a Supabase client. These values are not added to the backend environment. The backend stores no password hashes, TOTP secrets or encryption keys.
+The frontend BFF uses server-only `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`; the browser never receives a Supabase key or client. These values are not added to the backend runtime environment and there is no `NEXT_PUBLIC_` Supabase key. The backend stores no password hashes, TOTP secrets or encryption keys.
 
 ## 6. Release and rollback
 
@@ -204,7 +205,7 @@ Staff invites are outbox rows like enquiry mail. A failed invite send is retried
 2. Create the `site-media` public and `proof-evidence` private buckets; disable the Data API.
 3. Configure Auth: public sign-ups off, SMTP through Resend, `mailer_otp_exp=3600`, `password_min_length=12`, sessions `43200`/`604800`, `jwt_expiry=3600`, ES256 signing keys, Site URL and exact redirects.
 4. Create the self-hosted FastAPI host; install Docker or Python/uv; open HTTPS.
-5. Write `Backend/.env` from `.env.example` with `APP_ENV`, `APP_BASE_URL`, `DATABASE_URL`, the Supabase Auth values and `BFF_SHARED_SECRET`.
+5. Write `Backend/.env` from `.env.example` with `APP_ENV`, `APP_BASE_URL`, `DATABASE_URL`, the Supabase Auth values (`SUPABASE_URL`, `SUPABASE_SECRET_KEY`, JWKS and issuer) and `BFF_SHARED_SECRET`.
 6. Run `uv sync --frozen`, `uv run alembic upgrade head` and check `/health`.
 7. Create the first Admin; sign in through the BFF and enrol TOTP.
 8. Start the API and worker under systemd or Docker; confirm `/health`. Add `/health/ready` with the deploy slice.
