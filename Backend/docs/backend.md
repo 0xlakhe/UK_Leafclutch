@@ -447,7 +447,7 @@ Supabase Auth is the only identity provider ([ADR 0007](adr/0007-supabase-auth.m
 ### The BFF boundary
 
 - The browser posts sign-in, TOTP, invite-acceptance, password-reset and confirmation forms to the Next.js origin. The BFF performs Supabase Auth calls server-side.
-- The BFF owns one host-only HttpOnly session cookie (`Secure`, `HttpOnly`, `SameSite=Lax`, `Path=/`, `__Host-` where practical). The cookie contains an opaque session identifier, not a Supabase access or refresh token.
+- The BFF sets two host-only HttpOnly cookies (`Secure` in production, `SameSite=Lax`, `Path=/`, `__Host-` where practical): the Supabase session cookie managed by `@supabase/ssr`, and a signed admin-session cookie containing only `{sub, aal, exp}`. Raw Supabase tokens are never exposed to browser JavaScript, client components or `localStorage`, but they are held in an HttpOnly cookie rather than a separate server-side store; a dedicated store is future hardening.
 - Every FastAPI call from the BFF carries `Authorization: Bearer <access token>`. FastAPI accepts no cookie and ignores `Cookie`.
 - The BFF forwards `X-BFF-Secret` only on `POST /api/v1/auth/audit`. It logs the response `X-Request-ID` with a user-visible error.
 - CSRF is the BFF's responsibility for its own same-origin form posts. FastAPI has no CSRF token, header or endpoint.
@@ -972,7 +972,7 @@ Launch checklist, in order:
 | [GLOSSARY.md](../GLOSSARY.md) | The domain language. |
 | [README.md](../README.md) | Setup, first Admin, workers and repository layout. |
 | [AGENTS.md](../AGENTS.md) | Backend contributor and agent rules. |
-| [docs/adr/](adr/) | The eight architecture decisions. |
+| [docs/adr/](adr/) | The nine architecture decisions. |
 
 Terms a reader will meet repeatedly:
 

@@ -61,6 +61,7 @@ The development Supabase project is in Singapore by the recorded P0.5 decision a
 | [0006-self-hosted-fastapi.md](adr/0006-self-hosted-fastapi.md) | Phase 1 runs FastAPI on a team-managed UK/London host behind a TLS reverse proxy; the backend stays host-agnostic. |
 | [0007-supabase-auth.md](adr/0007-supabase-auth.md) | Supabase Auth owns staff identity; the Next.js BFF owns interactive sign-in and cookies; FastAPI verifies Bearer JWTs and requires `aal2` for admin operations. |
 | [0008-media-storage-consistency.md](adr/0008-media-storage-consistency.md) | Media visibility moves are direction-aware and idempotent, upload completion verifies the stored object, and database triggers guard editorial media references. |
+| [0009-bff-cookie-transport.md](adr/0009-bff-cookie-transport.md) | The BFF stores the Supabase session in an HttpOnly cookie plus a signed admin-session cookie; tokens are never exposed to browser JavaScript, and a server-side session store is future hardening. |
 
 ## How these documents stay in step
 

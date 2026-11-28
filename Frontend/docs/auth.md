@@ -29,11 +29,9 @@ Two host-only cookie sets are involved. Neither has a `Domain`; every cookie is 
 
 `src/proxy.ts` runs on `/admin/:path*` and refreshes the Supabase session before the page renders, writing rotated cookies to the response with the same flags. Without it, the one-hour JWT expiry would end the admin session even though the seven-day refresh token is valid. The guard still validates the user and `GET /auth/me` on every request.
 
-### Wording difference from the backend handoff
+### Transport decision
 
-`Backend/docs/deployment.md` §4.4.2 describes the BFF session cookie as an **opaque session identifier, never a Supabase access or refresh token**, with tokens kept in a server-side store. The implementation follows the F2 instruction instead: the admin cookie is an opaque signed identifier with no Supabase token, but the Supabase access and refresh tokens also live in a second HttpOnly cookie (`lc-sb-auth`), not in a server-side session store.
-
-Why: Phase 1 has no shared server-side session store, and `@supabase/ssr` needs the session on each request to refresh tokens and call FastAPI with a Bearer JWT. Both cookies are HttpOnly and host-only, so no token reaches browser JavaScript, HTML, `localStorage` or client components. The frontend lead should reconcile the handoff wording with the backend lead; this F2 slice does not modify `Backend/`.
+`Backend/docs/deployment.md` §4.4.2 now documents the two-cookie model used here: the Supabase session cookie managed by `@supabase/ssr` plus the signed admin-session cookie. Phase 1 has no shared server-side session store, and `@supabase/ssr` needs the session on each request to refresh tokens and call FastAPI with a Bearer JWT. Both cookies are HttpOnly and host-only, so no token reaches browser JavaScript, HTML, `localStorage` or client components. A dedicated server-side session store remains future hardening.
 
 ## Flows
 

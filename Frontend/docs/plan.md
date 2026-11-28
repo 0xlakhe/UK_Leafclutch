@@ -63,7 +63,7 @@ Manual verification outstanding:
 
 - [ ] Set Site URL `http://localhost:3000` and the exact redirect URLs `/auth/confirm`, `/admin/reset-password`, `/admin/accept-invite` in the development Supabase project.
 - [ ] Run the real sign-in, TOTP, invite and recovery flows with a staff test account and an authenticator app.
-- [ ] Confirm the cookie wording difference with the lead; `Backend/docs/deployment.md` §4.4.2 still says the BFF cookie is an opaque identifier with no Supabase token, while F2 also stores the Supabase session in an HttpOnly cookie.
+- [x] Reconcile the cookie wording with the lead; `Backend/docs/deployment.md` §4.4.2 now documents the two-cookie HttpOnly model, and the backend design decision is updated.
 
 ## F3 - Public site
 
