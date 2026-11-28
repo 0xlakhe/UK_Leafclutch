@@ -132,7 +132,7 @@ Roles live only in `public.users.role`. Hiding a button in the UI is not a permi
 | Record or revoke client approvals, approve legal pages or products | No | No | Yes |
 | View or manage enquiries, notes, export, delete | No | No | Yes |
 | Invite, change, disable or re-enable users | No | No | Yes |
-| Edit site settings | No | No | Yes |
+| Edit site settings drafts | No | Yes | Yes |
 | Read the audit log | No | No | Yes |
 
 The last active Admin cannot be disabled, demoted or deleted. A service pre-check provides a friendly `409 last_admin`; a database trigger is the race-resistant guard.
