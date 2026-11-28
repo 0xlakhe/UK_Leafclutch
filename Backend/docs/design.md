@@ -249,7 +249,7 @@ Closed decisions:
 | D-APP-STRUCTURE | One Next.js app or separate public/admin apps | Closed: one app in `Frontend/` with `/admin`; `Admin/` stays a placeholder. |
 | D-AUTH-PROVIDER | Identity provider | Closed by ADR 0007: Supabase Auth owns passwords, email confirmation, TOTP factors and sessions; FastAPI is a Bearer consumer. |
 | D-AUTH-TRANSPORT | Cookie vs bearer | Closed: the BFF owns its HttpOnly session cookie; Supabase tokens stay server-side; FastAPI accepts only Bearer JWTs and has no CSRF token endpoint. |
-| D-3 | Products in Phase 1 | Closed: placeholder-only. The minimal products table and admin API stay, but no real product name, price, claim or certification is published without approved content; the public site shows nothing until an approved product exists. |
+| D-3 | Products in Phase 1 | Closed: placeholder-only. PRD SV-2 (p.7) is a Must: products show only when management approves them for UK sale or demo, and entries can be switched off in admin. The minimal products table and admin API stay, but no placeholder is published; the launch checklist forbids placeholder text and unapproved claims (p.24). |
 
 Open decisions:
 

@@ -21,7 +21,7 @@ Legend: `[x]` done and proven; `[ ]` not done. A ticket marked **in progress** h
 - **Done:** schema and guards, API contract, application design, development Supabase project and migration, environment and keys, first Admin, liveness.
 - **In progress:** the auth foundation child session (`P1.1`–`P1.4`): JWT/JWKS, session, audit and invites.
 - **Next after auth:** public content read API, then the public enquiry path.
-- **Resolved:** D-3 products are placeholder-only — the minimal entity and API stay, but nothing is published without approved content.
+- **Resolved:** D-3 (PRD p.26) is closed as placeholder-only — the capability stays because SV-2 is a Must, but nothing is published without management approval and approved content.
 - **Open decisions:** brand and content inputs; production Supabase project in London; BFF implementation and frontend handoff.
 
 ---
@@ -88,7 +88,7 @@ Public reads return published content only. These slices can use seeded publishe
 - [ ] **P5.2 Proof items** — one `proof_items` table with `kind`, typed common columns and validated JSONB; version-scoped approval; expired approval hides the item; evidence stays private.
 - [ ] **P5.3 Media** — presigned upload, metadata, alt text, visibility, signed URLs; public site images and private proof evidence in separate buckets; type and size checks.
 - [ ] **P5.4 Category dependency enforcement** — cannot unpublish a category referenced by a published service/project; cannot delete one referenced by any version. Service-layer tests plus database guards.
-- [ ] **P5.5 Products (placeholder-only)** — build the minimal product entity and admin API with the UK approval gate and unpublished default. A clearly marked placeholder may be created for layout and testing; no real product name, price, claim or certification is published without approved content, and the public site shows nothing until one is approved.
+- [ ] **P5.5 Products (placeholder-only)** — PRD SV-2 (p.7) requires products to be shown only when management approves them for UK sale or demo, with product entries switchable off in admin; the admin panel must create, edit, reorder, publish and unpublish them (p.10). Build the minimal entity and admin API with the UK approval gate and unpublished default. An internal placeholder may be used for layout and testing but must never be published; the launch checklist forbids placeholder text and unapproved claims (p.24). No public product appears until one is approved.
 
 ## P6 — Audit and operations
 
