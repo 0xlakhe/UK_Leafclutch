@@ -8,10 +8,10 @@ Status: draft for review, 28 November 2026.
 
 - Base path: `/api/v1`. Health checks stay at `/health` and `/health/ready` for the host.
 - JSON only, UTF-8, `snake_case` fields. IDs are UUIDv7 strings. Timestamps are RFC 3339 UTC (`2026-11-28T12:00:00Z`); dates are `YYYY-MM-DD`. Slugs are lowercase hyphenated strings.
-- The browser calls the Next.js origin. Next.js rewrites `/api/v1/*` to the mentor-owned FastAPI host via `API_ORIGIN`. The frontend never receives a database credential or a Supabase Data API key.
-- Public endpoints return published content only. Admin endpoints require a session and a server-side role check. Enquiries are Admin-only.
-- Auth is the confirmed HttpOnly cookie transport: `__Host-leafclutch_session`, `Secure`, `HttpOnly`, `SameSite=Lax`, `Path=/`, no `Domain`. Session idle 12 hours, absolute 7 days.
-- State-changing auth and admin requests carry `X-CSRF-Token` and an allowed `Origin`/`Referer`. The token comes from `GET /auth/csrf` and the readable `__Host-leafclutch_csrf` cookie.
+- The browser calls the Next.js origin. A server-side Next.js BFF handles Supabase sign-in, TOTP, invite acceptance, password reset and HttpOnly cookies, then calls FastAPI with `Authorization: Bearer <access token>`. The frontend never receives a database credential or a Supabase service-role key. `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` belong to the frontend environment, not this API.
+- Public endpoints return published content only. Authenticated endpoints require a valid Supabase Bearer token; admin endpoints also require `aal2` and a server-side role check. Enquiries are Admin-only.
+- Auth is Supabase Auth: the BFF owns the HttpOnly session cookie; FastAPI accepts only Bearer JWTs. Session inactivity is 12 hours (Supabase plus the FastAPI `last_seen_at` boundary) and the absolute cap is 7 days.
+- Requests from the BFF that record an auth event FastAPI did not observe carry `X-BFF-Secret`. No CSRF header or CSRF endpoint exists on FastAPI; the BFF protects its own same-origin form posts.
 - Every response carries `X-Request-ID`. Logs and Sentry use it; errors return it.
 - Additive changes are preferred. A removed or renamed field, changed type, or changed auth requirement is a breaking change and needs a new version. No `Idempotency-Key` store exists in Phase 1; publish and approval are guarded by state and unique constraints, and the enquiry form disables double-submit. Add an idempotency table if duplicate enquiries appear.
 - Draft writes use optimistic concurrency: send `If-Match: "<draft_version_id>"` or `expected_version_id` in the body. A stale write returns `409 version_conflict`.
@@ -20,13 +20,14 @@ Status: draft for review, 28 November 2026.
 
 ### 2.1 Staff auth flow
 
-1. An Admin invites a staff member by email and role. The invite link expires after 7 days.
-2. `GET /auth/invites/{token}` validates the invite and returns the email and role.
-3. `POST /auth/invites/accept` sets the name and password and returns a TOTP secret, an `otpauth://` URI, the recovery codes and a short-lived MFA challenge token. No session is created yet.
-4. `POST /auth/mfa/verify` with the challenge token and a TOTP code creates the session.
-5. Later sign-ins use `POST /auth/login`, which returns an MFA challenge, then `POST /auth/mfa/verify` or `POST /auth/mfa/recovery`.
+1. An Admin invites a staff member by email, name and role. FastAPI creates an app-managed invite with a hashed token that expires within 7 days and queues the email in `email_outbox` (Resend). Supabase's invite email is not used.
+2. `GET /auth/invites/{token}` validates the invite and returns the name, email, role and expiry.
+3. `POST /auth/invites/accept` takes the token and a password, creates a confirmed Supabase user through the Admin API, inserts the `public.users` profile with the invite's name and role, and marks the invite accepted.
+4. The BFF signs the user in through Supabase, forces TOTP enrolment when no factor exists, verifies `aal2`, and only then calls `POST /auth/session` with the Bearer token.
+5. Later sign-ins happen entirely in the BFF: Supabase password sign-in, TOTP verification, then `POST /auth/session` to register the sign-in and load the profile. FastAPI never sees the password or TOTP code.
+6. Password reset is a Supabase email flow owned by the BFF; `mailer_otp_exp` stays at one hour. Admin-initiated resets and factor resets use the Admin API and are audited.
 
-Passwords are Argon2id, minimum 12 characters. TOTP secrets are encrypted at rest with Fernet; the API never returns a stored secret after enrollment. Recovery codes are single-use and shown once. Password reset revokes every session for that user.
+Supabase hashes passwords with bcrypt and enforces a minimum length of 12 characters. FastAPI verifies the access token against JWKS, loads `public.users` by `sub`, rejects missing or disabled profiles, and requires `aal2` for admin operations. Recovery codes are not promised in Phase 1.
 
 ### 2.2 Role matrix
 
@@ -47,7 +48,7 @@ The server checks the role on every request. Hiding a button in the UI is not a 
 
 ### 2.3 Session responses
 
-`GET /auth/me` returns the user and session timestamps. A missing, expired, revoked or disabled-user session returns `401 unauthorized`. A signed-out visitor calling an admin endpoint gets `401`; a signed-in Editor calling an Admin-only endpoint gets `403`.
+`GET /auth/me` returns the profile and session summary. A missing, malformed, wrongly issued or expired JWT returns `401 invalid_token`; a valid token whose `last_seen_at` is older than 12 hours returns `401 session_idle`; a missing or disabled profile returns `403 forbidden`. A signed-in Editor calling an Admin-only endpoint gets `403 forbidden`; an `aal1` token calling any admin endpoint gets `403 mfa_required`.
 
 ## 3. Error model
 
@@ -71,10 +72,12 @@ All errors use one shape:
 | HTTP | Code                       | When                                                                                                           |
 | ---- | -------------------------- | -------------------------------------------------------------------------------------------------------------- |
 | 400  | `malformed_request`      | Unparseable body or wrong content type.                                                                        |
-| 401  | `unauthorized`           | No session, expired session, bad credentials, invalid MFA.                                                     |
+| 401  | `invalid_token`          | Missing, malformed, wrongly issued or expired Supabase access token.                                           |
+| 401  | `session_idle`           | The profile's `last_seen_at` is older than 12 hours.                                                           |
+| 401  | `unauthorized`           | Bad BFF shared secret or another authentication failure without a more specific code.                          |
 | 403  | `forbidden`              | Wrong role or a disabled user.                                                                                 |
-| 403  | `csrf_failed`            | Missing or mismatched CSRF token.                                                                              |
-| 404  | `not_found`              | Unknown id, unpublished public content, or a resource the caller may not know exists.                          |
+| 403  | `mfa_required`           | The caller has `aal1` but the admin operation requires `aal2`.                                                 |
+| 404  | `not_found`              | Unknown id, unpublished public content, invalid/expired invite, or a resource the caller may not know exists.   |
 | 409  | `version_conflict`       | Stale draft write.                                                                                             |
 | 409  | `invalid_state`          | Submit/publish/delete from a state that does not allow it.                                                     |
 | 409  | `approval_required`      | Project or proof publication without an active approval.                                                       |
@@ -84,6 +87,7 @@ All errors use one shape:
 | 409  | `category_in_use`        | Category unpublish/delete/order blocked by a service or project.                                               |
 | 409  | `last_admin`             | Disabling or demoting the last active Admin.                                                                   |
 | 409  | `media_in_use`           | Deleting or exposing media that is still referenced.                                                           |
+| 409  | `email_conflict`         | The verified JWT email already belongs to another staff profile.                                               |
 | 422  | `validation_error`       | Field validation failed.                                                                                       |
 | 429  | `rate_limited`           | Rate limit hit; includes `Retry-After`.                                                                      |
 | 503  | `dependency_unavailable` | Database, email enqueue or another dependency failed; the enquiry response includes `details.fallback_email`. |
@@ -104,29 +108,25 @@ Public unpublished content returns `404`, not `403`, so drafts are not disclosed
 
 | Method | Path                             | Auth           | Success                                             | Notes                                                           |
 | ------ | -------------------------------- | -------------- | --------------------------------------------------- | --------------------------------------------------------------- |
-| GET    | `/api/v1/auth/csrf`            | None           | `200 {"csrf_token":"..."}`                        | Sets the readable CSRF cookie; rate-limited.                    |
-| GET    | `/api/v1/auth/invites/{token}` | None           | `200 {email, role, expires_at}`                   | Validates the invite; `404`/`410` when invalid or expired.  |
-| POST   | `/api/v1/auth/invites/accept`  | CSRF           | `201 {challenge_token, mfa_enrollment}`           | Sets name and password, returns TOTP secret/URI and recovery codes once. |
-| POST   | `/api/v1/auth/login`           | CSRF           | `200 {mfa_required, challenge_token, expires_at}` | Generic `401` for bad credentials; no account enumeration.    |
-| POST   | `/api/v1/auth/mfa/verify`      | CSRF + challenge | `200 {user}`                                    | Sets the session cookie; consumes the challenge.                |
-| POST   | `/api/v1/auth/mfa/recovery`    | CSRF + challenge | `200 {user}`                                    | Consumes a recovery code and sets the session.                  |
-| GET    | `/api/v1/auth/me`              | Session        | `200 {user, session}`                             | Current staff user.                                             |
-| POST   | `/api/v1/auth/logout`          | Session + CSRF | `204`                                             | Revokes the session and clears the cookie.                      |
-| POST   | `/api/v1/auth/password/forgot` | CSRF           | `202 {status:"accepted"}`                         | Always accepted; sends a reset email if the account exists.     |
-| POST   | `/api/v1/auth/password/reset`  | CSRF + token   | `204`                                             | Sets a new password and revokes every session.                  |
-| POST   | `/api/v1/auth/password/change` | Session + CSRF | `204`                                             | Requires the current password; revokes other sessions.          |
+| GET    | `/api/v1/auth/invites/{token}` | None           | `200 {id, name, email, role, expires_at, created_at}` | Validates the app-managed invite; `404` when invalid, expired or revoked. |
+| POST   | `/api/v1/auth/invites/accept`  | None           | `201 {user}`                                      | Token + password; creates the confirmed Supabase user and profile. `409` when already accepted. |
+| POST   | `/api/v1/auth/session`         | Bearer         | `200 {user, session}`                             | Registers a successful BFF sign-in; updates sign-in, last-seen, profile email and first-MFA timestamps; audits `auth.sign_in`; `409 email_conflict` if the JWT email belongs to another profile. |
+| GET    | `/api/v1/auth/me`              | Bearer         | `200 {user, session}`                             | Current staff profile and session summary.                      |
+| POST   | `/api/v1/auth/audit`           | `X-BFF-Secret` | `202 {status:"accepted"}`                         | Records BFF-only auth events: failed sign-in, sign-out, self-service reset. |
 
-`mfa_enrollment` shape:
+The `user` shape is `{id, name, email, role, mfa_enrolled_at, last_sign_in_at, last_seen_at}`. The `session` shape is `{session_id, aal, idle_expires_at, absolute_expires_at}`, where `aal` is `aal1` or `aal2`. These are not credentials; the bearer token remains the only authentication material.
 
-```json
-{
-  "secret": "BASE32SECRET",
-  "otpauth_uri": "otpauth://totp/...",
-  "recovery_codes": ["xxxx-xxxx", "yyyy-yyyy"]
-}
-```
+`POST /auth/session` treats Supabase as the source of truth for the email. When the verified JWT email differs from `public.users.email`, FastAPI updates the profile email in the same transaction and returns the synced profile. It never copies `name` or role from `user_metadata` or any user-editable claim. If another profile already owns the verified email, the unique constraint fails and the endpoint returns `409 email_conflict` without changing the profile; an Admin must resolve the duplicate.
 
-The secret and recovery codes are returned once. The caller must treat them as one-time secrets and never log them.
+`POST /auth/audit` accepts `{event, email_hash, user_id?, ip?, user_agent?}`. The BFF calls it for the three events FastAPI does not observe directly:
+
+- `sign_in_failed` after a failed Supabase password sign-in; maps to `auth.sign_in_failed`.
+- `sign_out` after the BFF clears the Supabase session; maps to `auth.sign_out`.
+- `password_reset` when the user requests a self-service reset; maps to `auth.password_reset`.
+
+A successful sign-in is recorded by `POST /auth/session`, not by this endpoint. An Admin-initiated password reset is recorded by the Admin endpoint. `email_hash` is the SHA-256 hex of the trimmed, lowercased email. The audit row stores the hash, never the raw email. The endpoint is rate-limited and only callable with the BFF secret.
+
+Sign-in, TOTP verification, sign-out, password reset, cookie handling and CSRF protection are BFF/Supabase responsibilities. FastAPI exposes no login, MFA, logout, forgot/reset/change-password or CSRF endpoint.
 
 ### 4.3 Public content
 
@@ -345,14 +345,23 @@ Enquiries are personal data. The list and detail responses are never cached. `fi
 
 ### 4.10 Admin users
 
-| Method | Path                                        | Role  | Success                      | Notes                                                                  |
-| ------ | ------------------------------------------- | ----- | ---------------------------- | ---------------------------------------------------------------------- |
-| GET    | `/api/v1/admin/users`                     | Admin | `200 {items, next_cursor}` | No password or TOTP fields.                                            |
-| GET    | `/api/v1/admin/users/{id}`                | Admin | `200 AdminUser`            | Includes role, disabled state, MFA status and last sign-in.            |
-| POST   | `/api/v1/admin/users/invites`             | Admin | `201 Invite`               | `{email, role}`; the invitee supplies `name` on accept; sends the 7-day invite; `409` for an active user. |
-| POST   | `/api/v1/admin/users/invites/{id}/resend` | Admin | `202`                      | Re-sends an unexpired invite.                                          |
-| PATCH  | `/api/v1/admin/users/{id}`                | Admin | `200 AdminUser`            | `role`, `disabled`; last-Admin guard; disabling revokes sessions.  |
-| POST   | `/api/v1/admin/users/{id}/password-reset` | Admin | `202`                      | Sends a reset email; no delete endpoint.                               |
+All routes require a Bearer token, `aal2` and the Admin role.
+
+| Method | Path                                        | Success                      | Notes                                                                  |
+| ------ | ------------------------------------------- | ---------------------------- | ---------------------------------------------------------------------- |
+| GET    | `/api/v1/admin/users`                     | `200 {items, next_cursor}` | Profiles only; no password, TOTP secret or token fields.               |
+| GET    | `/api/v1/admin/users/invites`             | `200 InviteList`           | App-managed invites; `status` is `pending`, `accepted`, `expired` or `revoked` (default `pending`); `q` matches name or email; cursor pagination. Never returns the token hash. |
+| GET    | `/api/v1/admin/users/{id}`                | `200 AdminUser`            | Role, disabled state, MFA enrolment, last sign-in and last seen.       |
+| POST   | `/api/v1/admin/users/invites`             | `201 Invite`               | `{email, name, role}`; creates the 7-day app-managed invite and queues the Resend email; `409` for an active profile. |
+| POST   | `/api/v1/admin/users/invites/{id}/resend` | `202`                      | Re-sends an unexpired invite; an expired invite is revoked and replaced. |
+| DELETE | `/api/v1/admin/users/invites/{id}`        | `204`                      | Revokes an unaccepted invite.                                          |
+| PATCH  | `/api/v1/admin/users/{id}`                | `200 AdminUser`            | `role`, `disabled`; last-Admin guard. Disabling bans the Supabase user and deletes `auth.sessions`. Enabling reverses the ban. |
+| POST   | `/api/v1/admin/users/{id}/password-reset` | `202`                      | Sends a Supabase reset email; audited. No delete endpoint.             |
+| POST   | `/api/v1/admin/users/{id}/mfa/reset`      | `202`                      | Removes every TOTP factor through the Admin API; the user enrols again at next sign-in. Audited. |
+
+`AdminUser` is `{id, name, email, role, mfa_enrolled_at, last_sign_in_at, last_seen_at, disabled_at, created_at, updated_at}`. Removing a factor or banning a Supabase user never deletes the `public.users` profile.
+
+`InviteList` items are `{id, email, name, role, expires_at, created_at, invited_by}`; `invited_by` is `{id, name}` or null. The token hash is never returned. The server derives one status per invite: `accepted` if `accepted_at` is set; otherwise `revoked` if `revoked_at` is set; otherwise `expired` if `expires_at <= now()`; otherwise `pending`. The `status` filter selects that derived status, `q` is a case-insensitive contains match on name or email, and the default is `pending`. Results are newest first by `created_at, id`.
 
 ### 4.11 Admin audit
 
@@ -364,15 +373,18 @@ Audit `action` vocabulary (append-only; new actions are additive):
 
 | Action | When |
 |---|---|
-| `auth.sign_in`, `auth.sign_in_failed`, `auth.sign_out` | Staff sign-in outcomes and sign-out. |
-| `user.invite`, `user.accept`, `user.role_change`, `user.disable` | Staff account lifecycle. |
+| `auth.sign_in`, `auth.sign_in_failed`, `auth.sign_out` | Staff sign-in outcomes and sign-out. Failed sign-ins carry only an email hash. |
+| `auth.invite`, `auth.invite_accept`, `auth.password_reset`, `auth.mfa_enrolled` | Invite lifecycle, first `aal2` registration and password reset. |
+| `user.role_change`, `user.disable` | Staff authorisation and account status. |
 | `content.create`, `content.draft`, `content.submit`, `content.publish`, `content.unpublish`, `content.rollback`, `content.delete`, `content.order` | Editorial lifecycle. |
 | `approval.record`, `approval.revoke` | Client proof approval changes. |
 | `legal.approve`, `product.approve` | Staff approval of legal pages and products. |
 | `media.upload`, `media.update`, `media.delete` | Media changes. |
 | `enquiry.status`, `enquiry.note`, `enquiry.delete` | Enquiry handling; never the message or note body. |
 
-`summary` and `changes` carry metadata only. They never contain enquiry contents, note bodies, password hashes, TOTP secrets, tokens or recovery codes.
+The BFF writes `auth.sign_out` when it clears the Supabase session and self-service `auth.password_reset` when the user requests a reset link, both through `POST /auth/audit` with `X-BFF-Secret`. Successful sign-in is written by `POST /auth/session`; an Admin-initiated password reset is written by the admin reset endpoint.
+
+`summary` and `changes` carry metadata only. They never contain enquiry contents, note bodies, raw email addresses, password hashes, TOTP secrets, tokens or recovery codes.
 
 ### 4.12 Preview
 
@@ -387,37 +399,55 @@ Preview is authenticated. There is no public share token in Phase 1.
 - Public content: ETag and `Cache-Control: public, s-maxage=60, stale-while-revalidate=300`. `If-None-Match` returns `304`.
 - Admin, auth, enquiries, preview and signed URLs: `Cache-Control: no-store`; admin/preview also `X-Robots-Tag: noindex`.
 - Publishing calls a private Next.js revalidate endpoint with a shared secret. The 60-second TTL is the fallback that keeps the PRD one-minute rule.
-- Rate limits return `429`, `Retry-After`, and `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`. Initial auth limits: 5 login attempts per 15 minutes per email and IP; 5 MFA attempts per 10 minutes per challenge; 3 password resets per hour per email and IP. Admin mutations: 120 per minute per session. Tune after launch.
-- CORS is unnecessary behind the Next.js proxy. If a direct origin is ever used, allow only the app origin with credentials; never `*`.
+- Rate limits return `429`, `Retry-After`, and `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`. Supabase applies sign-in, verification and email-send limits; the BFF adds per-email/IP throttling for sign-in and reset. `POST /auth/audit` is rate-limited per BFF secret. Admin mutations: 120 per minute per profile. Tune after launch.
+- CORS is unnecessary because the BFF calls FastAPI server-to-server. If a direct origin is ever used, allow only the app origin; never `*`. FastAPI accepts no cookies, so credentialed CORS is never enabled.
 - Security headers (CSP, HSTS, no framing, no MIME sniffing, strict referrer) belong at the Next.js/Vercel edge and the FastAPI host; the contract assumes both enforce them.
 
 ## 6. Examples
 
 ### 6.1 Sign-in
 
-```http
-POST /api/v1/auth/login
-Content-Type: application/json
+The browser posts credentials to the BFF, which calls Supabase Auth. FastAPI never sees the password or TOTP code.
 
-{"email":"admin@example.org","password":"correct horse battery staple"}
+```http
+POST /api/v1/auth/session
+Authorization: Bearer <supabase-access-token>
 ```
 
 ```http
 200 OK
-{"mfa_required":true,"challenge_token":"...","expires_at":"2026-11-28T12:05:00Z"}
+{
+  "user": {
+    "id": "...",
+    "name": "Admin name",
+    "email": "admin@example.org",
+    "role": "Admin",
+    "mfa_enrolled_at": "2026-11-28T11:55:00Z",
+    "last_sign_in_at": "2026-11-28T12:00:00Z",
+    "last_seen_at": "2026-11-28T12:00:00Z"
+  },
+  "session": {
+    "session_id": "...",
+    "aal": "aal2",
+    "idle_expires_at": "2026-11-29T00:00:00Z",
+    "absolute_expires_at": "2026-12-05T12:00:00Z"
+  }
+}
 ```
 
+A failed password attempt is reported separately:
+
 ```http
-POST /api/v1/auth/mfa/verify
+POST /api/v1/auth/audit
+X-BFF-Secret: <shared-secret>
 Content-Type: application/json
 
-{"challenge_token":"...","code":"123456"}
+{"event":"sign_in_failed","email_hash":"<sha256-hex>","ip":"203.0.113.4","user_agent":"..."}
 ```
 
 ```http
-200 OK
-Set-Cookie: __Host-leafclutch_session=...; Path=/; Secure; HttpOnly; SameSite=Lax
-{"user":{"id":"...","name":"Admin name","email":"admin@example.org","role":"Admin"}}
+202 Accepted
+{"status":"accepted"}
 ```
 
 ### 6.2 Validation error
@@ -472,7 +502,7 @@ Retry-After: 300
 - **Email provider:** Resend is assumed; Postmark is the fallback. The outbox contract is provider-neutral.
 - **Rate-limit store:** the contract defines headers and thresholds; the implementation can use Cloudflare plus a small Postgres throttle table or managed Redis. No enquiry IP is stored.
 - **Idempotency:** no general key store in Phase 1. If duplicate enquiries become a real problem, add a small `idempotency_keys` table rather than pretending the API is idempotent.
-- **Google Workspace sign-in:** deferred (PRD Should, if approved); custom auth remains the Phase 1 path.
-- **Admin content payloads:** the version `data` shapes are the `CollectionData` discriminated union in `openapi.yaml`, mirrored by `app/schemas/admin_content.py`. `tests/test_openapi_contract.py` checks the union, envelopes, discriminators, anonymous operations and tags/responses.
+- **Google Workspace sign-in:** deferred (PRD Should, if approved); Supabase Auth email/password plus TOTP is the Phase 1 path. An SSO provider can be added in Supabase without changing the FastAPI contract.
+- **Admin content payloads:** the version `data` shapes are the `CollectionData` discriminated union in `openapi.yaml`, mirrored by `app/schemas/admin_content.py`. `tests/test_openapi_contract.py` checks the union, envelopes, discriminators, security, admin annotations, auth/enquiry operations and tags/responses.
 - **Frontend client:** the frontend team consumes `openapi.yaml`; client generation is outside this backend contract.
 - **Postman:** generate a collection from `openapi.yaml` when runnable examples are needed; do not hand-maintain a second contract.

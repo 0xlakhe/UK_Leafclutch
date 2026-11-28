@@ -1,6 +1,6 @@
 # Leafclutch UK backend — Phase 1 foundation
 
-FastAPI, SQLAlchemy 2.0 async, Alembic and Pydantic v2. The only implemented HTTP route is `GET /health`; the Phase 1 contract for auth, content, enquiries and admin is in [`docs/api.md`](docs/api.md) and [`docs/openapi.yaml`](docs/openapi.yaml). See [`docs/schema.md`](docs/schema.md) for the full schema, lifecycle, enforcement boundary and Supabase role setup.
+FastAPI, SQLAlchemy 2.0 async, Alembic and Pydantic v2. The only implemented HTTP route is `GET /health`; the Phase 1 contract for auth, content, enquiries and admin is in [`docs/api.md`](docs/api.md) and [`docs/openapi.yaml`](docs/openapi.yaml). Supabase Auth is the staff identity provider; the Next.js BFF owns sign-in, TOTP, reset and HttpOnly cookies, and FastAPI verifies Bearer JWTs. See [`docs/schema.md`](docs/schema.md) for the schema contract and [`docs/deployment.md`](docs/deployment.md) for the self-hosted FastAPI and Supabase setup.
 
 ## Local setup
 
@@ -19,7 +19,13 @@ uv run uvicorn app.main:app --reload
 
 The default local URL is `postgresql+asyncpg://leafclutch:leafclutch@localhost:5432/leafclutch`; override `DATABASE_URL` in `.env` for another database. PostgreSQL 15+ is required and the Compose file uses PostgreSQL 16. Tests require a migrated database and roll back their data after each test; do not point them at staging or production.
 
-Check the reversible migrations and model drift with:
+Local Docker creates a minimal `auth.users` stub because Supabase owns that table in deployed environments. A new volume loads [`docker/init/01-supabase-auth-stub.sql`](docker/init/01-supabase-auth-stub.sql) automatically. On an existing volume run:
+
+```bash
+./scripts/bootstrap_local_auth_stub.sh
+```
+
+The stub is never applied to Supabase. Check the reversible migrations and model drift with:
 
 ```bash
 uv run alembic downgrade base
@@ -27,23 +33,19 @@ uv run alembic upgrade head
 uv run alembic check
 ```
 
+There are three revisions: initial schema and guards, structural seeds, and the Supabase Auth profile rewrite. Never edit an applied revision.
+
 ## Create the first Admin
 
-After migrating, run the script from this `Backend/` directory and enter the password and base32 TOTP secret at the private prompts:
+Supabase Auth owns the password. Set `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`, then run the script from this `Backend/` directory. It prompts for the password twice, requires at least 12 characters, creates a confirmed Supabase user and inserts the `public.users` profile with role `Admin`:
 
 ```bash
 uv run python -m scripts.create_admin --email admin@example.org --name "Admin name"
 ```
 
-Passwords are hashed with Argon2id. The TOTP secret is encrypted with Fernet before storage and the script never prints or logs it. Use a unique staff email and a secret provisioned in that user's authenticator; never commit either value.
+The script never handles TOTP secrets. Enrol TOTP through the BFF at first sign-in; FastAPI requires `aal2` for admin operations. There is no `TOTP_ENCRYPTION_KEY` and no Fernet code.
 
-`TOTP_ENCRYPTION_KEY` must be set before the script runs. Generate a key once per environment and provide it through the environment:
-
-```bash
-uv run python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
-```
-
-Store the printed value in the hosting secret manager as `TOTP_ENCRYPTION_KEY`; do not commit it or put it in `.env.example`. It is not stored in the database. Existing secrets cannot be decrypted without the key that encrypted them, so back it up with the other production secrets. Rotating it requires decrypting every stored secret with the old key and re-encrypting with the new before switching. A missing or malformed key fails closed with a clear error.
+Staff invites are app-managed for seven days: an Admin creates the invite, FastAPI stores a hashed token and queues the email in `email_outbox`, and acceptance calls the Supabase Admin API to create the confirmed user with the invite's name and role. Supabase's own invite email is not used; `mailer_otp_exp` stays at one hour for password reset. Public sign-ups are disabled in Supabase.
 
 ## Layout
 
@@ -51,11 +53,12 @@ Store the printed value in the hosting secret manager as `TOTP_ENCRYPTION_KEY`; 
 - `GLOSSARY.md`: the domain terms.
 - `docs/schema.md`, `docs/adr/`: the schema contract and architecture decisions.
 - `docs/api.md`, `docs/openapi.yaml`: the Phase 1 HTTP contract and machine-readable OpenAPI.
-- `app/models/`: all 31 SQLAlchemy tables.
-- `app/core/crypto.py`: Fernet encryption for the TOTP secret at rest.
+- `docs/deployment.md`: self-hosted FastAPI, Supabase Auth and operations checklist.
+- `docs/research/supabase-auth.md`: the researched Supabase Auth behaviour behind ADR 0007.
+- `app/models/`: all 27 SQLAlchemy tables; `app/models/supabase_auth.py` is a metadata-only stub for Supabase's `auth.users`.
 - `app/schemas/content.py`: strict section/proof JSONB unions and settings JSON models.
 - `app/db/public_reads.py`: canonical approval-aware public project/proof SQL.
-- `migrations/versions/`: schema/guards followed by structural identity seeds.
+- `migrations/versions/`: schema/guards, structural identity seeds and the Supabase Auth profile rewrite.
 - `tests/`: health, payload validation and real-Postgres invariant proofs.
 
 This backend is tracked in the `UK_Leafclutch` repository under `Backend/`.

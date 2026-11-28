@@ -131,27 +131,65 @@ def test_every_openapi_operation_has_tag_and_responses(spec: dict) -> None:
             assert operation.get("responses"), f"{method.upper()} {path} has no responses"
 
 
-def test_auth_and_admin_mutations_require_csrf(spec: dict) -> None:
-    auth_mutations = [
+def test_bearer_and_bff_security_are_declared(spec: dict) -> None:
+    schemes = spec["components"]["securitySchemes"]
+    assert set(schemes) == {"bearerAuth", "bffSecret"}
+    assert schemes["bearerAuth"]["type"] == "http"
+    assert schemes["bearerAuth"]["scheme"] == "bearer"
+    assert schemes["bffSecret"]["type"] == "apiKey"
+    assert schemes["bffSecret"]["in"] == "header"
+    assert schemes["bffSecret"]["name"] == "X-BFF-Secret"
+    assert spec["security"] == [{"bearerAuth": []}]
+
+
+def test_auth_paths_use_the_expected_scheme(spec: dict) -> None:
+    assert spec["paths"]["/api/v1/auth/session"]["post"]["security"] == [
+        {"bearerAuth": []}
+    ]
+    assert spec["paths"]["/api/v1/auth/me"]["get"]["security"] == [
+        {"bearerAuth": []}
+    ]
+    assert spec["paths"]["/api/v1/auth/audit"]["post"]["security"] == [
+        {"bffSecret": []}
+    ]
+    for path in ("/api/v1/auth/invites/{token}", "/api/v1/auth/invites/accept"):
+        for method, operation in spec["paths"][path].items():
+            if method not in {"get", "post", "put", "patch", "delete"}:
+                continue
+            assert operation["security"] == []
+
+
+def test_custom_auth_paths_are_absent(spec: dict) -> None:
+    removed = {
+        "/api/v1/auth/csrf",
         "/api/v1/auth/login",
-        "/api/v1/auth/invites/accept",
+        "/api/v1/auth/logout",
         "/api/v1/auth/mfa/verify",
         "/api/v1/auth/mfa/recovery",
         "/api/v1/auth/password/forgot",
         "/api/v1/auth/password/reset",
-    ]
-    for path in auth_mutations:
-        assert spec["paths"][path]["post"]["security"] == [{"csrfHeader": []}], path
-
+        "/api/v1/auth/password/change",
+    }
+    assert removed.isdisjoint(spec["paths"])
     for path, path_item in spec["paths"].items():
         for method, operation in path_item.items():
-            if method not in {"post", "put", "patch", "delete"}:
+            if method not in {"get", "post", "put", "patch", "delete"}:
                 continue
-            if not path.startswith("/api/v1/admin/"):
+            security = operation.get("security")
+            if isinstance(security, list):
+                for requirement in security:
+                    assert {"sessionCookie", "csrfHeader"}.isdisjoint(requirement), path
+
+
+def test_every_admin_operation_requires_bearer_and_mfa(spec: dict) -> None:
+    for path, path_item in spec["paths"].items():
+        if not path.startswith("/api/v1/admin/"):
+            continue
+        for method, operation in path_item.items():
+            if method not in {"get", "post", "put", "patch", "delete"}:
                 continue
-            requirement = operation["security"][0]
-            assert "sessionCookie" in requirement, f"{method.upper()} {path} has no session"
-            assert "csrfHeader" in requirement, f"{method.upper()} {path} has no CSRF"
+            assert operation["security"] == [{"bearerAuth": []}], path
+            assert operation.get("x-requires-mfa") is True, path
 
 
 def test_admin_operations_declare_required_roles(spec: dict) -> None:
@@ -163,6 +201,9 @@ def test_admin_operations_declare_required_roles(spec: dict) -> None:
                 continue
             assert operation.get("x-required-role") in {"Admin", "Editor/Admin"}, (
                 f"{method.upper()} {path} has no role annotation"
+            )
+            assert operation.get("x-requires-mfa") is True, (
+                f"{method.upper()} {path} has no MFA annotation"
             )
 
     admin_only = [
@@ -200,8 +241,8 @@ def test_public_and_auth_operations_are_explicitly_anonymous(spec: dict) -> None
     allowed = {
         ("/health", "get"),
         ("/health/ready", "get"),
-        ("/api/v1/auth/csrf", "get"),
         ("/api/v1/auth/invites/{token}", "get"),
+        ("/api/v1/auth/invites/accept", "post"),
         ("/api/v1/public/site", "get"),
         ("/api/v1/public/landing", "get"),
         ("/api/v1/public/legal/{key}", "get"),
@@ -217,6 +258,115 @@ def test_public_and_auth_operations_are_explicitly_anonymous(spec: dict) -> None
     assert observed == allowed
 
 
+def test_admin_user_and_invite_schemas_are_supabase_shaped(spec: dict) -> None:
+    schemas = spec["components"]["schemas"]
+    user = schemas["User"]["properties"]
+    assert {"mfa_enrolled_at", "last_sign_in_at", "last_seen_at"} <= set(user)
+    assert {"totp_enabled_at", "password_hash", "totp_secret"}.isdisjoint(user)
+    assert schemas["User"]["properties"]["role"]["$ref"].endswith("/UserRole")
+
+    admin_props = schemas["AdminUser"]["allOf"][1]["properties"]
+    assert {"disabled_at", "created_at", "updated_at"} <= set(admin_props)
+
+    invite = schemas["Invite"]
+    assert {"name", "expires_at"} <= set(invite["required"])
+    assert set(schemas["InviteCreate"]["required"]) == {"email", "name", "role"}
+    accept = schemas["InviteAcceptRequest"]
+    assert set(accept["required"]) == {"token", "password"}
+    assert "name" not in accept["properties"]
+    assert accept["properties"]["password"]["minLength"] == 12
+
+    audit = schemas["AuthAuditRequest"]
+    assert set(audit["required"]) == {"event", "email_hash"}
+    assert set(audit["properties"]["event"]["enum"]) == {
+        "sign_in_failed", "sign_out", "password_reset"
+    }
+    assert schemas["SessionInfo"]["properties"]["aal"]["enum"] == ["aal1", "aal2"]
+
+
+def test_admin_invite_list_contract(spec: dict) -> None:
+    path = "/api/v1/admin/users/invites"
+    operation = spec["paths"][path]["get"]
+
+    assert operation["security"] == [{"bearerAuth": []}]
+    assert operation["x-required-role"] == "Admin"
+    assert operation["x-requires-mfa"] is True
+
+    parameter_refs = {
+        parameter["$ref"] for parameter in operation["parameters"] if "$ref" in parameter
+    }
+    assert parameter_refs == {
+        "#/components/parameters/Cursor",
+        "#/components/parameters/Limit",
+    }
+    inline = {
+        parameter["name"]: parameter
+        for parameter in operation["parameters"]
+        if "name" in parameter
+    }
+    assert set(inline) == {"status", "q"}
+    assert inline["status"]["in"] == "query"
+    assert inline["status"]["schema"]["enum"] == [
+        "pending", "accepted", "expired", "revoked"
+    ]
+    assert inline["status"]["schema"]["default"] == "pending"
+    assert inline["q"]["in"] == "query"
+    assert inline["q"]["schema"]["maxLength"] == 200
+
+    response_ref = (
+        operation["responses"]["200"]["content"]["application/json"]["schema"]["$ref"]
+    )
+    assert response_ref == "#/components/schemas/InviteList"
+
+    schemas = spec["components"]["schemas"]
+    invite_list = schemas["InviteList"]
+    assert set(invite_list["required"]) == {"items", "next_cursor"}
+    assert invite_list["properties"]["items"]["items"]["$ref"] == (
+        "#/components/schemas/AdminInvite"
+    )
+
+    admin_invite = schemas["AdminInvite"]
+    assert set(admin_invite["properties"]) == {
+        "id", "email", "name", "role", "expires_at", "created_at", "invited_by"
+    }
+    assert set(admin_invite["required"]) == {
+        "id", "email", "name", "role", "expires_at", "created_at", "invited_by"
+    }
+    assert "token_hash" not in admin_invite["properties"]
+    assert admin_invite["properties"]["invited_by"]["oneOf"] == [
+        {"$ref": "#/components/schemas/UserSummary"},
+        {"type": "null"},
+    ]
+
+
+def test_session_email_sync_conflict_contract(spec: dict) -> None:
+    operation = spec["paths"]["/api/v1/auth/session"]["post"]
+    assert "409" in operation["responses"]
+    assert operation["responses"]["409"]["content"]["application/json"]["schema"] == {
+        "$ref": "#/components/schemas/ErrorResponse"
+    }
+    codes = set(spec["components"]["schemas"]["Error"]["properties"]["code"]["enum"])
+    assert "email_conflict" in codes
+    description = operation["description"].lower()
+    assert "jwt email" in description
+    assert "user_metadata" in description
+
+
+def test_auth_and_admin_user_endpoint_catalogue(spec: dict) -> None:
+    assert {"post"} == set(spec["paths"]["/api/v1/auth/session"])
+    assert {"get"} == set(spec["paths"]["/api/v1/auth/me"])
+    assert {"post"} == set(spec["paths"]["/api/v1/auth/audit"])
+    assert {
+        "/api/v1/admin/users",
+        "/api/v1/admin/users/{id}",
+        "/api/v1/admin/users/invites",
+        "/api/v1/admin/users/invites/{id}",
+        "/api/v1/admin/users/invites/{id}/resend",
+        "/api/v1/admin/users/{id}/password-reset",
+        "/api/v1/admin/users/{id}/mfa/reset",
+    } <= set(spec["paths"])
+
+
 def test_error_codes_cover_contract_cases(spec: dict) -> None:
     codes = set(spec["components"]["schemas"]["Error"]["properties"]["code"]["enum"])
     assert {
@@ -224,8 +374,12 @@ def test_error_codes_cover_contract_cases(spec: dict) -> None:
         "approval_expired",
         "privacy_unavailable",
         "privacy_notice_changed",
-        "csrf_failed",
+        "mfa_required",
+        "session_idle",
+        "invalid_token",
+        "email_conflict",
     } <= codes
+    assert "csrf_failed" not in codes
 
 
 def test_collection_data_models_validate_and_json_round_trip() -> None:

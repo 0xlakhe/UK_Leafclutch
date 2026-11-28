@@ -31,21 +31,30 @@ async def expect_db_error(connection: AsyncConnection, match: str | None = None)
         assert match in str(raised.value)
 
 
-async def create_user(connection: AsyncConnection, role: str = "Admin"):
+async def create_auth_user(connection: AsyncConnection, email: str | None = None):
+    """Insert the local Supabase ``auth.users`` stub row a profile needs."""
     from app.db.types import uuid7
 
     user_id = uuid7()
     await connection.execute(
+        text("INSERT INTO auth.users (id, email) VALUES (:id, :email)"),
+        {"id": user_id, "email": email or f"{user_id.hex}@example.test"},
+    )
+    return user_id
+
+
+async def create_user(connection: AsyncConnection, role: str = "Admin"):
+    user_id = await create_auth_user(connection)
+    await connection.execute(
         text(
-            "INSERT INTO users (id, name, email, role, password_hash) "
-            "VALUES (:id, :name, :email, :role, :hash)"
+            "INSERT INTO users (id, name, email, role) "
+            "VALUES (:id, :name, :email, :role)"
         ),
         {
             "id": user_id,
             "name": "Test user",
             "email": f"{user_id.hex}@example.test",
             "role": role,
-            "hash": "$argon2id$test-only",
         },
     )
     return user_id

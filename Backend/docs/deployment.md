@@ -1,0 +1,229 @@
+# Phase 1 deployment and operations
+
+Status: gate 3 draft, 28 November 2026. FastAPI is self-hosted by the team for Phase 1; Supabase is managed by the team in London. Supabase Auth is the identity provider. The production host can change later without application code.
+
+This document is the operations contract for the backend. It does not build the frontend. `Frontend/` and `Admin/` remain placeholders for the frontend team.
+
+## 1. Topology
+
+```mermaid
+flowchart LR
+    Browser[Browser] --> Next[Next.js public site and /admin BFF]
+    Next -->|sign-in, TOTP, reset| Auth[Supabase Auth]
+    Next -->|/api/v1 with Bearer JWT| API[Self-hosted FastAPI]
+    API -->|JWKS, Admin API| Auth
+    API --> DB[(Supabase Postgres, London)]
+    API --> Storage[(Supabase Storage, London)]
+    API --> Mail[Resend]
+    API --> Turnstile[Cloudflare Turnstile verify]
+    API --> Sentry[Sentry]
+    Next --> Analytics[Plausible]
+```
+
+- The browser only reaches the Next.js origin. Next.js route handlers and server actions are the BFF; they call Supabase Auth and FastAPI.
+- The BFF stores the Supabase session in HttpOnly cookies. It forwards the access token as `Authorization: Bearer` to FastAPI. FastAPI never sets a cookie and accepts no cookie-authenticated request.
+- FastAPI is the only database client. It uses a privileged Supabase role; the Supabase Data API stays disabled.
+- FastAPI runs as a container or a systemd-managed `uvicorn` process, plus one worker process for the email outbox and retention jobs.
+- Supabase hosts Postgres, Auth and Storage in London (`eu-west-2`). One project per environment.
+- Resend sends visitor confirmations, internal enquiry alerts and app-managed staff invites from the sending subdomain.
+- Sentry and an uptime checker alert a named owner.
+
+## 2. Self-hosted FastAPI contract
+
+The host must provide:
+
+- Linux with Docker, or Python 3.13+ and `uv`.
+- A public HTTPS endpoint in the UK/London region, with a TLS certificate and reverse proxy (Caddy or Nginx).
+- `/health` and `/health/ready` reachable by the uptime checker.
+- A path-preserving reverse proxy so `/api/v1/*` arrives unchanged from the BFF.
+- Forwarding of `Authorization`, `X-BFF-Secret`, `Origin` and the standard request headers. No cookie rewriting is needed because FastAPI sets none.
+- Normal request timeouts (30 seconds is enough for Phase 1); request body limits compatible with the media upload flow.
+- An outbound network path to Supabase (Postgres, Auth/JWKS and Admin API), Resend, Turnstile, Sentry and the Next.js revalidation endpoint.
+- Environment variables or a secret manager; no secrets in the repository or image.
+- A second process or scheduled job for the outbox and retention worker.
+- Logs with request IDs and no personal data.
+
+Suggested process layout:
+
+```text
+api:      uv run uvicorn app.main:app --host 0.0.0.0 --port 8000
+worker:   uv run python -m app.workers.outbox
+migrate:  uv run alembic upgrade head   # run before starting the new API version
+```
+
+The worker module name is reserved for the outbox slice; until it exists, the worker is a deployment TBC.
+
+## 3. Environments
+
+| Environment | FastAPI | Postgres/Storage/Auth | Frontend | Keys and data |
+|---|---|---|---|---|
+| Development | local `uvicorn` | local Docker Postgres with an `auth.users` stub | local Next.js | test Supabase project or local Supabase; local data only |
+| Staging | self-hosted staging | Supabase staging project | Vercel preview/staging | staging keys; seeded content |
+| Production | self-hosted production | Supabase production project | Vercel production | production keys; real content |
+
+Production data is never copied to development or previews. Each environment has its own Supabase project, Auth configuration, buckets, Resend key, Turnstile key, `BFF_SHARED_SECRET` and Sentry environment.
+
+## 4. Supabase setup
+
+### 4.1 Project and database
+
+1. Create the project in London (`eu-west-2`) and store the database password.
+2. Open **Project Settings → Database → Connection string** and copy the **session pooler** URI. Prefix the scheme with `postgresql+asyncpg://` for SQLAlchemy.
+3. If using the transaction pooler on port 6543, append `?prepared_statement_cache_size=0`; use the session pooler or direct connection for Alembic DDL.
+4. Put the URI in `DATABASE_URL`. The migration creates `citext`, all 27 application tables, guards, RLS and structural seeds, then adds the `public.users` profile foreign key to Supabase's `auth.users`.
+5. Create Storage buckets: `site-media` (public) and `proof-evidence` (private). Put the project URL and service-role key in `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`; never expose the service key to the browser.
+6. Disable the Supabase Data API for the application tables: **Integrations → Data API → Enable Data API off**. Auth and Storage keep working. RLS remains enabled deny-by-default; the FastAPI role is privileged.
+7. Enable daily backups and point-in-time recovery if the plan supports it. Copy the media bucket to a second location. Supabase backups include the `auth` schema.
+
+Do not run the local `auth.users` stub against Supabase. Supabase already owns that schema; Alembic only adds the `users.id → auth.users.id` foreign key. On a fresh local Docker volume the stub is loaded from `docker/init/01-supabase-auth-stub.sql`. On an existing volume, run:
+
+```bash
+./scripts/bootstrap_local_auth_stub.sh
+```
+
+The migration `9b7d2e4a6c1f` fails closed if a `public.users` row has no matching `auth.users` row. There are no production custom-auth users expected in Phase 1; if there are, create the Supabase identities first, then rerun the migration.
+
+Apply migrations from the backend host or CI:
+
+```bash
+uv sync --frozen
+uv run alembic upgrade head
+```
+
+Do not run the test suite against production or staging shared data. Tests use the local Docker Postgres.
+
+### 4.2 Auth configuration
+
+Use **Authentication** in the Supabase dashboard:
+
+1. **Providers → Email**: keep email/password enabled, disable public **Enable sign ups**. Staff accounts are created only by the first-Admin script or invite acceptance through the Admin API.
+2. **Providers → Email → Email OTP Expiration**: set `3600` seconds (one hour). Password-reset links use this value. Seven-day invites are app-managed in `public.invites`, not Supabase emails.
+3. **Providers → Email → Password requirements**: minimum length `12`. Supabase hashes with bcrypt; Argon2id is not available.
+4. **Sessions**: `sessions_inactivity_timeout = 43200` (12 hours), `sessions_timebox = 604800` (7 days), `jwt_expiry = 3600` (one hour). Inactivity and time-box settings require the Pro plan. FastAPI also enforces the 12-hour boundary on `users.last_seen_at` and returns `401 session_idle`.
+5. **MFA**: TOTP is enabled. Do not promise recovery codes. An Admin resets a user's factors through the Admin API. FastAPI requires `aal2` for admin operations; the BFF only issues its admin session at `aal2`.
+6. **Signing keys**: use asymmetric signing, ES256. Record the JWKS URL `https://<ref>.supabase.co/auth/v1/.well-known/jwks.json`, issuer `https://<ref>.supabase.co/auth/v1` and audience `authenticated`. Cache JWKS only within the documented rotation window.
+7. **URL Configuration**: Site URL is `APP_BASE_URL`. Add exact redirect allow-list entries for the BFF's confirmation, recovery and invite-acceptance callbacks, for example `https://<site>/auth/confirm` and `https://<site>/admin/reset-password`. An unlisted redirect falls back to Site URL; do not rely on wildcards in production.
+8. **SMTP**: use Resend as custom SMTP. Keep the auth sender and the transactional enquiry sender on the verified sending subdomain, with distinct local parts and suppression lists. Do not enable Supabase's own invite email.
+9. **Rate limits**: review the built-in auth limits for sign-in, verification and email sending. The BFF adds its own throttling; FastAPI records failed attempts through `POST /auth/audit`.
+
+### 4.3 First Admin, invites and auth events
+
+Create the first Admin after migrating:
+
+```bash
+uv run python -m scripts.create_admin --email admin@example.org --name "Admin name"
+```
+
+The script prompts for the password twice (minimum 12 characters), calls `POST /auth/v1/admin/users` with `email_confirm: true`, then inserts the `public.users` profile with role `Admin`. If the profile insert fails, it removes the new Supabase user. It never handles TOTP secrets.
+
+Invites are application-managed:
+
+- `POST /api/v1/admin/users/invites` creates a row in `public.invites` with `name`, `email`, `role`, a hashed seven-day token and the inviting Admin.
+- `GET /api/v1/admin/users/invites` lists app-managed invites by derived status (`pending`, `accepted`, `expired`, `revoked`), with `q` and cursor pagination; it never returns the token hash.
+- The invite email is queued in `email_outbox` and sent by the Resend worker. The link points at the BFF's acceptance route with the raw token. Supabase's invite email is not used.
+- `GET /api/v1/auth/invites/{token}` validates the invite. `POST /api/v1/auth/invites/accept` creates the confirmed Supabase user through `POST /admin/users`, inserts the profile with the invite's name and role, and marks the invite accepted.
+- Resending reuses an unexpired invite. An expired invite is revoked and replaced rather than extending beyond the seven-day database check.
+
+Auth audit:
+
+- On a failed sign-in, the BFF calls `POST /api/v1/auth/audit` with `X-BFF-Secret` and `{event: "sign_in_failed", email_hash, ip, user_agent}`. `email_hash` is the SHA-256 hex of the trimmed, lowercased email; raw email addresses never reach the audit log.
+- On a successful sign-in, the BFF calls `POST /api/v1/auth/session` with the Bearer token. FastAPI updates `last_sign_in_at` and `last_seen_at`, records `mfa_enrolled_at` on the first `aal2` request, and writes `auth.sign_in`.
+- Sign-out and self-service password reset are BFF-only. The BFF records `auth.sign_out` and `auth.password_reset` through `POST /api/v1/auth/audit` with `X-BFF-Secret`; Admin password resets and factor resets are audited by FastAPI.
+- Disabling a user sets `public.users.disabled_at`, bans the Supabase user and deletes their `auth.sessions` rows. Enabling removes the ban and clears `disabled_at`. There is no admin sign-out-all API.
+
+## 5. Configuration inventory
+
+`Backend/.env.example` is the template. Secrets are supplied by the host environment or a secret manager. Frontend variables are not backend variables.
+
+| Variable | Secret | Needed | Source |
+|---|---|---|---|
+| `APP_ENV` | No | Now | `development`, `staging` or `production`. |
+| `APP_BASE_URL` | No | Now | Public site origin, e.g. `https://leafclutch.co.uk`. |
+| `LOG_LEVEL` | No | Now | `INFO` by default. |
+| `DATABASE_URL` | Yes | Now | Supabase session-pooler URI, `postgresql+asyncpg://...`. |
+| `SUPABASE_URL` | No | Now | Supabase project URL. |
+| `SUPABASE_SERVICE_ROLE_KEY` | Yes | Now | Admin API and server-only operations; never in the browser. |
+| `SUPABASE_JWKS_URL` | No | Now | `https://<ref>.supabase.co/auth/v1/.well-known/jwks.json`. |
+| `SUPABASE_JWT_ISSUER` | No | Now | `https://<ref>.supabase.co/auth/v1`. |
+| `SUPABASE_JWT_AUDIENCE` | No | Now | `authenticated`. |
+| `BFF_SHARED_SECRET` | Yes | Now | Shared with the Next.js BFF for `POST /auth/audit`. |
+| `SUPABASE_PUBLIC_BUCKET` | No | Media slice | `site-media`. |
+| `SUPABASE_PRIVATE_BUCKET` | No | Media slice | `proof-evidence`. |
+| `RESEND_API_KEY` | Yes | Enquiry slice | Resend dashboard. A Resend API key is also the Supabase SMTP password; a dedicated sending key is fine. |
+| `EMAIL_FROM` | No | Enquiry slice | Sending-subdomain address. |
+| `EMAIL_REPLY_TO` | No | Enquiry slice | `hello@` mailbox. |
+| `ENQUIRY_NOTIFY_EMAIL` | No | Enquiry slice | Internal alert mailbox. |
+| `TURNSTILE_SECRET_KEY` | Yes | Enquiry slice | Cloudflare Turnstile. |
+| `SENTRY_DSN` | Yes | Integration slice | Sentry project. |
+| `SENTRY_ENVIRONMENT` | No | Integration slice | `staging` or `production`. |
+| `NEXT_REVALIDATE_URL` | No | Publish slice | Frontend revalidation route. |
+| `REVALIDATE_SECRET` | Yes | Publish slice | Shared with the frontend team. |
+
+The frontend environment gets `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` for the BFF's `@supabase/ssr` client. These are not added to the backend environment, and no browser Supabase client is built. `TOTP_ENCRYPTION_KEY`, `argon2-cffi` and `app/core/crypto.py` are removed.
+
+## 6. Release and rollback
+
+1. Run CI: lint, type-check, pytest, `alembic check`, OpenAPI validator, contract test.
+2. Take or confirm a database backup before a production migration.
+3. Confirm every `public.users` row has a matching `auth.users` row before applying `9b7d2e4a6c1f`.
+4. Run `uv run alembic upgrade head` against the target environment.
+5. Deploy the new API image/process; wait for `/health/ready`.
+6. Run smoke checks: health, public site, BFF sign-in with TOTP, `GET /auth/me`, one Admin-only request.
+7. Keep the previous image/process available for an application rollback. Migrations are forward-only in Phase 1; a bad migration is restored from backup.
+
+Migrations are committed revisions. Never edit an applied migration; add a new revision. Do not downgrade a production database to recreate the removed custom-auth tables.
+
+## 7. Worker and email retries
+
+The worker polls `email_outbox` with `FOR UPDATE SKIP LOCKED`, sends through Resend, records attempts and backs off on failure. The same worker runs the 24-month enquiry deletion and 12-month audit retention. A failed email or backup alerts the named owner.
+
+The worker must run as a separate process, not inside a web request. If the host cannot run a second process, use a scheduled container/job that exits after one drain. The deployment is incomplete until the worker runs.
+
+Staff invites are outbox rows like enquiry mail. A failed invite send is retried; the Admin can resend an unexpired invite. The worker never writes the raw invite token to logs.
+
+## 8. Backups, restore and monitoring
+
+- Supabase daily backups; point-in-time recovery where available. The `auth` schema is part of the backup.
+- Media bucket copied to a second location.
+- Target: lose at most 24 hours and restore within 4 hours.
+- Restore a production backup to staging before launch and after material changes; record the result.
+- Sentry for API errors; uptime checker for `/health` and `/health/ready`; failed jobs alert the named owner.
+- Logs carry request IDs and status but never enquiry contents, note bodies, passwords, email hashes, TOTP secrets, tokens, recovery codes or the BFF shared secret.
+
+## 9. DNS, TLS and email
+
+- Cloudflare DNS and DNSSEC for the approved domain.
+- HTTPS and HSTS on the site and API endpoints.
+- Resend sending subdomain with SPF, DKIM and DMARC; one SPF record per hostname.
+- Supabase Auth SMTP uses the verified Resend sending domain; password-reset and confirmation templates point at the BFF redirect routes.
+- Workspace mailboxes for `hello@` and website alerts; the website never sends from the primary mailbox domain.
+
+## 10. Setup sequence
+
+1. Create the Supabase London project; record the project ref, database password and session-pooler URI.
+2. Create the `site-media` public and `proof-evidence` private buckets; disable the Data API.
+3. Configure Auth: public sign-ups off, SMTP through Resend, `mailer_otp_exp=3600`, `password_min_length=12`, sessions `43200`/`604800`, `jwt_expiry=3600`, ES256 signing keys, Site URL and exact redirects.
+4. Create the self-hosted FastAPI host; install Docker or Python/uv; open HTTPS.
+5. Write `Backend/.env` from `.env.example` with `APP_ENV`, `APP_BASE_URL`, `DATABASE_URL`, the Supabase Auth values and `BFF_SHARED_SECRET`.
+6. Run `uv sync --frozen`, `uv run alembic upgrade head` and check `/health`.
+7. Create the first Admin; sign in through the BFF and enrol TOTP.
+8. Start the API and worker under systemd or Docker; confirm `/health/ready`.
+9. Add Resend, Turnstile, Sentry and Storage values when their slices begin.
+10. Ask the frontend team to configure the BFF, set `API_ORIGIN`, add the redirect routes to Supabase and verify `Authorization` pass-through.
+11. Run a backup/restore to staging before launch.
+
+## 11. Open items
+
+| Item | Owner | Needed before |
+|---|---|---|
+| Self-hosted server, region and TLS | Team | Staging deploy |
+| Domain and Cloudflare DNS | Team | Staging HTTPS |
+| Supabase dev/staging/prod projects, Auth config and buckets | Team | Staging deploy |
+| Exact BFF redirect routes and Site URL per environment | Frontend team / Team | Auth smoke test |
+| Confirm Admin API `POST /admin/users` still works with public sign-ups disabled | Team | First Admin/invite smoke test |
+| Resend domain verification, SMTP credentials and keys | Team | Enquiry slice |
+| Turnstile keys | Team | Enquiry slice |
+| Sentry project and alert owner | Team | Integration slice |
+| CI runner and deploy secrets | Team | First deploy |
+| Backup/PITR plan and restore test | Team | Launch |
+| Named owners for content, enquiries, privacy and alerts | Management | Launch |

@@ -2,7 +2,7 @@
 
 Status: implemented foundation, reviewed against the settled Phase 1 decisions.
 
-The backend uses PostgreSQL 15+ (tested with PostgreSQL 16), SQLAlchemy 2.0 async and application-generated UUIDv7 keys. There are **31 application tables**. The only extension is `citext`; there are no blog, careers, team, applications, AI, redirect or media-variant tables.
+The backend uses PostgreSQL 15+ (tested with PostgreSQL 16), SQLAlchemy 2.0 async and application-generated UUIDv7 keys. There are **27 application tables**. The only extension is `citext`; there are no blog, careers, team, applications, AI, redirect or media-variant tables. Supabase Auth owns `auth.users` and its session, password and MFA tables; the application owns the `public.users` profile keyed by `auth.users.id`.
 
 ## Data model
 
@@ -10,6 +10,7 @@ The backend uses PostgreSQL 15+ (tested with PostgreSQL 16), SQLAlchemy 2.0 asyn
 
 ```mermaid
 erDiagram
+    auth_users ||--o| users : "fk_users_auth_user"
     audit_log }o--|| users : "FK"
     faqs }o--|| users : "FK"
     faqs }o--|| faq_versions : "fk_faqs_draft_version_identity"
@@ -18,12 +19,10 @@ erDiagram
     legal_pages }o--|| legal_page_versions : "fk_legal_pages_published_version_identity"
     legal_pages }o--|| users : "FK"
     legal_pages }o--|| legal_page_versions : "fk_legal_pages_draft_version_identity"
-    login_attempts }o--|| users : "FK"
     media }o--|| users : "FK"
     page_sections }o--|| page_section_versions : "fk_page_sections_draft_version_identity"
     page_sections }o--|| users : "FK"
     page_sections }o--|| page_section_versions : "fk_page_sections_published_version_identity"
-    password_reset_tokens }o--|| users : "FK"
     products }o--|| product_versions : "fk_products_draft_version_identity"
     products }o--|| users : "FK"
     products }o--|| product_versions : "fk_products_published_version_identity"
@@ -33,14 +32,12 @@ erDiagram
     proof_items }o--|| proof_item_versions : "fk_proof_items_published_version_identity"
     proof_items }o--|| users : "FK"
     proof_items }o--|| proof_item_versions : "fk_proof_items_draft_version_identity"
-    recovery_codes }o--|| users : "FK"
     service_categories }o--|| service_category_versions : "fk_service_categories_draft_version_identity"
     service_categories }o--|| service_category_versions : "fk_service_categories_published_version_identity"
     service_categories }o--|| users : "FK"
     services }o--|| users : "FK"
     services }o--|| service_versions : "fk_services_draft_version_identity"
     services }o--|| service_versions : "fk_services_published_version_identity"
-    sessions }o--|| users : "FK"
     site_settings }o--|| site_setting_versions : "fk_site_settings_draft_version_identity"
     site_settings }o--|| users : "FK"
     site_settings }o--|| site_setting_versions : "fk_site_settings_published_version_identity"
@@ -78,6 +75,8 @@ erDiagram
     enquiry_notes }o--|| users : "FK"
     enquiry_notes }o--|| enquiries : "FK"
 ```
+
+`auth_users` is Supabase's `auth.users`, outside the 27 application tables. `public.users` is the application profile and is the only side the backend reads or writes.
 
 ### Table catalogue
 
@@ -249,6 +248,7 @@ erDiagram
 | Column | Type | NULL | Default | References |
 |---|---|---|---|---|
 | `id` | `UUID` | no | `app uuid7()` | — |
+| `name` | `TEXT` | no | `—` | — |
 | `email` | `CITEXT` | no | `—` | — |
 | `role` | `VARCHAR(20)` | no | `—` | — |
 | `token_hash` | `VARCHAR(64)` | no | `—` | — |
@@ -266,6 +266,7 @@ erDiagram
 - CHECK `ck_invites_role`: `role IN ('Admin', 'Editor')`.
 - FK `auto-named` (accepted_by_user_id) → (users.id), ON DELETE RESTRICT.
 - INDEX `ix_invites_email` (invites.email).
+- `name` is supplied by the inviting Admin; acceptance supplies only the token and password. The token is app-generated, hashed at rest and sent through the Resend outbox; Supabase's own invite email is not used.
 
 #### `legal_page_versions`
 
@@ -321,23 +322,6 @@ erDiagram
 - INDEX `ix_legal_pages_published_version_id` (legal_pages.published_version_id).
 - INDEX `uq_legal_pages_live_key` (legal_pages.page_key); UNIQUE; WHERE `deleted_at IS NULL`.
 - INDEX `uq_legal_pages_live_slug` (legal_pages.slug); UNIQUE; WHERE `deleted_at IS NULL`.
-
-#### `login_attempts`
-
-| Column | Type | NULL | Default | References |
-|---|---|---|---|---|
-| `id` | `UUID` | no | `app uuid7()` | — |
-| `email` | `CITEXT` | no | `—` | — |
-| `user_id` | `UUID` | yes | `—` | users.id |
-| `succeeded` | `BOOLEAN` | no | `—` | — |
-| `ip_address` | `INET` | yes | `—` | — |
-| `user_agent` | `TEXT` | yes | `—` | — |
-| `attempted_at` | `TIMESTAMP WITH TIME ZONE` | no | `now()` | — |
-
-- FK `auto-named` (user_id) → (users.id), ON DELETE SET NULL.
-- PRIMARY KEY (id).
-- INDEX `ix_login_attempts_email_attempted_at` (login_attempts.email, login_attempts.attempted_at).
-- INDEX `ix_login_attempts_user_attempted_at` (login_attempts.user_id, login_attempts.attempted_at).
 
 #### `media`
 
@@ -415,22 +399,6 @@ erDiagram
 - INDEX `ix_page_sections_published_version_id` (page_sections.published_version_id).
 - INDEX `uq_page_sections_live_key` (page_sections.section_key); UNIQUE; WHERE `deleted_at IS NULL`.
 - INDEX `uq_page_sections_live_position` (page_sections.position); UNIQUE; WHERE `deleted_at IS NULL`.
-
-#### `password_reset_tokens`
-
-| Column | Type | NULL | Default | References |
-|---|---|---|---|---|
-| `id` | `UUID` | no | `app uuid7()` | — |
-| `user_id` | `UUID` | no | `—` | users.id |
-| `token_hash` | `VARCHAR(64)` | no | `—` | — |
-| `created_at` | `TIMESTAMP WITH TIME ZONE` | no | `now()` | — |
-| `expires_at` | `TIMESTAMP WITH TIME ZONE` | no | `—` | — |
-| `used_at` | `TIMESTAMP WITH TIME ZONE` | yes | `—` | — |
-
-- PRIMARY KEY (id).
-- FK `auto-named` (user_id) → (users.id), ON DELETE CASCADE.
-- UNIQUE `None` (token_hash).
-- INDEX `ix_password_reset_tokens_user_id` (password_reset_tokens.user_id).
 
 #### `product_versions`
 
@@ -610,20 +578,6 @@ erDiagram
 - INDEX `ix_proof_items_published_order` (proof_items.published_sort_order); WHERE `published_version_id IS NOT NULL AND deleted_at IS NULL`.
 - INDEX `ix_proof_items_published_version_id` (proof_items.published_version_id).
 
-#### `recovery_codes`
-
-| Column | Type | NULL | Default | References |
-|---|---|---|---|---|
-| `id` | `UUID` | no | `app uuid7()` | — |
-| `user_id` | `UUID` | no | `—` | users.id |
-| `code_hash` | `VARCHAR(64)` | no | `—` | — |
-| `created_at` | `TIMESTAMP WITH TIME ZONE` | no | `now()` | — |
-| `used_at` | `TIMESTAMP WITH TIME ZONE` | yes | `—` | — |
-
-- PRIMARY KEY (id).
-- UNIQUE `uq_recovery_codes_user_hash` (user_id, code_hash).
-- FK `auto-named` (user_id) → (users.id), ON DELETE CASCADE.
-
 #### `service_categories`
 
 | Column | Type | NULL | Default | References |
@@ -726,26 +680,6 @@ erDiagram
 - INDEX `ix_services_published_version_id` (services.published_version_id).
 - INDEX `uq_services_live_slug` (services.slug); UNIQUE; WHERE `deleted_at IS NULL`.
 
-#### `sessions`
-
-| Column | Type | NULL | Default | References |
-|---|---|---|---|---|
-| `id` | `UUID` | no | `app uuid7()` | — |
-| `user_id` | `UUID` | no | `—` | users.id |
-| `token_hash` | `VARCHAR(64)` | no | `—` | — |
-| `created_at` | `TIMESTAMP WITH TIME ZONE` | no | `now()` | — |
-| `last_seen_at` | `TIMESTAMP WITH TIME ZONE` | no | `now()` | — |
-| `absolute_expires_at` | `TIMESTAMP WITH TIME ZONE` | no | `—` | — |
-| `revoked_at` | `TIMESTAMP WITH TIME ZONE` | yes | `—` | — |
-
-- PRIMARY KEY (id).
-- UNIQUE `None` (token_hash).
-- CHECK `ck_sessions_absolute_cap`: `absolute_expires_at > created_at AND absolute_expires_at <= created_at + INTERVAL '7 days'`.
-- FK `auto-named` (user_id) → (users.id), ON DELETE CASCADE.
-- CHECK `ck_sessions_last_seen`: `last_seen_at >= created_at`.
-- INDEX `ix_sessions_absolute_expires_at` (sessions.absolute_expires_at).
-- INDEX `ix_sessions_user_id` (sessions.user_id).
-
 #### `site_setting_versions`
 
 | Column | Type | NULL | Default | References |
@@ -809,23 +743,24 @@ erDiagram
 
 | Column | Type | NULL | Default | References |
 |---|---|---|---|---|
-| `id` | `UUID` | no | `app uuid7()` | — |
+| `id` | `UUID` | no | `—` | auth.users.id |
 | `name` | `TEXT` | no | `—` | — |
 | `email` | `CITEXT` | no | `—` | — |
 | `role` | `VARCHAR(20)` | no | `—` | — |
-| `password_hash` | `TEXT` | no | `—` | — |
-| `totp_secret` | `TEXT` | yes | `—` | — |
-| `totp_enabled_at` | `TIMESTAMP WITH TIME ZONE` | yes | `—` | — |
 | `disabled_at` | `TIMESTAMP WITH TIME ZONE` | yes | `—` | — |
 | `last_sign_in_at` | `TIMESTAMP WITH TIME ZONE` | yes | `—` | — |
+| `mfa_enrolled_at` | `TIMESTAMP WITH TIME ZONE` | yes | `—` | — |
+| `last_seen_at` | `TIMESTAMP WITH TIME ZONE` | yes | `—` | — |
 | `created_at` | `TIMESTAMP WITH TIME ZONE` | no | `now()` | — |
 | `updated_at` | `TIMESTAMP WITH TIME ZONE` | no | `now()` | — |
 
+- FK `fk_users_auth_user` (id) → (auth.users.id), ON DELETE RESTRICT.
 - CHECK `ck_users_role`: `role IN ('Admin', 'Editor')`.
 - UNIQUE `None` (email).
 - PRIMARY KEY (id).
 - INDEX `ix_users_active_role` (users.role); WHERE `disabled_at IS NULL`.
-- `totp_secret` holds Fernet ciphertext with the `enc:v1:` prefix, never the base32 secret itself. The key is supplied through `TOTP_ENCRYPTION_KEY` and is never stored in the database.
+
+The id is the Supabase `auth.users.id`; it is not generated by the application. Supabase owns the password, email confirmation, TOTP factor and session rows. This table owns only application authorisation, the display profile and activity timestamps. `mfa_enrolled_at` records the first authenticated `aal2` request so the UI can show enrolment; the authoritative factor list stays in Supabase. `last_seen_at` drives the hard 12-hour idle boundary. `ON DELETE RESTRICT` means deleting a Supabase user fails while the profile or any content actor reference exists; staff are disabled, never deleted.
 
 ## Lifecycle rules
 
@@ -866,9 +801,19 @@ Service versions require `service_category_id`; project versions may omit it. Th
 
 ### Authentication
 
-Passwords use Argon2id (see `scripts/create_admin.py`). Invite, session, password-reset and recovery tokens are opaque at the boundary and only SHA-256 hex hashes are stored. The TOTP secret is encrypted at rest with Fernet and stored as an `enc:v1:` token; the key comes from `TOTP_ENCRYPTION_KEY` and is never stored in the database or committed to the repository. All staff must complete TOTP setup before sign-in; recovery codes are one-time hashes.
+Supabase Auth is the identity provider (ADR 0007). It owns `auth.users`, password hashing (bcrypt), email confirmation, TOTP factors and sessions. The Next.js BFF performs sign-in, TOTP verification, password reset and HttpOnly cookie handling; the browser never receives a Supabase key or a browser client. FastAPI is a Bearer-only consumer.
 
-A valid session is unrevoked, belongs to an enabled user, is within `absolute_expires_at`, and has `last_seen_at > now() - interval '12 hours'`. The service updates `last_seen_at` on activity (throttling writes is acceptable) and never extends `absolute_expires_at`. The database checks the seven-day cap relative to `created_at`; the 12-hour sliding idle rule is evaluated by the service. Invites expire after at most seven days, also checked by the database. Login attempts support service-level backoff/lockout. A service transaction checks for another enabled Admin before disable/demote to return a friendly error; the trigger is the final race-resistant guard. All user deletes are rejected.
+FastAPI verifies the Supabase access token against JWKS: ES256, issuer `https://<ref>.supabase.co/auth/v1`, audience `authenticated`, and expiry. It then loads `public.users` by `sub`, rejects a missing or disabled profile, and requires `aal2` for every admin operation. Roles live only in `public.users.role`; `user_metadata` is never trusted.
+
+The profile is created with the Supabase user id on first-Admin bootstrap or invite acceptance. Acceptance calls the Supabase Admin API `POST /admin/users` with `email_confirm: true`, inserts the profile with the invite's name and role, and marks the invite accepted in one application workflow. Public sign-ups are disabled in Supabase. `POST /auth/session` treats the verified JWT email as authoritative and updates `public.users.email` when it differs; `name` and role are never copied from `user_metadata`. If another profile owns the email, the unique constraint returns `409 email_conflict` and the profile is unchanged.
+
+Sessions: Supabase is configured with `sessions_inactivity_timeout = 43200`, `sessions_timebox = 604800` and `jwt_expiry = 3600` on the Pro plan, and the BFF signs out on 12-hour inactivity. Because Supabase evaluates inactivity at refresh, FastAPI also enforces a hard boundary: an authenticated request whose `users.last_seen_at` is absent or older than 12 hours returns `401 session_idle`. Authenticated requests update `last_seen_at` (throttled writes are acceptable). The 7-day absolute cap is Supabase's `sessions_timebox`. Disabling a profile sets `disabled_at`, bans the Supabase user and deletes their `auth.sessions` rows; there is no admin sign-out-all endpoint, so direct session deletion is the mechanism.
+
+Invites are app-managed. The token is opaque, only its SHA-256 hex hash is stored, and the database enforces expiry within seven days of creation. The invite email goes through `email_outbox` and Resend, not Supabase. Resending reuses an unexpired invite; an expired invite is revoked and replaced.
+
+Failed sign-ins are not visible to Supabase's audit action list, so the BFF calls `POST /auth/audit` with `X-BFF-Secret` and a SHA-256 email hash. Successful sign-in is recorded when the BFF calls `POST /auth/session` with the Bearer token. Audit rows never contain raw email addresses, tokens or passwords. TOTP enrolment is recorded by `mfa_enrolled_at` and an `auth.mfa_enrolled` audit entry when the first `aal2` request arrives. Recovery codes are not promised in Phase 1; an Admin can reset factors through the Supabase Admin API.
+
+Last-Admin protection remains application logic plus the database trigger. A service transaction checks for another enabled Admin before disable/demote to return a friendly error; the `users_guard` trigger is the final race-resistant guard. All profile deletes are rejected, and the `auth.users` foreign key blocks deleting the identity underneath.
 
 ### Enquiries, retention and outbox
 
@@ -931,13 +876,17 @@ There are no seed versions or public copy, service categories, services, project
 | JSONB | Object/array checks and discriminator match triggers | Full Pydantic discriminated-union validation before save/publish |
 | Audit | Append-only trigger with narrowly scoped 12-month retention exception | Prohibited-content filter, actor capture and retention job later |
 | Enquiry notes/outbox cleanup | `ON DELETE CASCADE` | Admin/UK GDPR deletion and 24-month retention job later |
-| Session caps/invites | Seven-day absolute session and invite checks | Twelve-hour idle checks, revocation, token generation and MFA |
+| Session caps/invites | Seven-day invite expiry check; profile FK to auth.users | Twelve-hour idle check on `last_seen_at`, Supabase session settings, token generation and MFA |
 | Media accessibility | Public-image alt-text check | MIME/size limits and actual image metadata validation |
 | Anonymous database access | RLS enabled, deny-by-default, no anon/authenticated policies | Server-only privileged credential; application role checks |
 
 ## Supabase and RLS setup
 
-Use a Supabase project in London (`eu-west-2`) with Storage in the same region. Keep the Supabase Data API disabled for these tables and do not expose the service key to a browser. Run Alembic with the Supabase `postgres`/migration role. The migration conditionally creates local `anon` and `authenticated` NOLOGIN roles only when absent, enables RLS on all 31 tables and creates no policies for them.
+Use a Supabase project in London (`eu-west-2`) with Storage in the same region. Keep the Supabase Data API disabled for these tables and do not expose the service key to a browser. Run Alembic with the Supabase `postgres`/migration role. The migration conditionally creates local `anon` and `authenticated` NOLOGIN roles only when absent, enables RLS on all 27 application tables and creates no policies for them.
+
+There are three revisions: `0e53351bd321` (schema and guards), `7231f6607c71` (structural seeds) and `9b7d2e4a6c1f` (Supabase Auth profiles). Supabase owns the `auth` schema. Revision `9b7d2e4a6c1f` only adds `users.id → auth.users.id` with `ON DELETE RESTRICT`, drops the four custom auth tables and adds the profile columns; it never creates or alters `auth.users`. Alembic autogenerate skips every object in the `auth` schema. Local Docker Postgres receives a documented `auth.users` stub from `docker/init/01-supabase-auth-stub.sql` (or `scripts/bootstrap_local_auth_stub.sh` on an existing volume); this stub is never applied to Supabase. The migration fails closed if a `public.users` row has no matching `auth.users` row, so existing custom-auth identities must be recreated in Supabase before upgrading.
+
+FastAPI needs a privileged database role for profile writes and, when disabling a user, `DELETE` on `auth.sessions`; it does not read `auth.users` beyond the foreign-key check.
 
 The FastAPI connection must use a server-only privileged role: either the Supabase `postgres` role or a dedicated role created by the database owner with `BYPASSRLS`, login, and only the required schema/table/sequence privileges. Store its direct or pooled asyncpg URL in `DATABASE_URL`; use the direct connection for migrations if the pooler does not support DDL. Do not use `anon` or `authenticated` for FastAPI. RLS is a backstop, not the Admin/Editor authorisation model. Storage public/private bucket policy and signed URLs are deferred with storage integration.
 
@@ -950,7 +899,11 @@ The FastAPI connection must use a server-only privileged role: either the Supaba
 - **Minimal products:** only slug/order identity and name, summary, description, cover and UK approval fields are present pending D-3. No product is seeded.
 - **Explicit query contract:** no public views are created. This avoids another security surface and makes expiry rules directly testable.
 - **UTC storage, UK civil dates:** `timestamptz` values use `now()` and UTC application datetimes. Approval date comparisons are deliberately evaluated in `Europe/London`.
-- **Immutable history, mutable process state:** identities, sessions, approvals and outbox rows change; version rows do not. Revoking an approval does not rewrite content history.
+- **Immutable history, mutable process state:** identities, profiles, approvals and outbox rows change; version rows do not. Revoking an approval does not rewrite content history.
+
+## Validation
+
+The suite has 50 tests: 23 database invariant tests (including the 27-table count, RLS 27, profile FK and columns, invite expiry, last Admin, audit retention and seeds), 3 payload-schema tests, 1 health test and 23 contract tests. `uv run alembic check` compares metadata with the migrated database while skipping Supabase's `auth` schema. `uv run openapi-spec-validator docs/openapi.yaml` validates the contract.
 
 ## Deferred
 

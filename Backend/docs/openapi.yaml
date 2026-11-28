@@ -4,7 +4,10 @@ info:
   version: 0.1.0
   summary: Contract for the public site, staff auth, admin content and enquiries.
   description: |
-    Draft Phase 1 contract. `Backend/docs/api.md` explains the decisions and
+    Draft Phase 1 contract. Supabase Auth is the identity provider; the Next.js
+    BFF holds HttpOnly cookies and forwards a Bearer JWT to FastAPI. FastAPI
+    verifies it against Supabase JWKS, loads public.users by `sub`, and requires
+    `aal2` for admin operations. `Backend/docs/api.md` explains the decisions and
     examples; `Backend/docs/schema.md` is authoritative for the data model.
     Per-collection content `data` shapes are refined with the FastAPI models
     during implementation.
@@ -23,7 +26,7 @@ tags:
   - name: Admin audit
   - name: Preview
 security:
-  - sessionCookie: []
+  - bearerAuth: []
 paths:
   /health:
     get:
@@ -51,25 +54,11 @@ paths:
                 $ref: '#/components/schemas/Health'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-  /api/v1/auth/csrf:
-    get:
-      tags: [Auth]
-      security: []
-      summary: Issue a CSRF token and the readable CSRF cookie
-      responses:
-        '200':
-          description: CSRF token issued.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/CsrfToken'
-        '429':
-          $ref: '#/components/responses/RateLimited'
   /api/v1/auth/invites/{token}:
     get:
       tags: [Auth]
       security: []
-      summary: Validate an invite
+      summary: Validate an app-managed invite
       parameters:
         - name: token
           in: path
@@ -90,9 +79,8 @@ paths:
   /api/v1/auth/invites/accept:
     post:
       tags: [Auth]
-      security:
-        - csrfHeader: []
-      summary: Accept an invite, set a password and enrol TOTP
+      security: []
+      summary: Accept an invite and create the confirmed Supabase user
       requestBody:
         required: true
         content:
@@ -101,13 +89,11 @@ paths:
               $ref: '#/components/schemas/InviteAcceptRequest'
       responses:
         '201':
-          description: Invite accepted; MFA enrolment required before a session.
+          description: Profile created; the BFF signs the user in and enrols TOTP.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/InviteAcceptResponse'
-        '400':
-          $ref: '#/components/responses/BadRequest'
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
@@ -116,81 +102,43 @@ paths:
           $ref: '#/components/responses/Validation'
         '429':
           $ref: '#/components/responses/RateLimited'
-  /api/v1/auth/login:
+  /api/v1/auth/session:
     post:
       tags: [Auth]
+      summary: Register a successful BFF sign-in and return the staff profile
+      description: |
+        Verifies the Supabase JWT, loads `public.users` by `sub`, updates
+        `last_sign_in_at` and `last_seen_at`, sets `mfa_enrolled_at` on the
+        first `aal2` request, and audits `auth.sign_in`. If the verified JWT
+        email differs from `public.users.email`, the profile email is synced to
+        the JWT email. `name` is never taken from `user_metadata`.
       security:
-        - csrfHeader: []
-      summary: Start sign-in; returns an MFA challenge, not a session
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/LoginRequest'
+        - bearerAuth: []
       responses:
         '200':
-          description: Credentials accepted; MFA required.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/AuthChallenge'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '429':
-          $ref: '#/components/responses/RateLimited'
-  /api/v1/auth/mfa/verify:
-    post:
-      tags: [Auth]
-      security:
-        - csrfHeader: []
-      summary: Verify a TOTP code and create a session
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/MfaVerifyRequest'
-      responses:
-        '200':
-          description: Session created; sets the session cookie.
+          description: Profile and session summary; last sign-in, email and MFA status updated.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/AuthSessionResponse'
         '401':
           $ref: '#/components/responses/Unauthorized'
-        '429':
-          $ref: '#/components/responses/RateLimited'
-  /api/v1/auth/mfa/recovery:
-    post:
-      tags: [Auth]
-      security:
-        - csrfHeader: []
-      summary: Use a recovery code and create a session
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/MfaRecoveryRequest'
-      responses:
-        '200':
-          description: Session created; sets the session cookie.
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: The verified JWT email already belongs to another staff profile.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/AuthSessionResponse'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '429':
-          $ref: '#/components/responses/RateLimited'
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
   /api/v1/auth/me:
     get:
       tags: [Auth]
-      summary: Current staff user and session
+      summary: Current staff profile
       security:
-        - sessionCookie: []
+        - bearerAuth: []
       responses:
         '200':
           description: Current user.
@@ -200,86 +148,35 @@ paths:
                 $ref: '#/components/schemas/AuthSessionResponse'
         '401':
           $ref: '#/components/responses/Unauthorized'
-  /api/v1/auth/logout:
-    post:
-      tags: [Auth]
-      summary: Revoke the session
-      security:
-        - sessionCookie: []
-          csrfHeader: []
-      responses:
-        '204':
-          description: Session revoked.
-        '401':
-          $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-  /api/v1/auth/password/forgot:
+  /api/v1/auth/audit:
     post:
       tags: [Auth]
+      summary: Record a BFF auth event that FastAPI did not observe
       security:
-        - csrfHeader: []
-      summary: Request a password reset
+        - bffSecret: []
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/ForgotPasswordRequest'
+              $ref: '#/components/schemas/AuthAuditRequest'
       responses:
         '202':
-          description: Accepted whether or not the account exists.
+          description: Event accepted for the audit log.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Accepted'
-        '422':
-          $ref: '#/components/responses/Validation'
-        '429':
-          $ref: '#/components/responses/RateLimited'
-  /api/v1/auth/password/reset:
-    post:
-      tags: [Auth]
-      security:
-        - csrfHeader: []
-      summary: Set a new password with a reset token
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/ResetPasswordRequest'
-      responses:
-        '204':
-          description: Password updated; all sessions revoked.
         '400':
           $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '422':
           $ref: '#/components/responses/Validation'
         '429':
           $ref: '#/components/responses/RateLimited'
-  /api/v1/auth/password/change:
-    post:
-      tags: [Auth]
-      summary: Change the current password
-      security:
-        - sessionCookie: []
-          csrfHeader: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/ChangePasswordRequest'
-      responses:
-        '204':
-          description: Password updated; other sessions revoked.
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '422':
-          $ref: '#/components/responses/Validation'
   /api/v1/public/site:
     get:
       tags: [Public]
@@ -387,9 +284,10 @@ paths:
     get:
       tags: [Admin content]
       x-required-role: Editor/Admin
+      x-requires-mfa: true
       summary: List content items
       security:
-        - sessionCookie: []
+        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/Cursor'
         - $ref: '#/components/parameters/Limit'
@@ -426,10 +324,10 @@ paths:
     post:
       tags: [Admin content]
       x-required-role: Editor/Admin
+      x-requires-mfa: true
       summary: Create an identity and its first draft
       security:
-        - sessionCookie: []
-          csrfHeader: []
+        - bearerAuth: []
       requestBody:
         required: true
         content:
@@ -457,10 +355,10 @@ paths:
     post:
       tags: [Admin content]
       x-required-role: Admin
+      x-requires-mfa: true
       summary: Publish the order for a collection
       security:
-        - sessionCookie: []
-          csrfHeader: []
+        - bearerAuth: []
       requestBody:
         required: true
         content:
@@ -489,9 +387,10 @@ paths:
     get:
       tags: [Admin content]
       x-required-role: Editor/Admin
+      x-requires-mfa: true
       summary: Read an item with draft, published and version summary
       security:
-        - sessionCookie: []
+        - bearerAuth: []
       responses:
         '200':
           description: Item detail.
@@ -508,10 +407,10 @@ paths:
     delete:
       tags: [Admin content]
       x-required-role: Admin
+      x-requires-mfa: true
       summary: Soft-delete an item
       security:
-        - sessionCookie: []
-          csrfHeader: []
+        - bearerAuth: []
       responses:
         '204':
           description: Soft-deleted.
@@ -530,10 +429,10 @@ paths:
     put:
       tags: [Admin content]
       x-required-role: Editor/Admin
+      x-requires-mfa: true
       summary: Save a new immutable draft version
       security:
-        - sessionCookie: []
-          csrfHeader: []
+        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/IfMatch'
       requestBody:
@@ -566,10 +465,10 @@ paths:
     post:
       tags: [Admin content]
       x-required-role: Editor/Admin
+      x-requires-mfa: true
       summary: Move the current draft into review
       security:
-        - sessionCookie: []
-          csrfHeader: []
+        - bearerAuth: []
       responses:
         '200':
           description: Item is in review.
@@ -592,10 +491,10 @@ paths:
     post:
       tags: [Admin content]
       x-required-role: Admin
+      x-requires-mfa: true
       summary: Publish the current draft or a chosen version
       security:
-        - sessionCookie: []
-          csrfHeader: []
+        - bearerAuth: []
       requestBody:
         required: false
         content:
@@ -624,10 +523,10 @@ paths:
     post:
       tags: [Admin content]
       x-required-role: Admin
+      x-requires-mfa: true
       summary: Unpublish and return the item to Draft
       security:
-        - sessionCookie: []
-          csrfHeader: []
+        - bearerAuth: []
       responses:
         '200':
           description: Unpublished; a new draft is created from the live version.
@@ -650,10 +549,10 @@ paths:
     post:
       tags: [Admin content]
       x-required-role: Admin
+      x-requires-mfa: true
       summary: Republish an older version
       security:
-        - sessionCookie: []
-          csrfHeader: []
+        - bearerAuth: []
       requestBody:
         required: true
         content:
@@ -682,9 +581,10 @@ paths:
     get:
       tags: [Admin content]
       x-required-role: Editor/Admin
+      x-requires-mfa: true
       summary: List versions
       security:
-        - sessionCookie: []
+        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/Cursor'
         - $ref: '#/components/parameters/Limit'
@@ -709,9 +609,10 @@ paths:
     get:
       tags: [Admin content]
       x-required-role: Editor/Admin
+      x-requires-mfa: true
       summary: Read one immutable version
       security:
-        - sessionCookie: []
+        - bearerAuth: []
       responses:
         '200':
           description: Version.
@@ -731,10 +632,10 @@ paths:
     post:
       tags: [Admin content]
       x-required-role: Admin
+      x-requires-mfa: true
       summary: Approve a legal-page version as a different Admin
       security:
-        - sessionCookie: []
-          csrfHeader: []
+        - bearerAuth: []
       requestBody:
         required: true
         content:
@@ -762,10 +663,10 @@ paths:
     post:
       tags: [Admin content]
       x-required-role: Admin
+      x-requires-mfa: true
       summary: Record UK approval for a product version
       security:
-        - sessionCookie: []
-          csrfHeader: []
+        - bearerAuth: []
       requestBody:
         required: true
         content:
@@ -791,9 +692,10 @@ paths:
     get:
       tags: [Admin approvals]
       x-required-role: Editor/Admin
+      x-requires-mfa: true
       summary: List client proof approvals
       security:
-        - sessionCookie: []
+        - bearerAuth: []
       parameters:
         - name: project_version_id
           in: query
@@ -826,10 +728,10 @@ paths:
     post:
       tags: [Admin approvals]
       x-required-role: Admin
+      x-requires-mfa: true
       summary: Record a client approval
       security:
-        - sessionCookie: []
-          csrfHeader: []
+        - bearerAuth: []
       requestBody:
         required: true
         content:
@@ -857,10 +759,10 @@ paths:
     post:
       tags: [Admin approvals]
       x-required-role: Admin
+      x-requires-mfa: true
       summary: Revoke an approval
       security:
-        - sessionCookie: []
-          csrfHeader: []
+        - bearerAuth: []
       responses:
         '200':
           description: Revoked.
@@ -880,10 +782,10 @@ paths:
     post:
       tags: [Admin media]
       x-required-role: Editor/Admin
+      x-requires-mfa: true
       summary: Create a short-lived direct upload
       security:
-        - sessionCookie: []
-          csrfHeader: []
+        - bearerAuth: []
       requestBody:
         required: true
         content:
@@ -907,9 +809,10 @@ paths:
     get:
       tags: [Admin media]
       x-required-role: Editor/Admin
+      x-requires-mfa: true
       summary: List media
       security:
-        - sessionCookie: []
+        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/Cursor'
         - $ref: '#/components/parameters/Limit'
@@ -936,10 +839,10 @@ paths:
     post:
       tags: [Admin media]
       x-required-role: Editor/Admin
+      x-requires-mfa: true
       summary: Complete an upload with metadata
       security:
-        - sessionCookie: []
-          csrfHeader: []
+        - bearerAuth: []
       requestBody:
         required: true
         content:
@@ -967,9 +870,10 @@ paths:
     get:
       tags: [Admin media]
       x-required-role: Editor/Admin
+      x-requires-mfa: true
       summary: Read one media record
       security:
-        - sessionCookie: []
+        - bearerAuth: []
       responses:
         '200':
           description: Media.
@@ -986,10 +890,10 @@ paths:
     patch:
       tags: [Admin media]
       x-required-role: Editor/Admin
+      x-requires-mfa: true
       summary: Update alt text or visibility
       security:
-        - sessionCookie: []
-          csrfHeader: []
+        - bearerAuth: []
       requestBody:
         required: true
         content:
@@ -1016,10 +920,10 @@ paths:
     delete:
       tags: [Admin media]
       x-required-role: Admin
+      x-requires-mfa: true
       summary: Soft-delete media
       security:
-        - sessionCookie: []
-          csrfHeader: []
+        - bearerAuth: []
       responses:
         '204':
           description: Soft-deleted.
@@ -1037,9 +941,10 @@ paths:
     get:
       tags: [Admin media]
       x-required-role: Editor/Admin
+      x-requires-mfa: true
       summary: Short-lived signed URL for private evidence
       security:
-        - sessionCookie: []
+        - bearerAuth: []
       parameters:
         - name: expires_in
           in: query
@@ -1065,9 +970,10 @@ paths:
     get:
       tags: [Admin enquiries]
       x-required-role: Admin
+      x-requires-mfa: true
       summary: List enquiries
       security:
-        - sessionCookie: []
+        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/Cursor'
         - $ref: '#/components/parameters/Limit'
@@ -1105,9 +1011,10 @@ paths:
     get:
       tags: [Admin enquiries]
       x-required-role: Admin
+      x-requires-mfa: true
       summary: Export enquiries as CSV
       security:
-        - sessionCookie: []
+        - bearerAuth: []
       parameters:
         - name: status
           in: query
@@ -1145,9 +1052,10 @@ paths:
     get:
       tags: [Admin enquiries]
       x-required-role: Admin
+      x-requires-mfa: true
       summary: Read an enquiry and its notes
       security:
-        - sessionCookie: []
+        - bearerAuth: []
       responses:
         '200':
           description: Enquiry detail.
@@ -1164,10 +1072,10 @@ paths:
     patch:
       tags: [Admin enquiries]
       x-required-role: Admin
+      x-requires-mfa: true
       summary: Update status or first reply time
       security:
-        - sessionCookie: []
-          csrfHeader: []
+        - bearerAuth: []
       requestBody:
         required: true
         content:
@@ -1192,10 +1100,10 @@ paths:
     delete:
       tags: [Admin enquiries]
       x-required-role: Admin
+      x-requires-mfa: true
       summary: Hard-delete an enquiry
       security:
-        - sessionCookie: []
-          csrfHeader: []
+        - bearerAuth: []
       responses:
         '204':
           description: Deleted; notes and outbox rows cascade.
@@ -1211,10 +1119,10 @@ paths:
     post:
       tags: [Admin enquiries]
       x-required-role: Admin
+      x-requires-mfa: true
       summary: Add an internal note
       security:
-        - sessionCookie: []
-          csrfHeader: []
+        - bearerAuth: []
       requestBody:
         required: true
         content:
@@ -1240,9 +1148,10 @@ paths:
     get:
       tags: [Admin users]
       x-required-role: Admin
+      x-requires-mfa: true
       summary: List staff users
       security:
-        - sessionCookie: []
+        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/Cursor'
         - $ref: '#/components/parameters/Limit'
@@ -1258,13 +1167,52 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
   /api/v1/admin/users/invites:
+    get:
+      tags: [Admin users]
+      x-required-role: Admin
+      x-requires-mfa: true
+      summary: List app-managed staff invites
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: status
+          in: query
+          description: |
+            Derived status. `pending` is unaccepted, unrevoked and unexpired;
+            `accepted` has `accepted_at`; `revoked` has `revoked_at`;
+            `expired` is unaccepted, unrevoked and past `expires_at`.
+          schema:
+            type: string
+            enum: [pending, accepted, expired, revoked]
+            default: pending
+        - name: q
+          in: query
+          description: Case-insensitive contains match on name or email.
+          schema:
+            type: string
+            maxLength: 200
+      responses:
+        '200':
+          description: Invite list; never includes the token hash.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InviteList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/Validation'
     post:
       tags: [Admin users]
       x-required-role: Admin
+      x-requires-mfa: true
       summary: Invite a staff member
       security:
-        - sessionCookie: []
-          csrfHeader: []
+        - bearerAuth: []
       requestBody:
         required: true
         content:
@@ -1292,10 +1240,10 @@ paths:
     post:
       tags: [Admin users]
       x-required-role: Admin
+      x-requires-mfa: true
       summary: Resend an invite
       security:
-        - sessionCookie: []
-          csrfHeader: []
+        - bearerAuth: []
       responses:
         '202':
           description: Accepted.
@@ -1311,15 +1259,37 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+  /api/v1/admin/users/invites/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    delete:
+      tags: [Admin users]
+      x-required-role: Admin
+      x-requires-mfa: true
+      summary: Revoke an unaccepted invite
+      security:
+        - bearerAuth: []
+      responses:
+        '204':
+          description: Invite revoked.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
   /api/v1/admin/users/{id}:
     parameters:
       - $ref: '#/components/parameters/Id'
     get:
       tags: [Admin users]
       x-required-role: Admin
+      x-requires-mfa: true
       summary: Read a staff user
       security:
-        - sessionCookie: []
+        - bearerAuth: []
       responses:
         '200':
           description: User.
@@ -1336,10 +1306,10 @@ paths:
     patch:
       tags: [Admin users]
       x-required-role: Admin
+      x-requires-mfa: true
       summary: Change role or disable a user
       security:
-        - sessionCookie: []
-          csrfHeader: []
+        - bearerAuth: []
       requestBody:
         required: true
         content:
@@ -1369,10 +1339,10 @@ paths:
     post:
       tags: [Admin users]
       x-required-role: Admin
-      summary: Send a password-reset email
+      x-requires-mfa: true
+      summary: Send a Supabase password-reset email
       security:
-        - sessionCookie: []
-          csrfHeader: []
+        - bearerAuth: []
       responses:
         '202':
           description: Accepted.
@@ -1386,13 +1356,43 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/admin/users/{id}/mfa/reset:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    post:
+      tags: [Admin users]
+      x-required-role: Admin
+      x-requires-mfa: true
+      summary: Remove every TOTP factor for a user
+      security:
+        - bearerAuth: []
+      responses:
+        '202':
+          description: Factors removed; the user must enrol again at next sign-in.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Accepted'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
   /api/v1/admin/audit:
     get:
       tags: [Admin audit]
       x-required-role: Admin
+      x-requires-mfa: true
       summary: Read the append-only audit log
       security:
-        - sessionCookie: []
+        - bearerAuth: []
       parameters:
         - $ref: '#/components/parameters/Cursor'
         - $ref: '#/components/parameters/Limit'
@@ -1438,9 +1438,10 @@ paths:
     get:
       tags: [Preview]
       x-required-role: Editor/Admin
+      x-requires-mfa: true
       summary: Read a draft for authenticated preview
       security:
-        - sessionCookie: []
+        - bearerAuth: []
       responses:
         '200':
           description: Draft content; no-store and noindex.
@@ -1465,16 +1466,21 @@ paths:
           $ref: '#/components/responses/NotFound'
 components:
   securitySchemes:
-    sessionCookie:
-      type: apiKey
-      in: cookie
-      name: __Host-leafclutch_session
-      description: HttpOnly staff session cookie.
-    csrfHeader:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        Supabase access token forwarded by the Next.js BFF. FastAPI verifies
+        ES256 against JWKS, the issuer, the authenticated audience and expiry,
+        then loads public.users by sub. Admin operations also require aal2.
+    bffSecret:
       type: apiKey
       in: header
-      name: X-CSRF-Token
-      description: Double-submit CSRF token for state-changing auth/admin requests.
+      name: X-BFF-Secret
+      description: |
+        Shared secret proving the call came from the Next.js BFF. Used only for
+        auth events FastAPI cannot observe itself, such as a failed sign-in.
   parameters:
     Collection:
       name: collection
@@ -1538,19 +1544,19 @@ components:
           schema:
             $ref: '#/components/schemas/ErrorResponse'
     Unauthorized:
-      description: Missing, expired or invalid session, or bad credentials.
+      description: Missing, expired or invalid bearer token, idle session, or bad BFF secret.
       content:
         application/json:
           schema:
             $ref: '#/components/schemas/ErrorResponse'
     Forbidden:
-      description: Wrong role, CSRF failure or disabled user.
+      description: Wrong role, disabled user or missing aal2 for an admin operation.
       content:
         application/json:
           schema:
             $ref: '#/components/schemas/ErrorResponse'
     NotFound:
-      description: Not found, or unpublished public content.
+      description: Not found, unpublished content, or an invalid, expired or revoked invite.
       content:
         application/json:
           schema:
@@ -1595,12 +1601,6 @@ components:
         status:
           type: string
           enum: [ok, ready]
-    CsrfToken:
-      type: object
-      required: [csrf_token]
-      properties:
-        csrf_token:
-          type: string
     ErrorResponse:
       type: object
       required: [error]
@@ -1616,8 +1616,10 @@ components:
           enum:
             - malformed_request
             - unauthorized
+            - invalid_token
+            - session_idle
             - forbidden
-            - csrf_failed
+            - mfa_required
             - not_found
             - version_conflict
             - invalid_state
@@ -1628,6 +1630,7 @@ components:
             - category_in_use
             - last_admin
             - media_in_use
+            - email_conflict
             - validation_error
             - rate_limited
             - dependency_unavailable
@@ -1658,7 +1661,7 @@ components:
       enum: [Admin, Editor]
     User:
       type: object
-      required: [id, name, email, role]
+      required: [id, name, email, role, mfa_enrolled_at, last_sign_in_at, last_seen_at]
       properties:
         id:
           type: string
@@ -1670,10 +1673,13 @@ components:
           format: email
         role:
           $ref: '#/components/schemas/UserRole'
-        totp_enabled_at:
+        mfa_enrolled_at:
           type: [string, 'null']
           format: date-time
         last_sign_in_at:
+          type: [string, 'null']
+          format: date-time
+        last_seen_at:
           type: [string, 'null']
           format: date-time
     AdminUser:
@@ -1687,10 +1693,19 @@ components:
             created_at:
               type: string
               format: date-time
+            updated_at:
+              type: string
+              format: date-time
     SessionInfo:
       type: object
-      required: [idle_expires_at, absolute_expires_at]
+      required: [session_id, aal, idle_expires_at, absolute_expires_at]
       properties:
+        session_id:
+          type: string
+          format: uuid
+        aal:
+          type: string
+          enum: [aal1, aal2]
         idle_expires_at:
           type: string
           format: date-time
@@ -1705,45 +1720,21 @@ components:
           $ref: '#/components/schemas/User'
         session:
           $ref: '#/components/schemas/SessionInfo'
-    AuthChallenge:
-      type: object
-      required: [mfa_required, challenge_token, expires_at]
-      properties:
-        mfa_required:
-          type: boolean
-          const: true
-        challenge_token:
-          type: string
-        expires_at:
-          type: string
-          format: date-time
-    MfaEnrollment:
-      type: object
-      required: [secret, otpauth_uri, recovery_codes]
-      properties:
-        secret:
-          type: string
-        otpauth_uri:
-          type: string
-        recovery_codes:
-          type: array
-          items:
-            type: string
     InviteAcceptResponse:
       type: object
-      required: [challenge_token, mfa_enrollment]
+      required: [user]
       properties:
-        challenge_token:
-          type: string
-        mfa_enrollment:
-          $ref: '#/components/schemas/MfaEnrollment'
+        user:
+          $ref: '#/components/schemas/User'
     Invite:
       type: object
-      required: [id, email, role, expires_at]
+      required: [id, name, email, role, expires_at, created_at]
       properties:
         id:
           type: string
           format: uuid
+        name:
+          type: string
         email:
           type: string
           format: email
@@ -1758,55 +1749,41 @@ components:
         created_at:
           type: string
           format: date-time
-    LoginRequest:
+    AdminInvite:
       type: object
-      required: [email, password]
+      required: [id, email, name, role, expires_at, created_at, invited_by]
       properties:
+        id:
+          type: string
+          format: uuid
         email:
           type: string
           format: email
-        password:
-          type: string
-          minLength: 1
-    MfaVerifyRequest:
-      type: object
-      required: [challenge_token, code]
-      properties:
-        challenge_token:
-          type: string
-        code:
-          type: string
-          pattern: '^[0-9]{6}$'
-    MfaRecoveryRequest:
-      type: object
-      required: [challenge_token, recovery_code]
-      properties:
-        challenge_token:
-          type: string
-        recovery_code:
-          type: string
-    InviteAcceptRequest:
-      type: object
-      required: [token, name, password]
-      properties:
-        token:
-          type: string
         name:
           type: string
-          minLength: 1
-          maxLength: 200
-        password:
+        role:
+          $ref: '#/components/schemas/UserRole'
+        expires_at:
           type: string
-          minLength: 12
-          maxLength: 128
-    ForgotPasswordRequest:
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+        invited_by:
+          oneOf:
+            - $ref: '#/components/schemas/UserSummary'
+            - type: 'null'
+    InviteList:
       type: object
-      required: [email]
+      required: [items, next_cursor]
       properties:
-        email:
-          type: string
-          format: email
-    ResetPasswordRequest:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminInvite'
+        next_cursor:
+          type: [string, 'null']
+    InviteAcceptRequest:
       type: object
       required: [token, password]
       properties:
@@ -1816,16 +1793,31 @@ components:
           type: string
           minLength: 12
           maxLength: 128
-    ChangePasswordRequest:
+    AuthAuditRequest:
       type: object
-      required: [current_password, new_password]
+      required: [event, email_hash]
       properties:
-        current_password:
+        event:
           type: string
-        new_password:
+          enum: [sign_in_failed, sign_out, password_reset]
+          description: |
+            `sign_in_failed` maps to `auth.sign_in_failed`; `sign_out` maps to
+            `auth.sign_out`; `password_reset` maps to `auth.password_reset` for
+            a self-service reset request. Admin-initiated resets are audited by
+            FastAPI on the admin endpoint.
+        email_hash:
           type: string
-          minLength: 12
-          maxLength: 128
+          pattern: '^[a-f0-9]{64}$'
+          description: SHA-256 hex of the trimmed, lowercased email. Never the email.
+        user_id:
+          type: [string, 'null']
+          format: uuid
+          description: Known profile id, when the BFF already has one.
+        ip:
+          type: [string, 'null']
+        user_agent:
+          type: [string, 'null']
+          maxLength: 512
     Accepted:
       type: object
       required: [status]
@@ -2651,11 +2643,15 @@ components:
           format: date-time
     InviteCreate:
       type: object
-      required: [email, role]
+      required: [email, name, role]
       properties:
         email:
           type: string
           format: email
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
         role:
           $ref: '#/components/schemas/UserRole'
     UserPatch:

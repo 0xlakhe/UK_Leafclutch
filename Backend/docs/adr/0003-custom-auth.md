@@ -1,6 +1,6 @@
 # ADR 0003: Custom staff authentication
 
-Status: accepted.
+Status: superseded by ADR 0007 (Supabase Auth), 28 November 2026.
 
 Staff authentication is custom rather than Supabase Auth: invite-only users, Argon2id passwords, hashed opaque tokens, TOTP, recovery codes, throttled login attempts, and 12-hour idle/7-day absolute sessions. This meets the settled auth model but makes the application responsible for cryptographic handling, MFA lifecycle and session security.
 

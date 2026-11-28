@@ -8,6 +8,7 @@ from app.db.public_reads import PUBLIC_PROJECTS_SQL, PUBLIC_PROOF_ITEMS_SQL
 from app.db.types import uuid7
 from migrations.guards import APP_TABLES
 from tests.conftest import (
+    create_auth_user,
     create_enquiry,
     create_private_media,
     create_privacy_version,
@@ -224,6 +225,104 @@ async def test_another_active_admin_allows_disabling(db) -> None:
     assert await db.scalar(text("SELECT disabled_at IS NOT NULL FROM users WHERE id = :id"), {"id": first_id})
 
 
+async def test_application_table_count_is_27(db) -> None:
+    tables = set(await db.scalars(
+        text(
+            "SELECT relname FROM pg_class "
+            "WHERE relnamespace = 'public'::regnamespace AND relkind = 'r' "
+            "AND relname <> 'alembic_version'"
+        )
+    ))
+    assert tables == set(APP_TABLES)
+    assert len(tables) == 27
+
+
+async def test_custom_auth_tables_are_removed(db) -> None:
+    tables = set(await db.scalars(
+        text("SELECT tablename FROM pg_tables WHERE schemaname = 'public'")
+    ))
+    assert {
+        "sessions", "password_reset_tokens", "recovery_codes", "login_attempts"
+    }.isdisjoint(tables)
+
+
+async def test_users_profile_columns_are_supabase_owned(db) -> None:
+    columns = set(await db.scalars(
+        text(
+            "SELECT column_name FROM information_schema.columns "
+            "WHERE table_schema = 'public' AND table_name = 'users'"
+        )
+    ))
+    assert columns == {
+        "id", "name", "email", "role", "disabled_at", "last_sign_in_at",
+        "mfa_enrolled_at", "last_seen_at", "created_at", "updated_at",
+    }
+    assert {"password_hash", "totp_secret", "totp_enabled_at"}.isdisjoint(columns)
+
+
+async def test_users_profile_requires_auth_user_and_cannot_outlive_it(db) -> None:
+    unknown_id = uuid7()
+    async with expect_db_error(db, "fk_users_auth_user"):
+        await db.execute(
+            text(
+                "INSERT INTO users (id, name, email, role) "
+                "VALUES (:id, 'Test user', 'unknown@example.test', 'Admin')"
+            ),
+            {"id": unknown_id},
+        )
+
+    auth_id = await create_auth_user(db)
+    await db.execute(
+        text(
+            "INSERT INTO users (id, name, email, role) "
+            "VALUES (:id, 'Test user', :email, 'Admin')"
+        ),
+        {"id": auth_id, "email": f"{auth_id.hex}@example.test"},
+    )
+    async with expect_db_error(db, "fk_users_auth_user"):
+        await db.execute(text("DELETE FROM auth.users WHERE id = :id"), {"id": auth_id})
+
+    orphan_id = await create_auth_user(db)
+    await db.execute(text("DELETE FROM auth.users WHERE id = :id"), {"id": orphan_id})
+    assert await db.scalar(
+        text("SELECT count(*) FROM auth.users WHERE id = :id"), {"id": orphan_id}
+    ) == 0
+
+
+async def test_invite_has_name_and_seven_day_cap(db) -> None:
+    invite_id = uuid7()
+    await db.execute(
+        text(
+            "INSERT INTO invites (id, name, email, role, token_hash, expires_at) "
+            "VALUES (:id, 'Invited Name', 'invitee@example.test', 'Editor', :hash, "
+            "now() + INTERVAL '7 days')"
+        ),
+        {"id": invite_id, "hash": f"{invite_id.hex}{'0' * 32}"},
+    )
+    assert await db.scalar(
+        text("SELECT name FROM invites WHERE id = :id"), {"id": invite_id}
+    ) == "Invited Name"
+
+    async with expect_db_error(db, "ck_invites_seven_day_expiry"):
+        await db.execute(
+            text(
+                "INSERT INTO invites (id, name, email, role, token_hash, expires_at) "
+                "VALUES (:id, 'Invited Name', 'late@example.test', 'Editor', :hash, "
+                "now() + INTERVAL '8 days')"
+            ),
+            {"id": uuid7(), "hash": f"{uuid7().hex}{'0' * 32}"},
+        )
+    async with expect_db_error(db, "null value"):
+        await db.execute(
+            text(
+                "INSERT INTO invites (id, email, role, token_hash, expires_at) "
+                "VALUES (:id, 'noname@example.test', 'Editor', :hash, "
+                "now() + INTERVAL '7 days')"
+            ),
+            {"id": uuid7(), "hash": f"{uuid7().hex}{'0' * 32}"},
+        )
+
+
 async def create_published_category(db):
     category_id, category_version_id = uuid7(), uuid7()
     await db.execute(
@@ -394,7 +493,7 @@ async def test_rls_enabled_on_every_app_table_and_anon_denied(db) -> None:
             "AND relname = ANY(CAST(:tables AS text[])) ORDER BY relname"
         ).bindparams(tables=list(APP_TABLES))
     )).all()
-    assert len(rows) == 31
+    assert len(rows) == 27
     assert all(row.relrowsecurity for row in rows)
     await create_user(db)
     await db.execute(text("GRANT SELECT ON users TO anon"))

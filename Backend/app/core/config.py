@@ -9,12 +9,18 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     app_env: str = "development"
+    app_base_url: str = "http://localhost:3000"
     database_url: str = (
         "postgresql+asyncpg://leafclutch:leafclutch@localhost:5432/leafclutch"
     )
-    # No default: TOTP secrets are encrypted at rest and must fail closed
-    # when the key has not been provisioned.
-    totp_encryption_key: str | None = None
+
+    # Supabase Auth. The service-role key and BFF shared secret stay server-side.
+    supabase_url: str | None = None
+    supabase_service_role_key: str | None = None
+    supabase_jwks_url: str | None = None
+    supabase_jwt_issuer: str | None = None
+    supabase_jwt_audience: str = "authenticated"
+    bff_shared_secret: str | None = None
 
 
 @lru_cache

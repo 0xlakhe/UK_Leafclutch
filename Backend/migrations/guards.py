@@ -38,8 +38,7 @@ EDITORIAL_POINTERS = {
 }
 
 APP_TABLES = (
-    "users", "sessions", "invites", "password_reset_tokens", "recovery_codes",
-    "login_attempts", "page_sections", "page_section_versions", "services",
+    "users", "invites", "page_sections", "page_section_versions", "services",
     "service_versions", "service_categories", "service_category_versions", "projects",
     "project_versions", "project_media", "proof_items", "proof_item_versions", "faqs",
     "faq_versions", "legal_pages", "legal_page_versions", "products", "product_versions",

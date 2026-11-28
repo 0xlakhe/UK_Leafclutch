@@ -27,16 +27,19 @@ Run from this `Backend/` directory:
 
 ## Auth and secrets
 
-- Custom auth: Argon2id passwords, hashed opaque tokens, TOTP MFA, recovery codes, 12-hour idle and 7-day absolute sessions, and last-Admin protection.
-- TOTP secrets are encrypted at rest with Fernet. `TOTP_ENCRYPTION_KEY` comes from the environment or secret manager and must never be logged or committed.
-- Set `TOTP_ENCRYPTION_KEY` before running `uv run python -m scripts.create_admin`; a missing key fails closed.
-- Never put enquiry contents, note bodies, password hashes, TOTP secrets, tokens or recovery codes in logs, audit `summary` or `changes`, or notification emails.
+- Supabase Auth is the identity provider: bcrypt passwords, TOTP factors, email confirmation and sessions. The Next.js BFF owns sign-in, TOTP, reset and HttpOnly cookies; FastAPI verifies Bearer JWTs through JWKS and loads `public.users` by `sub`. Never build a FastAPI login, session-cookie, CSRF, MFA-verify or password-reset endpoint.
+- Roles live only in `public.users.role` (Admin/Editor); never in `user_metadata`. Admin operations require `aal2`; every admin operation carries `x-requires-mfa: true` in the contract.
+- The profile id is `auth.users.id` with `ON DELETE RESTRICT`. Disable staff; never delete them. The last active Admin cannot be disabled or demoted.
+- Invites are app-managed for seven days in `public.invites` and sent through the Resend outbox; do not use Supabase invite emails and keep `mailer_otp_exp` at one hour.
+- The 12-hour inactivity boundary is enforced by Supabase settings and by `users.last_seen_at` in FastAPI, which returns `401 session_idle`. The absolute cap is seven days.
+- `SUPABASE_SERVICE_ROLE_KEY`, `BFF_SHARED_SECRET` and `DATABASE_URL` come from the environment or secret manager and must never be logged, committed or exposed to the browser. There is no TOTP encryption key and no custom crypto module.
+- Never put enquiry contents, note bodies, raw email addresses, passwords, TOTP secrets, tokens or recovery codes in logs, audit `summary` or `changes`, or notification emails. Failed sign-ins use a SHA-256 email hash.
 
 ## Tests
 
 - `pytest` runs against the real PostgreSQL database from `docker compose`; tests roll back their data.
-- Every new invariant gets a database or service test. The suite covers pointer ownership, immutable versions, approval gates, legal and product approval, last Admin, category dependencies, enquiry cascade, audit append-only and retention, seed keys and RLS.
-- Run `uv run pytest -q` and `uv run alembic check` before reporting backend work.
+- Every new invariant gets a database or service test. The suite covers pointer ownership, immutable versions, approval gates, legal and product approval, last Admin, Supabase profile ownership, invite expiry, category dependencies, enquiry cascade, audit append-only and retention, seed keys and RLS.
+- Run `uv run pytest -q` and `uv run alembic check` before reporting backend work. Tests use the local Docker `auth.users` stub; never point them at Supabase.
 
 ## Backend-specific routing
 
@@ -45,4 +48,4 @@ The root routing table applies. In this backend:
 - Schema, migration or lifecycle change: load `domain-modeling` first, then `tdd` for the constraint test.
 - Endpoint, auth, content or enquiry work: load `api-engineer` first; it routes to the specific Postman skill, then use `tdd`.
 - Migration, session, MFA or email-retry failure: load `diagnosing-bugs`.
-- Secret, TOTP key or environment placement: load `variables`.
+- Secret, Supabase key or environment placement: load `variables`.
