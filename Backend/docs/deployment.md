@@ -350,7 +350,7 @@ Owner and cadence:
 | Restore to staging and verify | Backend lead and one reviewer | Before launch, then quarterly and after any migration that changes data shape | §8.3 row |
 | Review plan, retention and cost | Backend lead | Quarterly | Note in §8.3 |
 
-Owner: the backend lead, currently the first-Admin account `prabeshstha24@gmail.com` recorded in `docs/plan.md` P0.7. **[HUMAN]** Record the individual's full name, deputy and on-call rota here before launch: `Name: ____________  Deputy: ____________  Rota: ____________`.
+Owner: the backend lead, the first-Admin account recorded in `docs/plan.md` P0.7. The address is held outside this repository; `admin@example.com` is a placeholder. **[HUMAN]** Record the individual's full name, deputy and on-call rota here before launch: `Name: ____________  Deputy: ____________  Rota: ____________`.
 
 If PITR is not bought, the 24-hour daily backup is the only recovery point and the launch risk is accepted by the owner above. If it is bought, record the recovery window in the same place.
 
