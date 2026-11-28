@@ -16,7 +16,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from app.db.types import uuid7
+from app.db.ids import uuid7
 
 KID = "test-signing-key"
 
@@ -189,6 +189,7 @@ class FakeSupabaseAdmin:
         self.error_on_ban: Exception | None = None
         self.error_on_unban: Exception | None = None
         self.recovery_emails: list[str] = []
+        self.recovery_redirects: list[str] = []
         self.recovery_link: str | None = None
         self.error_on_recovery: Exception | None = None
         self.factors: dict[uuid.UUID, list[uuid.UUID]] = {}
@@ -220,10 +221,11 @@ class FakeSupabaseAdmin:
             raise self.error_on_unban
         self.unbanned.append(user_id)
 
-    async def generate_recovery_link(self, email: str) -> str:
+    async def generate_recovery_link(self, email: str, redirect_to: str) -> str:
         if self.error_on_recovery is not None:
             raise self.error_on_recovery
         self.recovery_emails.append(email)
+        self.recovery_redirects.append(redirect_to)
         return self.recovery_link or (
             "https://test-project.supabase.co/auth/v1/verify?"
             f"token=recovery-{uuid.uuid4().hex}&type=recovery"

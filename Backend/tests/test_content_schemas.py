@@ -1,9 +1,7 @@
-from datetime import UTC, datetime
-
 import pytest
 from pydantic import ValidationError
 
-from app.db.types import uuid7
+from app.db.ids import uuid7
 from app.schemas.content import (
     section_payload_adapter,
     seo_defaults_adapter,

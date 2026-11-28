@@ -14,6 +14,7 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
 from app.core.errors import APIError
 from app.models import EmailOutbox, User
 from app.services.admin_users import get_user
@@ -28,8 +29,11 @@ async def send_password_reset(
     user_id: UUID,
 ) -> None:
     profile = await get_user(session, user_id)
+    base = get_settings().app_base_url.rstrip("/")
     try:
-        link = await admin.generate_recovery_link(profile.email)
+        link = await admin.generate_recovery_link(
+            profile.email, f"{base}/admin/reset-password"
+        )
     except SupabaseAdminError as exc:
         raise APIError(503, "dependency_unavailable") from exc
 

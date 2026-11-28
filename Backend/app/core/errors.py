@@ -99,7 +99,8 @@ def _headers(exc: APIError) -> dict[str, str]:
     return headers
 
 
-async def api_error_handler(request: Request, exc: APIError) -> JSONResponse:
+async def api_error_handler(request: Request, exc: Exception) -> JSONResponse:
+    assert isinstance(exc, APIError)
     return JSONResponse(
         status_code=exc.status_code,
         content=error_body(
@@ -114,8 +115,9 @@ async def api_error_handler(request: Request, exc: APIError) -> JSONResponse:
 
 
 async def validation_error_handler(
-    request: Request, exc: RequestValidationError
+    request: Request, exc: Exception
 ) -> JSONResponse:
+    assert isinstance(exc, RequestValidationError)
     fields: dict[str, str] = {}
     for error in exc.errors():
         location = [
@@ -133,9 +135,8 @@ async def validation_error_handler(
     )
 
 
-async def http_error_handler(
-    request: Request, exc: StarletteHTTPException
-) -> JSONResponse:
+async def http_error_handler(request: Request, exc: Exception) -> JSONResponse:
+    assert isinstance(exc, StarletteHTTPException)
     code = STATUS_CODES.get(exc.status_code, "internal_error")
     message = MESSAGES[code]
     return JSONResponse(

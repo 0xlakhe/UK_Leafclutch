@@ -75,7 +75,7 @@ async def expect_db_error(connection: AsyncConnection, match: str | None = None)
 
 async def create_auth_user(connection: AsyncConnection, email: str | None = None):
     """Insert the local Supabase ``auth.users`` stub row a profile needs."""
-    from app.db.types import uuid7
+    from app.db.ids import uuid7
 
     user_id = uuid7()
     await connection.execute(
@@ -103,7 +103,7 @@ async def create_user(connection: AsyncConnection, role: str = "Admin"):
 
 
 async def create_private_media(connection: AsyncConnection, uploader_id=None):
-    from app.db.types import uuid7
+    from app.db.ids import uuid7
 
     media_id = uuid7()
     await connection.execute(
@@ -120,7 +120,7 @@ async def create_private_media(connection: AsyncConnection, uploader_id=None):
 
 
 async def create_project(connection: AsyncConnection, service_category_id=None):
-    from app.db.types import uuid7
+    from app.db.ids import uuid7
 
     project_id = uuid7()
     version_id = uuid7()
@@ -147,7 +147,7 @@ async def create_project(connection: AsyncConnection, service_category_id=None):
 async def create_proof_item(connection: AsyncConnection):
     import json
 
-    from app.db.types import uuid7
+    from app.db.ids import uuid7
 
     item_id = uuid7()
     version_id = uuid7()
@@ -169,7 +169,7 @@ async def create_proof_item(connection: AsyncConnection):
 
 
 async def create_privacy_version(connection: AsyncConnection, author_id):
-    from app.db.types import uuid7
+    from app.db.ids import uuid7
 
     page_id = await connection.scalar(
         text("SELECT id FROM legal_pages WHERE page_key = 'privacy'")
@@ -187,7 +187,7 @@ async def create_privacy_version(connection: AsyncConnection, author_id):
 
 
 async def create_enquiry(connection: AsyncConnection):
-    from app.db.types import uuid7
+    from app.db.ids import uuid7
 
     author_id = await create_user(connection)
     privacy_version_id = await create_privacy_version(connection, author_id)

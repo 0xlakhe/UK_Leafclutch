@@ -82,6 +82,9 @@ async def test_password_reset_queues_the_recovery_link(
     assert response.status_code == 202
     assert response.json() == {"status": "accepted"}
     assert api.admin.recovery_emails == ["reset@example.org"]
+    assert api.admin.recovery_redirects == [
+        "http://localhost:3000/admin/reset-password"
+    ]
     [message] = await outbox_rows(db_session)
     assert message["kind"] == "staff_password_reset"
     assert message["recipient"] == "reset@example.org"

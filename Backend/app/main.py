@@ -4,6 +4,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api.routes.admin_users import router as admin_users_router
 from app.api.routes.auth import router as auth_router
+from app.api.routes.health import router as health_router
 from app.core.errors import (
     APIError,
     api_error_handler,
@@ -17,10 +18,6 @@ app.middleware("http")(request_context_middleware)
 app.add_exception_handler(APIError, api_error_handler)
 app.add_exception_handler(RequestValidationError, validation_error_handler)
 app.add_exception_handler(StarletteHTTPException, http_error_handler)
+app.include_router(health_router)
 app.include_router(auth_router)
 app.include_router(admin_users_router)
-
-
-@app.get("/health")
-async def health() -> dict[str, str]:
-    return {"status": "ok"}

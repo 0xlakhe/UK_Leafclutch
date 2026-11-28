@@ -36,7 +36,7 @@ class SupabaseAdminClient(Protocol):
 
     async def unban_user(self, user_id: uuid.UUID) -> None: ...
 
-    async def generate_recovery_link(self, email: str) -> str: ...
+    async def generate_recovery_link(self, email: str, redirect_to: str) -> str: ...
 
     async def list_totp_factors(self, user_id: uuid.UUID) -> list[uuid.UUID]: ...
 
@@ -91,10 +91,10 @@ class HttpSupabaseAdminClient:
     async def unban_user(self, user_id: uuid.UUID) -> None:
         await self._set_ban(user_id, NO_BAN)
 
-    async def generate_recovery_link(self, email: str) -> str:
+    async def generate_recovery_link(self, email: str, redirect_to: str) -> str:
         response = await self._post(
             "/auth/v1/admin/generate_link",
-            {"type": "recovery", "email": email},
+            {"type": "recovery", "email": email, "redirect_to": redirect_to},
         )
         if response.is_error:
             raise SupabaseAdminError("supabase admin recovery link failed")

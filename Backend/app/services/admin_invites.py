@@ -9,7 +9,7 @@ audit row without the email address, name, token or hash.
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-from typing import Literal
+from typing import Literal, cast
 from uuid import UUID
 
 from sqlalchemy import Select, and_, func, or_, select, tuple_
@@ -33,7 +33,7 @@ def _now() -> datetime:
 
 def _invite_link(token: str) -> str:
     base = get_settings().app_base_url.rstrip("/")
-    return f"{base}/accept-invite?token={token}"
+    return f"{base}/admin/accept-invite?token={token}"
 
 
 def _enqueue_invite_email(invite: Invite, token: str) -> EmailOutbox:
@@ -110,7 +110,8 @@ def _serialize(invite: Invite, invited_by_id, invited_by_name) -> AdminInvite:
         id=invite.id,
         email=invite.email,
         name=invite.name,
-        role=invite.role,
+        # The database check constraint limits the column to these two values.
+        role=cast(Literal["Admin", "Editor"], invite.role),
         expires_at=invite.expires_at,
         created_at=invite.created_at,
         invited_by=invited_by,

@@ -21,8 +21,8 @@ from app.schemas.content import (
     FooterLinks,
     NonEmptyStr,
     ProofPayload,
-    SEODefaults,
     SectionPayload,
+    SEODefaults,
     WorkingHours,
 )
 

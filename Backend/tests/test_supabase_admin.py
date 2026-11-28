@@ -142,7 +142,9 @@ async def test_recovery_link_is_generated_not_emailed() -> None:
         )
 
     client, http = _client(handler)
-    link = await client.generate_recovery_link("staff@example.org")
+    link = await client.generate_recovery_link(
+        "staff@example.org", "https://site.example/admin/reset-password"
+    )
 
     assert link == "https://test/auth/v1/verify?token=abc&type=recovery"
     [request] = captured
@@ -153,6 +155,7 @@ async def test_recovery_link_is_generated_not_emailed() -> None:
     assert json.loads(request.content) == {
         "type": "recovery",
         "email": "staff@example.org",
+        "redirect_to": "https://site.example/admin/reset-password",
     }
     await http.aclose()
 
@@ -163,7 +166,9 @@ async def test_recovery_link_failure_is_safe() -> None:
 
     client, http = _client(handler)
     with pytest.raises(SupabaseAdminError):
-        await client.generate_recovery_link("missing@example.org")
+        await client.generate_recovery_link(
+            "missing@example.org", "https://site.example/admin/reset-password"
+        )
     await http.aclose()
 
 

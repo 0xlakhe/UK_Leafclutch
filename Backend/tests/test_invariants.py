@@ -1,17 +1,13 @@
-import json
-from datetime import UTC, datetime, timedelta
-
-import pytest
 from sqlalchemy import text
 
+from app.db.ids import uuid7
 from app.db.public_reads import PUBLIC_PROJECTS_SQL, PUBLIC_PROOF_ITEMS_SQL
-from app.db.types import uuid7
 from migrations.guards import APP_TABLES
 from tests.conftest import (
     create_auth_user,
     create_enquiry,
-    create_private_media,
     create_privacy_version,
+    create_private_media,
     create_project,
     create_proof_item,
     create_user,

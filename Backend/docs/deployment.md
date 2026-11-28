@@ -34,19 +34,19 @@ The host must provide:
 
 - Linux with Docker, or Python 3.13+ and `uv`.
 - A public HTTPS endpoint in the UK/London region, with a TLS certificate and reverse proxy (Caddy or Nginx).
-- `/health` reachable by the uptime checker now. `/health/ready` and its database check are part of the deploy slice and must be added before launch.
+- `/health` reachable by the uptime checker. `/health/ready` also checks the database with `SELECT 1` and returns `503 dependency_unavailable` (contract envelope) until it can query; use it for deploy gating and load-balancer health.
 - A path-preserving reverse proxy so `/api/v1/*` arrives unchanged from the BFF.
 - Forwarding of `Authorization`, `X-BFF-Secret`, `Origin` and the standard request headers. No cookie rewriting is needed because FastAPI sets none.
 - Normal request timeouts (30 seconds is enough for Phase 1); request body limits compatible with the media upload flow.
 - An outbound network path to Supabase (Postgres, Auth/JWKS and Admin API), Resend, Turnstile, Sentry and the Next.js revalidation endpoint.
 - Environment variables or a secret manager; no secrets in the repository or image.
 - A second process or scheduled job for the outbox and retention worker.
-- Logs with request IDs and no personal data.
+- Logs with request IDs and no personal data. The application writes one completion line per request (`request_id`, method, path without query, status, duration) and redacts the invite token path segment; run uvicorn with `--no-access-log` so its access log cannot add query strings or token-bearing paths.
 
 Suggested process layout:
 
 ```text
-api:      uv run uvicorn app.main:app --host 0.0.0.0 --port 8000
+api:      uv run uvicorn app.main:app --host 0.0.0.0 --port 8000 --no-access-log
 worker:   uv run python -m app.workers.outbox
 migrate:  uv run alembic upgrade head   # run before starting the new API version
 ```
@@ -102,7 +102,7 @@ Use **Authentication** in the Supabase dashboard:
 4. **Sessions**: `sessions_inactivity_timeout = 43200` (12 hours), `sessions_timebox = 604800` (7 days), `jwt_expiry = 3600` (one hour). Inactivity and time-box settings require the Pro plan. The timebox is effective at refresh plus up to one JWT lifetime, so it is not a hard 7-day cut-off. FastAPI also enforces the hard 12-hour idle boundary on `users.last_seen_at` and returns `401 session_idle` when it is absent or older than 12 hours; `/auth/session` initialises it on first sign-in.
 5. **MFA**: TOTP is enabled. Do not promise recovery codes. An Admin resets a user's factors through the Admin API. FastAPI requires `aal2` for admin operations; the BFF only issues its admin session at `aal2`.
 6. **Signing keys**: use asymmetric signing, ES256. Record the JWKS URL `https://<ref>.supabase.co/auth/v1/.well-known/jwks.json`, issuer `https://<ref>.supabase.co/auth/v1` and audience `authenticated`. Cache JWKS only within the documented rotation window.
-7. **URL Configuration**: Site URL is `APP_BASE_URL`. Add exact redirect allow-list entries for the BFF's confirmation, recovery and invite-acceptance callbacks, for example `https://<site>/auth/confirm` and `https://<site>/admin/reset-password`. An unlisted redirect falls back to Site URL; do not rely on wildcards in production.
+7. **URL Configuration**: Site URL is `APP_BASE_URL`. Add exact redirect allow-list entries for the BFF routes `https://<site>/auth/confirm`, `https://<site>/admin/reset-password` and `https://<site>/admin/accept-invite`. An unlisted redirect falls back to Site URL; do not rely on wildcards in production. The route contract is in §4.4.
 8. **SMTP**: use Resend as custom SMTP. Keep the auth sender and the transactional enquiry sender on the verified sending subdomain, with distinct local parts and suppression lists. Do not enable Supabase's own invite email.
 9. **Rate limits**: review the built-in auth limits for sign-in, verification and email sending. The BFF adds its own throttling; FastAPI records failed attempts through `POST /auth/audit`.
 
@@ -120,7 +120,7 @@ Invites are application-managed:
 
 - `POST /api/v1/admin/users/invites` creates a row in `public.invites` with `name`, `email`, `role`, a hashed seven-day token and the inviting Admin.
 - `GET /api/v1/admin/users/invites` lists app-managed invites by derived status (`pending`, `accepted`, `expired`, `revoked`), with `q` and cursor pagination; it never returns the token hash.
-- The invite email is queued in `email_outbox` and sent by the Resend worker. The link points at the BFF's acceptance route with the raw token. Supabase's invite email is not used.
+- The invite email is queued in `email_outbox` and sent by the Resend worker. The link is `{APP_BASE_URL}/admin/accept-invite?token=<raw token>`; only the token hash is stored. Supabase's invite email is not used.
 - `GET /api/v1/auth/invites/{token}` validates the invite. `POST /api/v1/auth/invites/accept` creates the confirmed Supabase user through `POST /admin/users`, inserts the profile with the invite's name and role, and marks the invite accepted.
 - Resending reuses an unexpired invite. An expired invite is revoked and replaced rather than extending beyond the seven-day database check.
 
@@ -131,6 +131,106 @@ Auth audit:
 - On a successful sign-in, the BFF calls `POST /api/v1/auth/session` with the Bearer token. FastAPI updates `last_sign_in_at`, initialises or updates `last_seen_at`, records `mfa_enrolled_at` on the first `aal2` request, and writes `auth.sign_in`.
 - Sign-out and self-service password reset are BFF-only. The BFF records `auth.sign_out` and `auth.password_reset` through `POST /api/v1/auth/audit` with `X-BFF-Secret`; Admin password resets and factor resets are audited by FastAPI.
 - Disabling a user sets `public.users.disabled_at`, bans the Supabase user and deletes their `auth.sessions` rows. Enabling removes the ban and clears `disabled_at`. There is no admin sign-out-all API.
+
+### 4.4 BFF handoff
+
+The Next.js BFF is the only browser-facing auth boundary. It owns sign-in, TOTP, password reset, invite acceptance and its own session cookie; FastAPI only verifies a Bearer JWT. This section is the handoff contract for the frontend team and matches `docs/api.md` §1–§3.
+
+#### 4.4.1 BFF environment
+
+These values live in the Next.js server environment, never in the backend runtime and never in the browser bundle.
+
+| Variable | Secret | Value | Notes |
+|---|---|---|---|
+| `SUPABASE_URL` | No | `https://<project-ref>.supabase.co` | Server-only Supabase Auth client. |
+| `SUPABASE_PUBLISHABLE_KEY` | No | Supabase publishable key | Sent server-side only. Never prefix it `NEXT_PUBLIC_`; no Supabase client is created in the browser. |
+| `BFF_SHARED_SECRET` | Yes | Same value as the backend's `BFF_SHARED_SECRET` | Only for `POST /api/v1/auth/audit` as `X-BFF-Secret`. Never in browser code, URLs or logs. |
+| `API_ORIGIN` | No | FastAPI origin, e.g. `https://api.leafclutch.co.uk` | Server-side only. The BFF preserves the `/api/v1/...` path. |
+
+The backend's `SUPABASE_SECRET_KEY` is never given to the BFF or the browser. The BFF does not need it: creating staff users and removing TOTP factors happen in FastAPI through the Admin API.
+
+#### 4.4.2 Cookie and token ownership
+
+- The BFF sets one host-only session cookie: `HttpOnly; Secure; SameSite=Lax; Path=/`, using the `__Host-` prefix where practical. It contains an opaque session identifier, never a Supabase access or refresh token. Keep Supabase tokens server-side and refresh them there.
+- Set the cookie `Max-Age` no longer than the Supabase session and align it with `session.idle_expires_at` from `/auth/session` or `/auth/me`; FastAPI's 12-hour `last_seen_at` boundary is authoritative. Clear the cookie on sign-out, on `401 invalid_token`, on `401 session_idle` and when the profile is disabled.
+- FastAPI sets no cookie and accepts no cookie-authenticated request. It ignores `Cookie`; the Bearer token is the only authentication material. Do not forward browser cookies to FastAPI.
+- CSRF is the BFF's responsibility for its own same-origin form posts: same-origin `Origin`/`Referer` checks, `SameSite`, and a per-session token where the framework does not already provide one. FastAPI has no CSRF token, CSRF header or CSRF endpoint.
+- The BFF issues an admin session only after Supabase reports `aal2`. An `aal1` session may complete sign-in and TOTP enrolment but must not reach admin pages.
+
+#### 4.4.3 Bearer pass-through
+
+- The BFF calls `API_ORIGIN + /api/v1/...` server-to-server with `Authorization: Bearer <supabase access token>` and forwards no browser cookies. CORS is unnecessary and credentialed CORS must never be enabled.
+- Forward `X-BFF-Secret` only on `POST /api/v1/auth/audit`; do not send it on ordinary user requests.
+- Log the response `X-Request-ID` with the user-visible error. FastAPI returns it in the error envelope; a `500` shows the id to support, never the exception.
+- Use a short server-side timeout (30 seconds is enough for Phase 1). Do not automatically retry non-idempotent writes; retry a `503` only after a short backoff and only when the user action is safe to repeat.
+
+#### 4.4.4 Error codes the BFF handles
+
+| HTTP | Code | BFF behaviour |
+|---|---|---|
+| 401 | `invalid_token` | Clear the session cookie, redirect to the BFF sign-in route with an expired-session reason. |
+| 401 | `session_idle` | Clear the session cookie, redirect to sign-in explaining the 12-hour inactivity limit. |
+| 401 | `unauthorized` | Usually a BFF secret or configuration fault; show a generic error and alert. Never retry with a different secret. |
+| 403 | `forbidden` | Show the no-access page. Do not reveal whether the id exists. |
+| 403 | `mfa_required` | Redirect to the TOTP challenge or enrolment page; an `aal1` cookie is not an admin session. |
+| 404 | `not_found` | Show not-found; public drafts and unknown invites use the same code. |
+| 409 | `email_conflict`, `invalid_state`, `version_conflict`, `approval_required`, `approval_expired`, `privacy_unavailable`, `privacy_notice_changed`, `category_in_use`, `last_admin`, `media_in_use` | Show the message; reload the form or list where the code says the state changed. |
+| 410 | `not_found` | Invite expired or revoked: show the invite-expired page and offer a new invite to an Admin. |
+| 422 | `validation_error` | Map `error.fields` onto the form; show all field errors together. |
+| 429 | `rate_limited` | Honour `Retry-After`; disable resubmission until then. |
+| 503 | `dependency_unavailable` | Retry once after a short backoff, then show a generic unavailable message. For enquiries, use `details.fallback_email` when present. |
+| 500 | `internal_error` | Generic error page with the request id. Never surface the exception, SQL or stack trace. |
+
+#### 4.4.5 Redirect routes
+
+Configure these exact Supabase redirect URLs per environment; no wildcards in production.
+
+| Route | Purpose | Contract |
+|---|---|---|
+| `/auth/confirm` | Supabase email confirmation and email-change callback. | Exchange the verification code server-side, then redirect to sign-in or the admin landing page. Public, `no-store`, no tokens rendered. |
+| `/admin/reset-password` | Recovery callback and password form. | Exchange the recovery code server-side, set the new password through Supabase (minimum 12 characters), require TOTP, then call `POST /api/v1/auth/session`. |
+| `/admin/accept-invite` | Staff invite landing and password form. | Read `token` from the query string once, call `GET /api/v1/auth/invites/{token}` server-side, then `POST /api/v1/auth/invites/accept` with `{token, password}`. On success sign in through Supabase, force TOTP enrolment, reach `aal2` and call `POST /api/v1/auth/session` before setting the admin cookie. |
+
+Invite acceptance details:
+
+- The API returns `200` with `accepted_at` set for an already accepted invite; the BFF shows "already accepted" and sends the user to sign-in instead of accepting again.
+- `404` means the token is unknown; `410` means it is expired or revoked. Both clear the token from the URL.
+- The BFF never sends the invite token or password to FastAPI after acceptance, never stores either, and never puts the password in logs or analytics.
+- If TOTP enrolment is abandoned, the user may sign in later and enrol then; an `aal1` session cannot open admin pages.
+
+#### 4.4.6 Link shapes and log redaction
+
+Invite link, produced by FastAPI from `APP_BASE_URL`:
+
+```text
+https://<site>/admin/accept-invite?token=<raw-invite-token>
+```
+
+Recovery link, produced by Supabase `generate_link` and queued by FastAPI with `redirect_to` set:
+
+```text
+https://<project-ref>.supabase.co/auth/v1/verify?token=<token-hash>&type=recovery&redirect_to=https%3A%2F%2F<site>%2Fadmin%2Freset-password
+```
+
+After verification Supabase redirects to `/admin/reset-password`. Depending on the configured flow the redirect carries either `?code=` (PKCE) or `#access_token=...&refresh_token=...&type=recovery` (implicit). Exchange it server-side where possible; if the implicit fragment is used, a minimal same-origin page hands the fragment to a BFF route and immediately clears it. Do not store the token in `localStorage`, `sessionStorage`, cookies or client state.
+
+Confirmation link shape:
+
+```text
+https://<project-ref>.supabase.co/auth/v1/verify?token=<token-hash>&type=signup&redirect_to=https%3A%2F%2F<site>%2Fauth%2Fconfirm
+```
+
+Redaction requirements, for the BFF and everything in front of it:
+
+- Access logs, CDN logs, proxy logs and error trackers must log the pathname only for `/admin/accept-invite`, `/admin/reset-password` and `/auth/confirm`; never `$request_uri`, `$args`, `Referer`, full URLs or request bodies. Exclude query strings and fragment hand-offs on those routes.
+- FastAPI logs `/api/v1/auth/invites/{token}` as `{token}` in its completion line and never logs query strings, headers or bodies. Run uvicorn with `--no-access-log`; if a proxy access log is required, redact these routes or omit their query strings.
+- Serve token routes with `Cache-Control: no-store` and `Referrer-Policy: no-referrer`; no analytics, session replay or third-party scripts before the token is removed from the URL. Remove it with `history.replaceState` after the server has read it.
+- `email_outbox.text_body` holds the raw invite or recovery link until the worker sends it. Treat outbox rows as secrets: never dump them to logs, error reports or support tickets, and keep database access restricted.
+- The invite token is stored only as a SHA-256 hash and expires in seven days. The recovery link is single-use and short-lived. Neither is ever returned by an API response.
+
+#### 4.4.7 Explicit exclusions
+
+There is no `NEXT_PUBLIC_` Supabase key, browser Supabase client or browser database credential. FastAPI exposes no login, logout, session-cookie, CSRF, MFA-verify or password-reset/change endpoint; those live in the BFF and Supabase Auth. Do not add one to make a frontend flow easier.
 
 ## 5. Configuration inventory
 
@@ -147,6 +247,7 @@ Auth audit:
 | `SUPABASE_JWT_ISSUER` | No | Now | `https://<ref>.supabase.co/auth/v1`. |
 | `SUPABASE_JWT_AUDIENCE` | No | Now | `authenticated`. |
 | `SUPABASE_PUBLISHABLE_KEY` | No | BFF now | BFF-only server-side Supabase Auth key; not read by FastAPI and never prefixed `NEXT_PUBLIC_`. |
+| `API_ORIGIN` | No | BFF now | FastAPI origin the BFF calls, e.g. `https://api.leafclutch.co.uk`; BFF-only, not read by FastAPI. |
 | `BFF_SHARED_SECRET` | Yes | Now | Shared with the Next.js BFF for `POST /auth/audit`. |
 | `SUPABASE_PUBLIC_BUCKET` | No | Media slice | `site-media`. |
 | `SUPABASE_PRIVATE_BUCKET` | No | Media slice | `proof-evidence`. |
@@ -168,7 +269,7 @@ The frontend BFF uses server-only `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`;
 2. Take or confirm a database backup before a production migration.
 3. Confirm every `public.users` row has a matching `auth.users` row before applying `9b7d2e4a6c1f`.
 4. Run `uv run alembic upgrade head` against the target environment.
-5. Deploy the new API image/process; wait for `/health`. `/health/ready` joins in the deploy slice.
+5. Deploy the new API image/process; wait for `/health` and `/health/ready` before sending traffic.
 6. Run smoke checks: health, public site, BFF sign-in with TOTP, `GET /auth/me`, one Admin-only request.
 7. Keep the previous image/process available for an application rollback. Migrations are forward-only in Phase 1; a bad migration is restored from backup.
 
@@ -188,7 +289,7 @@ Staff invites are outbox rows like enquiry mail. A failed invite send is retried
 - Media bucket copied to a second location.
 - Target: lose at most 24 hours and restore within 4 hours.
 - Restore a production backup to staging before launch and after material changes; record the result.
-- Sentry for API errors; uptime checker for `/health` now and `/health/ready` once the deploy slice lands; failed jobs alert the named owner.
+- Sentry for API errors; uptime checker for `/health` and `/health/ready`; failed jobs alert the named owner.
 - Logs carry request IDs and status but never enquiry contents, note bodies, passwords, email hashes, TOTP secrets, tokens, recovery codes or the BFF shared secret.
 
 ## 9. DNS, TLS and email
@@ -206,11 +307,11 @@ Staff invites are outbox rows like enquiry mail. A failed invite send is retried
 3. Configure Auth: public sign-ups off, SMTP through Resend, `mailer_otp_exp=3600`, `password_min_length=12`, sessions `43200`/`604800`, `jwt_expiry=3600`, ES256 signing keys, Site URL and exact redirects.
 4. Create the self-hosted FastAPI host; install Docker or Python/uv; open HTTPS.
 5. Write `Backend/.env` from `.env.example` with `APP_ENV`, `APP_BASE_URL`, `DATABASE_URL`, the Supabase Auth values (`SUPABASE_URL`, `SUPABASE_SECRET_KEY`, JWKS and issuer) and `BFF_SHARED_SECRET`.
-6. Run `uv sync --frozen`, `uv run alembic upgrade head` and check `/health`.
+6. Run `uv sync --frozen`, `uv run alembic upgrade head` and check `/health` and `/health/ready`.
 7. Create the first Admin; sign in through the BFF and enrol TOTP.
-8. Start the API and worker under systemd or Docker; confirm `/health`. Add `/health/ready` with the deploy slice.
+8. Start the API and worker under systemd or Docker; confirm `/health` and `/health/ready`.
 9. Add Resend, Turnstile, Sentry and Storage values when their slices begin.
-10. Ask the frontend team to configure the BFF, set `API_ORIGIN`, add the redirect routes to Supabase and verify `Authorization` pass-through.
+10. Ask the frontend team to configure the BFF from §4.4: set `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `BFF_SHARED_SECRET` and `API_ORIGIN`, add the three redirect routes to Supabase, and verify `Authorization` pass-through and token redaction.
 11. Run a backup/restore to staging before launch.
 
 ## 11. Open items
@@ -220,7 +321,7 @@ Staff invites are outbox rows like enquiry mail. A failed invite send is retried
 | Self-hosted server, region and TLS | Team | Staging deploy |
 | Domain and Cloudflare DNS | Team | Staging HTTPS |
 | Supabase dev/staging/prod projects, Auth config and buckets | Team | Staging deploy |
-| Exact BFF redirect routes and Site URL per environment | Frontend team / Team | Auth smoke test |
+| BFF implementation of `/auth/confirm`, `/admin/reset-password` and `/admin/accept-invite`, plus the exact Supabase allow-list per environment | Frontend team / Team | Auth smoke test |
 | Confirm Admin API `POST /admin/users` still works with public sign-ups disabled | Team | First Admin/invite smoke test |
 | Resend domain verification, SMTP credentials and keys | Team | Enquiry slice |
 | Turnstile keys | Team | Enquiry slice |

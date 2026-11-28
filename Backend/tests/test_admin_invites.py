@@ -117,6 +117,7 @@ async def test_create_invite_queues_the_email_and_audits(
     outbox = await latest_outbox(db_session)
     assert outbox.kind == "staff_invite"
     assert outbox.recipient == "New.Editor@example.org"
+    assert "/admin/accept-invite?token=" in outbox.text_body
     token = token_from_body(outbox.text_body)
     assert row.token_hash == hashlib.sha256(token.encode()).hexdigest()
     assert row.token_hash != token

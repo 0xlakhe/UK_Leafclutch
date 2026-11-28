@@ -6,14 +6,14 @@ Status: draft for review, 28 November 2026.
 
 ## 1. Conventions
 
-- Base path: `/api/v1`. `GET /health` is implemented now; `GET /health/ready` is part of the deploy slice.
+- Base path: `/api/v1`. Both `GET /health` (liveness) and `GET /health/ready` (database readiness) are implemented.
 - Supabase project settings are listed once in `docs/deployment.md`; this document states their API effects, not a second settings inventory.
 - JSON only, UTF-8, `snake_case` fields. IDs are UUID strings: application content identities use UUIDv7, while staff profile ids are Supabase `auth.users` ids. Timestamps are RFC 3339 UTC (`2026-11-28T12:00:00Z`); dates are `YYYY-MM-DD`. Slugs are lowercase hyphenated strings.
-- The browser calls the Next.js origin. A server-side Next.js BFF handles Supabase sign-in, TOTP, invite acceptance, password reset and its own HttpOnly session cookie, then calls FastAPI with `Authorization: Bearer <access token>`. The frontend BFF uses server-only `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`; the browser never receives a Supabase key, a database credential or the backend's `SUPABASE_SECRET_KEY`. These BFF values are not backend environment variables and there is no `NEXT_PUBLIC_` Supabase key.
+- The browser calls the Next.js origin. A server-side Next.js BFF handles Supabase sign-in, TOTP, invite acceptance, password reset and its own HttpOnly session cookie, then calls FastAPI with `Authorization: Bearer <access token>`. The frontend BFF uses server-only `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` and `API_ORIGIN` plus the shared `BFF_SHARED_SECRET`; the browser never receives a Supabase key, a database credential or the backend's `SUPABASE_SECRET_KEY`. These BFF values are not backend environment variables and there is no `NEXT_PUBLIC_` Supabase key. `docs/deployment.md` §4.4 is the BFF handoff: environment, cookie ownership, Bearer pass-through, error handling, redirect routes and link redaction.
 - Public endpoints return published content only. Authenticated endpoints require a valid Supabase Bearer token; admin endpoints also require `aal2` and a server-side role check. Enquiries are Admin-only.
 - Auth is Supabase Auth: the BFF owns its HttpOnly session cookie; FastAPI accepts only Bearer JWTs. Supabase's session settings are recorded in `docs/deployment.md`; the configured timebox is effective at refresh plus up to one JWT lifetime, and FastAPI enforces the hard 12-hour idle boundary from `last_seen_at`.
 - Requests from the BFF that record an auth event FastAPI did not observe carry `X-BFF-Secret`. No CSRF header or CSRF endpoint exists on FastAPI; the BFF protects its own same-origin form posts.
-- Every response carries `X-Request-ID`. Logs and Sentry use it; errors return it.
+- Every response carries `X-Request-ID`. Logs and Sentry use it; errors return it. FastAPI writes one completion line per request with the request id, method, path without a query string, status code and duration. Bodies, query strings, headers, email addresses, tokens and secrets are never logged; `/api/v1/auth/invites/{token}` is logged as `{token}`. Unhandled errors log only the request id and exception type.
 - Additive changes are preferred. A removed or renamed field, changed type, or changed auth requirement is a breaking change and needs a new version. No `Idempotency-Key` store exists in Phase 1; publish and approval are guarded by state and unique constraints, and the enquiry form disables double-submit. Add an idempotency table if duplicate enquiries appear.
 - Draft writes use optimistic concurrency: send `If-Match: "<draft_version_id>"` or `expected_version_id` in the body. A stale write returns `409 version_conflict`.
 
@@ -105,7 +105,7 @@ Public unpublished content returns `404`, not `403`, so drafts are not disclosed
 | Method | Path              | Auth | Success                    | Notes                                        |
 | ------ | ----------------- | ---- | -------------------------- | -------------------------------------------- |
 | GET    | `/health`       | None | `200 {"status":"ok"}`    | Liveness.                                    |
-| GET    | `/health/ready` | None | `200 {"status":"ready"}` | Deploy slice: checks the database; `503` when not ready. |
+| GET    | `/health/ready` | None | `200 {"status":"ready"}` | Checks the database with `SELECT 1`; `503 dependency_unavailable` when it is unavailable. |
 
 ### 4.2 Auth
 

@@ -1,0 +1,106 @@
+name: Backend CI
+
+on:
+  push:
+    paths:
+      - "Backend/**"
+      - ".github/workflows/backend-ci.yml"
+  pull_request:
+    paths:
+      - "Backend/**"
+      - ".github/workflows/backend-ci.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backend-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: Backend
+
+jobs:
+  backend:
+    name: Lint, types, database and contract
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: leafclutch
+          POSTGRES_USER: leafclutch
+          POSTGRES_PASSWORD: leafclutch
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U leafclutch -d leafclutch"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      UV_PYTHON: "3.13"
+      DATABASE_URL: postgresql+asyncpg://leafclutch:leafclutch@localhost:5432/leafclutch
+      LEAFCLUTCH_TEST_DATABASE_URL: postgresql+asyncpg://leafclutch:leafclutch@localhost:5432/leafclutch
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          python-version: "3.13"
+
+      - name: Install dependencies
+        run: uv sync --frozen
+
+      - name: Ruff
+        run: uv run ruff check
+
+      - name: mypy
+        run: uv run mypy app
+
+      - name: Validate the OpenAPI contract
+        run: uv run openapi-spec-validator docs/openapi.yaml
+
+      - name: Load the local Supabase auth stub
+        run: |
+          command -v psql >/dev/null || {
+            sudo apt-get update
+            sudo apt-get install -y postgresql-client
+          }
+          psql "postgresql://leafclutch:leafclutch@localhost:5432/leafclutch" \
+            -v ON_ERROR_STOP=1 \
+            -f docker/init/01-supabase-auth-stub.sql
+
+      - name: Apply migrations
+        run: uv run alembic upgrade head
+
+      - name: Check for migration drift
+        run: uv run alembic check
+
+      - name: pytest
+        run: uv run pytest -q
+
+  secret-scan:
+    name: Secret scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out full history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Scan with gitleaks
+        run: |
+          docker run --rm \
+            -v "${{ github.workspace }}:/repo" \
+            ghcr.io/gitleaks/gitleaks:v8.28.0 detect \
+            --source=/repo \
+            --no-banner \
+            --redact \
+            --exit-code 1

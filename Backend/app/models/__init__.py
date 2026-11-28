@@ -1,8 +1,7 @@
 from app.models.auth import Invite, User
-from app.models.supabase_auth import SupabaseAuthUser  # noqa: F401  metadata only
 from app.models.editorial import (
-    Approval,
     FAQ,
+    Approval,
     FAQVersion,
     LegalPage,
     LegalPageVersion,
@@ -19,10 +18,11 @@ from app.models.editorial import (
     ServiceCategory,
     ServiceCategoryVersion,
     ServiceVersion,
-    SiteSettingVersion,
     SiteSettings,
+    SiteSettingVersion,
 )
 from app.models.operations import AuditLog, EmailOutbox, Enquiry, EnquiryNote, Media
+from app.models.supabase_auth import SupabaseAuthUser  # noqa: F401  metadata only
 
 __all__ = [
     "Approval", "AuditLog", "EmailOutbox", "Enquiry", "EnquiryNote", "FAQ",

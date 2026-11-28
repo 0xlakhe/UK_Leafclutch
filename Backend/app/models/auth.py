@@ -14,7 +14,7 @@ from sqlalchemy.dialects.postgresql import CITEXT, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
-from app.db.types import uuid7
+from app.db.ids import uuid7
 
 
 class User(Base):
