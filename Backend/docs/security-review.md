@@ -15,7 +15,7 @@ Method: code reading against the Phase 1 bar in `docs/design.md` §7 and `AGENTS
 | Last-Admin protection | **Pass**: service pre-check plus `protect_users` database trigger; tests cover disable, demote and delete. |
 | Invite-token handling and log redaction | **Pass with a low-severity edge gap**: only the SHA-256 hash is stored; the exact route is redacted in logs; malformed token paths can still be logged. |
 | Audit redaction and append-only | **Pass with a low-severity gap**: append-only trigger and read-time redaction work; `record_audit` does not sanitise at write time. |
-| Secret handling | **Pass in the repository**: `.env` gitignored, mode 600, no leaks in 83 commits. Production secret-manager placement is an open infrastructure step. |
+| Secret handling | **Pass in the repository**: `.env` gitignored, mode 600, no leaks in the full history. Production secret-manager placement is an open infrastructure step. |
 | Rate limiting | **Gap**: the enquiry limiter is in-process; `POST /auth/audit` and admin mutations are documented as rate-limited but are not. This is a contract and defence-in-depth gap. |
 | Storage consistency | **Gap**: object move happens before the database commit, completion trusts client metadata, and bucket policies/CORS are human setup. |
 | Dependency vulnerabilities | **Pass**: `uv audit` found no known vulnerabilities in 61 packages. |
@@ -175,7 +175,7 @@ Residual: the last-Admin trigger locks another Admin row, so two simultaneous cr
 
 ## 5. Secrets, logs and redaction
 
-- **Repository:** `.env` is gitignored (`Backend/.gitignore`) and mode `600`; `.env.example` contains placeholders only. `gitleaks` v8.28.0 scanned 83 commits and 3.21 MB with no leaks.
+- **Repository:** `.env` is gitignored (`Backend/.gitignore`) and mode `600`; `.env.example` contains placeholders only. `gitleaks` v8.28.0 scanned the full branch history and more than 3 MB with no leaks.
 - **Configuration:** `app/core/config.py` reads secrets from the environment or `.env`. Production must not ship `.env`; use the secret manager or a root-owned `EnvironmentFile` (§10.6). `SUPABASE_SECRET_KEY` is used only server-side for the Admin API and Storage, never returned to the browser or BFF.
 - **Logs:** one completion line per request with `request_id`, method, safe path, status and duration; query strings, headers and bodies are never logged. The exact invite route is redacted; L-2 covers malformed paths. `--no-access-log` is required.
 - **Sentry:** `send_default_pii=False`, no request bodies, no local variables, FastAPI-only integration; `before_send` removes headers, cookies, query strings, bodies, email addresses, bearer tokens and `key=value` secrets and keeps only the user id. Tests in `tests/test_observability.py`.
@@ -212,7 +212,7 @@ Not implemented or not durable:
 | `uv run ruff check` | All checks passed |
 | `uv run mypy app` | Success: no issues found in 68 source files |
 | `uv audit` | 61 packages, no known vulnerabilities and no adverse project statuses (experimental command) |
-| `gitleaks detect` v8.28.0 | 83 commits, 3.21 MB, no leaks |
+| `gitleaks detect` v8.28.0 | Full branch history, more than 3 MB, no leaks |
 | Local dump/restore rehearsal | Alembic head, 27/27 RLS, `auth.users` present; not a Supabase backup test |
 
 Python target is `>=3.13`; the local run used 3.14.6 and CI pins 3.13. Dependency versions are locked in `uv.lock`; deploy with `uv sync --frozen`. No `pip-audit` was installed; `uv audit` is the dependency audit used here.
