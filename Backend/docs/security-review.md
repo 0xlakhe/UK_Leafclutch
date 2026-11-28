@@ -1,8 +1,8 @@
 # Phase 1 security review
 
-Status: read-only security and launch-readiness review completed 28 November 2026 against commit `8321e73` on branch `prabesh-00`. P7.1a fixed L-1 to L-5 in code with regression tests; the medium/high findings and L-6/L-7 remain open as recorded. This is a code and database review, not a penetration test. No staging or production environment exists yet, so production RLS, bucket policies, backups and alerting are **unverified** and listed as launch blockers.
+Status: read-only security and launch-readiness review completed 28 November 2026 against commit `8321e73` on branch `prabesh-00`. P7.1a fixed L-1 to L-5 and P7.1d fixed M-3 and M-4 in code with regression tests; the infrastructure findings H-1, M-1, M-2 and L-6/L-7 remain open as recorded. This is a code and database review, not a penetration test. No staging or production environment exists yet, so production RLS, bucket policies, backups and alerting are **unverified** and listed as launch blockers.
 
-Scope: the FastAPI backend (`app/`), Alembic migrations and guards (`migrations/`), the database contract (`docs/schema.md`), deployment and operations (`docs/deployment.md`), the API contract (`docs/api.md`, `docs/openapi.yaml`), tests and configuration. The Next.js BFF is a placeholder and was reviewed only through its documented handoff. Supabase, Cloudflare, Resend, Turnstile and Sentry dashboards were not accessed; the development Supabase project was not modified.
+Scope: the FastAPI backend (`app/`), Alembic migrations and guards (`migrations/`), the database contract (`docs/schema.md`), deployment and operations (`docs/deployment.md`), the API contract (`docs/api.md`, `docs/openapi.yaml`), tests and configuration. The Next.js BFF is a placeholder and was reviewed only through its documented handoff. Supabase, Cloudflare, Resend, Turnstile and Sentry dashboards were not accessed. Tests never call Supabase. During P7.1d, one additive migration (the media-reference function and six triggers) was applied to the development Supabase database because the repository `.env` points at its pooler; no application data was read or written. Keep local Alembic commands on the Docker database URL.
 
 Method: code reading against the Phase 1 bar in `docs/design.md` §7 and `AGENTS.md`; the full test suite; read-only SQL on the local PostgreSQL 16 database; a local logical dump/restore rehearsal; `gitleaks` over the full history; and `uv audit` over the lockfile. No production data or secrets were used.
 
@@ -31,8 +31,8 @@ No **Critical** finding was identified. The highest-risk items are the unprovisi
 | H-1 | High (launch blocker) | Production security configuration does not exist and cannot be verified: no London project, no bucket policies, no Data API-off proof, no backup policy, no alerting. | Open: human/infrastructure |
 | M-1 | Medium (launch blocker for the contract) | `docs/api.md` promises rate limits that the code does not implement: `POST /auth/audit` and admin mutations. | Open |
 | M-2 | Medium | The application database role is planned as Supabase `postgres` (BYPASSRLS/superuser-equivalent), not a dedicated least-privilege role. | Open: decision + infrastructure |
-| M-3 | Medium | Storage move is committed after the object move; a failed commit can leave the object and row in different buckets with no repair path. Completion also trusts client-supplied MIME/size metadata. | Open |
-| M-4 | Medium | The non-approval `media_in_use` checks are service-level; a concurrent version creation can reference media between the check and the soft delete. | Open |
+| M-3 | Medium | Storage move is committed after the object move; a failed commit can leave the object and row in different buckets with no repair path. Completion also trusts client-supplied MIME/size metadata. | Fixed: P7.1d; residual crash window with a repair script |
+| M-4 | Medium | The non-approval `media_in_use` checks are service-level; a concurrent version creation can reference media between the check and the soft delete. | Fixed: P7.1d database guard |
 | L-1 | Low | Audit redaction runs on read, not on write; a future caller could persist PII for 12 months. | Fixed: P7.1a |
 | L-2 | Low | Invite-token redaction misses malformed paths such as a trailing slash or suffix; proxy access logs must also be configured. | Fixed in code: P7.1a; proxy setup remains |
 | L-3 | Low | Failed `staff_invite` / `staff_password_reset` outbox rows keep the raw link indefinitely; only delivered rows are purged after 24 hours. | Fixed: P7.1a |
@@ -176,18 +176,19 @@ Not implemented or not durable:
 
 ## 7. Storage consistency
 
-- Public `site-media` and private `proof-evidence` buckets are selected from visibility; presign checks MIME, size and alt text; completion rechecks and rejects a bucket/visibility mismatch and duplicate object keys.
+- Public `site-media` and private `proof-evidence` buckets are selected from visibility; presign checks MIME, size and alt text; completion HEADs the stored object and rejects a missing object or a stored size/MIME type that differs from the declaration.
 - Approval evidence can never become public: `guard_evidence_media` keeps referenced evidence private and undeleted; `guard_public_transition`/the service rejects a non-image private object becoming public.
 - Signed private URLs are 30–300 seconds; public media uses a stable public URL. The secret key is sent on `apikey`, never as a browser credential.
-- M-3: move before commit and client-asserted completion metadata. M-4: service-level `media_in_use` race. Both are documented and need either a fix or a recorded acceptance before launch.
+- **M-3 fixed in P7.1d.** A visibility change copies the object, commits the row and removes the old copy; public-to-private deletes the public object before the commit, so no public object stays readable behind a private row. Storage and commit failures are compensated and retried idempotently. A crash in the residual window is repaired by `scripts/reconcile_media_storage.py`, which treats the row as authoritative. Client checksum and pixel dimensions remain unverified; bucket `file_size_limit` and `allowed_mime_types` are the backstop.
+- **M-4 fixed in P7.1d.** `guard_media_reference` takes `FOR SHARE` on the media row for every editorial reference insert and rejects a soft-deleted row; media soft deletion locks the row `FOR UPDATE` before its reference check. A deletion and a concurrent version insert serialise in either order. `tests/test_media_references.py` includes the real two-connection race; the approval-evidence triggers are unchanged and tested.
 - Bucket `file_size_limit`, `allowed_mime_types`, private-bucket policies and CORS are operator setup. They are not in the migration and cannot be verified from this repository. This is part of H-1.
 
 ## 8. Dependency and secret scan
 
 | Check | Result |
 |---|---|
-| `uv run pytest -q` | 384 passed |
-| `uv run alembic check` | No new upgrade operations detected; head `9b7d2e4a6c1f` |
+| `uv run pytest -q` | 422 passed |
+| `uv run alembic check` | No new upgrade operations detected; head `5f1c8a2d7b64` |
 | `uv run openapi-spec-validator docs/openapi.yaml` | OK |
 | `uv run ruff check` | All checks passed |
 | `uv run mypy app` | Success: no issues found in 69 source files |
@@ -228,7 +229,7 @@ These are accepted for Phase 1 only with the compensating controls shown. Each n
 6. Configure Sentry, the uptime monitor and the alert owner; send a test event and trigger an alert.
 7. Decide and implement the least-privilege database role (M-2), or record the acceptance.
 8. Resolve the rate-limit contract drift (M-1) and add the Cloudflare edge rule.
-9. Fix or accept the storage move/`media_in_use` risks (M-3, M-4) before the first real media upload.
+9. Verify HEAD/copy/delete and `scripts/reconcile_media_storage.py` against staging Storage once the buckets exist; M-3/M-4 are fixed and locally tested, but the real Storage API shape is unverified here.
 10. Complete the BFF end-to-end flow (P7.3) and legal/content sign-off (P7.2).
 
 ## 12. Ticket status

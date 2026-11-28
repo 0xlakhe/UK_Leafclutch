@@ -93,10 +93,11 @@ async def complete_media_upload(
     payload: MediaCompleteRequest,
     actor: User = Depends(require_staff),
     session: AsyncSession = Depends(get_session),
+    adapter: StorageAdapter = Depends(get_storage_adapter),
     settings: Settings = Depends(get_settings),
 ) -> MediaOut:
     return await media_service.complete_upload(
-        session, actor, settings, payload
+        session, adapter, actor, settings, payload
     )
 
 

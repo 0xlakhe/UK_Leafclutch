@@ -115,18 +115,97 @@ async def test_signed_download_posts_expiry_and_returns_an_absolute_url() -> Non
     assert SECRET not in url
 
 
-async def test_move_object_identifies_both_buckets() -> None:
+async def test_head_object_reports_size_and_type() -> None:
+    seen: dict[str, Any] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["method"] = request.method
+        seen["url"] = str(request.url)
+        seen["headers"] = dict(request.headers)
+        return httpx.Response(
+            200,
+            headers={
+                "content-length": "2048",
+                "content-type": "image/jpeg",
+                "etag": '"abc"',
+            },
+        )
+
+    adapter, client = adapter_with(handler)
+    try:
+        info = await adapter.head_object(
+            bucket="site-media", object_key="key.jpg"
+        )
+    finally:
+        await client.aclose()
+
+    assert seen["method"] == "HEAD"
+    assert seen["url"] == f"{BASE_URL}/storage/v1/object/site-media/key.jpg"
+    assert seen["headers"]["apikey"] == SECRET
+    assert "authorization" not in seen["headers"]
+    assert info is not None
+    assert info.byte_size == 2048
+    assert info.mime_type == "image/jpeg"
+    assert info.etag == '"abc"'
+
+
+async def test_head_object_returns_none_when_the_object_is_missing() -> None:
+    adapter, client = adapter_with(lambda request: httpx.Response(404))
+    try:
+        info = await adapter.head_object(
+            bucket="site-media", object_key="missing.jpg"
+        )
+    finally:
+        await client.aclose()
+
+    assert info is None
+
+
+async def test_head_object_treats_a_400_missing_object_as_missing() -> None:
+    """Supabase sometimes reports a missing object as HTTP 400, statusCode 404."""
+    adapter, client = adapter_with(
+        lambda request: httpx.Response(
+            400,
+            json={
+                "statusCode": "404",
+                "error": "not_found",
+                "message": "Object not found",
+            },
+        )
+    )
+    try:
+        info = await adapter.head_object(
+            bucket="site-media", object_key="missing.jpg"
+        )
+    finally:
+        await client.aclose()
+
+    assert info is None
+
+
+async def test_head_object_error_is_not_treated_as_missing() -> None:
+    adapter, client = adapter_with(lambda request: httpx.Response(500))
+    try:
+        with pytest.raises(StorageUnavailableError):
+            await adapter.head_object(
+                bucket="site-media", object_key="key.jpg"
+            )
+    finally:
+        await client.aclose()
+
+
+async def test_copy_object_identifies_both_buckets() -> None:
     seen: dict[str, Any] = {}
 
     def handler(request: httpx.Request) -> httpx.Response:
         seen["url"] = str(request.url)
         seen["headers"] = dict(request.headers)
         seen["body"] = json.loads(request.content)
-        return httpx.Response(200, json={"message": "Successfully moved"})
+        return httpx.Response(200, json={"message": "Successfully copied"})
 
     adapter, client = adapter_with(handler)
     try:
-        await adapter.move_object(
+        await adapter.copy_object(
             source_bucket="site-media",
             source_key="key.jpg",
             destination_bucket="proof-evidence",
@@ -135,7 +214,7 @@ async def test_move_object_identifies_both_buckets() -> None:
     finally:
         await client.aclose()
 
-    assert seen["url"] == f"{BASE_URL}/storage/v1/object/move"
+    assert seen["url"] == f"{BASE_URL}/storage/v1/object/copy"
     assert seen["headers"]["apikey"] == SECRET
     assert "authorization" not in seen["headers"]
     assert seen["body"] == {
@@ -144,6 +223,52 @@ async def test_move_object_identifies_both_buckets() -> None:
         "destinationBucket": "proof-evidence",
         "destinationKey": "key.jpg",
     }
+
+
+async def test_copy_object_treats_an_existing_destination_as_idempotent() -> None:
+    adapter, client = adapter_with(lambda request: httpx.Response(409))
+    try:
+        await adapter.copy_object(
+            source_bucket="site-media",
+            source_key="key.jpg",
+            destination_bucket="proof-evidence",
+            destination_key="key.jpg",
+        )
+    finally:
+        await client.aclose()
+
+
+async def test_delete_object_posts_the_prefix() -> None:
+    seen: dict[str, Any] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["method"] = request.method
+        seen["url"] = str(request.url)
+        seen["headers"] = dict(request.headers)
+        seen["body"] = json.loads(request.content)
+        return httpx.Response(200, json=[])
+
+    adapter, client = adapter_with(handler)
+    try:
+        await adapter.delete_object(bucket="proof-evidence", object_key="key.pdf")
+    finally:
+        await client.aclose()
+
+    assert seen["method"] == "DELETE"
+    assert seen["url"] == f"{BASE_URL}/storage/v1/object/proof-evidence"
+    assert seen["headers"]["apikey"] == SECRET
+    assert seen["body"] == {"prefixes": ["key.pdf"]}
+
+
+async def test_delete_object_fails_closed_when_the_bucket_is_missing() -> None:
+    adapter, client = adapter_with(lambda request: httpx.Response(404))
+    try:
+        with pytest.raises(StorageUnavailableError):
+            await adapter.delete_object(
+                bucket="proof-evidence", object_key="key.pdf"
+            )
+    finally:
+        await client.aclose()
 
 
 async def test_public_url_is_derived_from_the_project_url() -> None:

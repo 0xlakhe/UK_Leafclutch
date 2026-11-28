@@ -962,7 +962,7 @@ class ProjectAdapter(BaseAdapter):
         version: ProjectVersion,
         payload: dict[str, Any],
     ) -> list[ProjectMedia]:
-        return [
+        rows = [
             ProjectMedia(
                 project_version_id=version.id,
                 media_id=_as_uuid(item["media_id"]),
@@ -971,6 +971,9 @@ class ProjectAdapter(BaseAdapter):
             )
             for item in payload.get("media", [])
         ]
+        # The media-reference trigger locks each media row; a stable order
+        # keeps two concurrent project saves from deadlocking on the same pair.
+        return sorted(rows, key=lambda row: str(row.media_id))
 
     async def validate_version(
         self, session: AsyncSession, identity: Project, version: ProjectVersion

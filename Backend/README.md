@@ -35,7 +35,7 @@ uv run alembic upgrade head
 uv run alembic check
 ```
 
-There are three revisions: initial schema and guards, structural seeds, and the Supabase Auth profile rewrite; the head is `9b7d2e4a6c1f`. Never edit an applied revision.
+There are four revisions: initial schema and guards, structural seeds, the Supabase Auth profile rewrite, and the media-reference guard; the head is `5f1c8a2d7b64`. Never edit an applied revision.
 
 ## Create the first Admin
 

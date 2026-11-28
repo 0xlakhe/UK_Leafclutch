@@ -461,6 +461,131 @@ async def test_complete_records_private_pdf(api, db_session, keypair) -> None:
     assert body["alt_text"] is None
 
 
+async def test_complete_requires_the_uploaded_object(
+    api, db_session, keypair
+) -> None:
+    private_key, _ = keypair
+    _, headers = await staff_headers(db_session, private_key)
+    uploaded = await presign(api, headers)
+    api.storage.objects.pop((uploaded["bucket"], uploaded["object_key"]))
+
+    response = await api.client.post(
+        MEDIA, json=complete_payload(uploaded), headers=headers
+    )
+
+    assert response.status_code == 422
+    assert "object_key" in response.json()["error"]["fields"]
+    assert (
+        await api.session.scalar(
+            text("SELECT count(*) FROM media WHERE object_key = :key"),
+            {"key": uploaded["object_key"]},
+        )
+        == 0
+    )
+
+
+async def test_complete_rejects_a_mismatched_stored_size(
+    api, db_session, keypair
+) -> None:
+    private_key, _ = keypair
+    _, headers = await staff_headers(db_session, private_key)
+    uploaded = await presign(api, headers)
+    api.storage.put_object(
+        uploaded["bucket"], uploaded["object_key"], byte_size=4096
+    )
+
+    response = await api.client.post(
+        MEDIA,
+        json=complete_payload(uploaded, byte_size=1024),
+        headers=headers,
+    )
+
+    assert response.status_code == 422
+    assert "byte_size" in response.json()["error"]["fields"]
+    assert not api.storage.has_object(
+        uploaded["bucket"], uploaded["object_key"]
+    )
+    assert (
+        await api.session.scalar(
+            text("SELECT count(*) FROM media WHERE object_key = :key"),
+            {"key": uploaded["object_key"]},
+        )
+        == 0
+    )
+
+
+async def test_complete_rejects_a_mismatched_stored_type(
+    api, db_session, keypair
+) -> None:
+    private_key, _ = keypair
+    _, headers = await staff_headers(db_session, private_key)
+    uploaded = await presign(api, headers)
+    api.storage.put_object(
+        uploaded["bucket"],
+        uploaded["object_key"],
+        mime_type="image/png",
+        byte_size=1024,
+    )
+
+    response = await api.client.post(
+        MEDIA, json=complete_payload(uploaded), headers=headers
+    )
+
+    assert response.status_code == 422
+    assert "mime_type" in response.json()["error"]["fields"]
+    assert not api.storage.has_object(
+        uploaded["bucket"], uploaded["object_key"]
+    )
+
+
+async def test_complete_fails_closed_when_object_info_is_unavailable(
+    api, db_session, keypair
+) -> None:
+    private_key, _ = keypair
+    _, headers = await staff_headers(db_session, private_key)
+    uploaded = await presign(api, headers)
+    api.storage.fail_next("head_object")
+
+    response = await api.client.post(
+        MEDIA, json=complete_payload(uploaded), headers=headers
+    )
+
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "dependency_unavailable"
+    assert (
+        await api.session.scalar(
+            text("SELECT count(*) FROM media WHERE object_key = :key"),
+            {"key": uploaded["object_key"]},
+        )
+        == 0
+    )
+
+
+async def test_complete_fails_closed_when_a_mismatch_cannot_be_removed(
+    api, db_session, keypair
+) -> None:
+    private_key, _ = keypair
+    _, headers = await staff_headers(db_session, private_key)
+    uploaded = await presign(api, headers)
+    api.storage.put_object(
+        uploaded["bucket"], uploaded["object_key"], byte_size=4096
+    )
+    api.storage.fail_next("delete_object")
+
+    response = await api.client.post(
+        MEDIA, json=complete_payload(uploaded), headers=headers
+    )
+
+    assert response.status_code == 503
+    assert (
+        await api.session.scalar(
+            text("SELECT count(*) FROM media WHERE object_key = :key"),
+            {"key": uploaded["object_key"]},
+        )
+        == 0
+    )
+
+
 async def create_media(
     api,
     headers,
@@ -616,9 +741,12 @@ async def test_public_to_private_moves_the_object_and_changes_bucket(
     assert body["visibility"] == "private"
     assert body["bucket"] == "proof-evidence"
     assert body["alt_text"] == "A project screenshot"
-    assert api.storage.move_calls[-1].source_bucket == "site-media"
-    assert api.storage.move_calls[-1].destination_bucket == "proof-evidence"
-    assert api.storage.move_calls[-1].source_key == media["object_key"]
+    assert api.storage.copy_calls[-1].source_bucket == "site-media"
+    assert api.storage.copy_calls[-1].destination_bucket == "proof-evidence"
+    assert api.storage.copy_calls[-1].source_key == media["object_key"]
+    assert api.storage.delete_calls[-1].bucket == "site-media"
+    assert api.storage.has_object("site-media", media["object_key"]) is False
+    assert api.storage.has_object("proof-evidence", media["object_key"]) is True
 
     signed = await api.client.get(
         f"{MEDIA}/{media['id']}/signed-url", headers=headers
@@ -648,8 +776,462 @@ async def test_private_to_public_moves_the_object_back(
     assert response.status_code == 200, response.text
     assert response.json()["visibility"] == "public"
     assert response.json()["bucket"] == "site-media"
-    assert api.storage.move_calls[-1].source_bucket == "proof-evidence"
-    assert api.storage.move_calls[-1].destination_bucket == "site-media"
+    assert api.storage.copy_calls[-1].source_bucket == "proof-evidence"
+    assert api.storage.copy_calls[-1].destination_bucket == "site-media"
+    assert api.storage.delete_calls[-1].bucket == "proof-evidence"
+    assert api.storage.has_object("site-media", media["object_key"]) is True
+    assert api.storage.has_object("proof-evidence", media["object_key"]) is False
+
+
+async def test_public_to_private_object_info_failure_returns_503(
+    api, db_session, keypair
+) -> None:
+    private_key, _ = keypair
+    _, headers = await staff_headers(db_session, private_key)
+    media = await create_media(api, headers)
+    api.storage.fail_next("head_object")
+
+    response = await api.client.patch(
+        f"{MEDIA}/{media['id']}",
+        json={"visibility": "private"},
+        headers=headers,
+    )
+
+    assert response.status_code == 503
+    row = (
+        await api.session.execute(
+            text(
+                "SELECT visibility, bucket, deleted_at FROM media WHERE id = :id"
+            ),
+            {"id": UUID(media["id"])},
+        )
+    ).one()
+    assert row.visibility == "public"
+    assert row.bucket == "site-media"
+    assert api.storage.has_object("site-media", media["object_key"]) is True
+    assert api.storage.has_object("proof-evidence", media["object_key"]) is False
+
+
+async def test_public_to_private_copy_failure_keeps_the_public_object(
+    api, db_session, keypair
+) -> None:
+    private_key, _ = keypair
+    _, headers = await staff_headers(db_session, private_key)
+    media = await create_media(api, headers)
+    api.storage.fail_next("copy_object")
+
+    response = await api.client.patch(
+        f"{MEDIA}/{media['id']}",
+        json={"visibility": "private"},
+        headers=headers,
+    )
+
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "dependency_unavailable"
+    row = (
+        await api.session.execute(
+            text(
+                "SELECT visibility, bucket, deleted_at FROM media WHERE id = :id"
+            ),
+            {"id": UUID(media["id"])},
+        )
+    ).one()
+    assert row.visibility == "public"
+    assert row.bucket == "site-media"
+    assert row.deleted_at is None
+    assert api.storage.has_object("site-media", media["object_key"]) is True
+    assert api.storage.has_object("proof-evidence", media["object_key"]) is False
+    actions = (
+        await api.session.execute(
+            text(
+                "SELECT action FROM audit_log WHERE entity_type = 'media' "
+                "ORDER BY created_at"
+            )
+        )
+    ).scalars().all()
+    assert actions == ["media.upload"]
+
+
+async def test_public_to_private_delete_failure_discards_the_private_copy(
+    api, db_session, keypair
+) -> None:
+    private_key, _ = keypair
+    _, headers = await staff_headers(db_session, private_key)
+    media = await create_media(api, headers)
+    api.storage.fail_next("delete_object")
+
+    response = await api.client.patch(
+        f"{MEDIA}/{media['id']}",
+        json={"visibility": "private"},
+        headers=headers,
+    )
+
+    assert response.status_code == 503
+    row = (
+        await api.session.execute(
+            text(
+                "SELECT visibility, bucket, deleted_at FROM media WHERE id = :id"
+            ),
+            {"id": UUID(media["id"])},
+        )
+    ).one()
+    assert row.visibility == "public"
+    assert row.bucket == "site-media"
+    assert api.storage.has_object("site-media", media["object_key"]) is True
+    assert api.storage.has_object("proof-evidence", media["object_key"]) is False
+
+
+async def test_public_to_private_commit_failure_restores_the_public_object(
+    api, db_session, keypair, monkeypatch
+) -> None:
+    from app.services import media as media_service
+
+    private_key, _ = keypair
+    _, headers = await staff_headers(db_session, private_key)
+    media = await create_media(api, headers)
+
+    state = {"fail": True}
+
+    async def flaky_commit(session) -> None:
+        if state["fail"]:
+            raise RuntimeError("simulated commit failure")
+        await session.commit()
+
+    monkeypatch.setattr(media_service, "_commit", flaky_commit)
+
+    failed = await api.client.patch(
+        f"{MEDIA}/{media['id']}",
+        json={"visibility": "private"},
+        headers=headers,
+    )
+    assert failed.status_code == 500
+
+    row = (
+        await api.session.execute(
+            text(
+                "SELECT visibility, bucket, deleted_at FROM media WHERE id = :id"
+            ),
+            {"id": UUID(media["id"])},
+        )
+    ).one()
+    assert row.visibility == "public"
+    assert row.bucket == "site-media"
+    assert api.storage.has_object("site-media", media["object_key"]) is True
+    assert api.storage.has_object("proof-evidence", media["object_key"]) is False
+
+    state["fail"] = False
+    retry = await api.client.patch(
+        f"{MEDIA}/{media['id']}",
+        json={"visibility": "private"},
+        headers=headers,
+    )
+    assert retry.status_code == 200, retry.text
+    assert retry.json()["visibility"] == "private"
+    assert api.storage.has_object("site-media", media["object_key"]) is False
+    assert api.storage.has_object("proof-evidence", media["object_key"]) is True
+
+
+async def test_private_to_public_commit_failure_discards_the_public_copy(
+    api, db_session, keypair, monkeypatch
+) -> None:
+    from app.services import media as media_service
+
+    private_key, _ = keypair
+    _, headers = await staff_headers(db_session, private_key)
+    media = await create_media(api, headers)
+    moved = await api.client.patch(
+        f"{MEDIA}/{media['id']}",
+        json={"visibility": "private"},
+        headers=headers,
+    )
+    assert moved.status_code == 200, moved.text
+
+    state = {"fail": True}
+
+    async def flaky_commit(session) -> None:
+        if state["fail"]:
+            raise RuntimeError("simulated commit failure")
+        await session.commit()
+
+    monkeypatch.setattr(media_service, "_commit", flaky_commit)
+
+    failed = await api.client.patch(
+        f"{MEDIA}/{media['id']}",
+        json={"visibility": "public"},
+        headers=headers,
+    )
+    assert failed.status_code == 500
+
+    row = (
+        await api.session.execute(
+            text(
+                "SELECT visibility, bucket, deleted_at FROM media WHERE id = :id"
+            ),
+            {"id": UUID(media["id"])},
+        )
+    ).one()
+    assert row.visibility == "private"
+    assert row.bucket == "proof-evidence"
+    assert api.storage.has_object("site-media", media["object_key"]) is False
+    assert api.storage.has_object("proof-evidence", media["object_key"]) is True
+
+    state["fail"] = False
+    retry = await api.client.patch(
+        f"{MEDIA}/{media['id']}",
+        json={"visibility": "public"},
+        headers=headers,
+    )
+    assert retry.status_code == 200, retry.text
+    assert retry.json()["visibility"] == "public"
+    assert api.storage.has_object("site-media", media["object_key"]) is True
+    assert api.storage.has_object("proof-evidence", media["object_key"]) is False
+
+
+async def test_public_to_private_retry_after_the_public_copy_was_hidden(
+    api, db_session, keypair
+) -> None:
+    private_key, _ = keypair
+    _, headers = await staff_headers(db_session, private_key)
+    media = await create_media(api, headers)
+    await api.storage.copy_object(
+        source_bucket="site-media",
+        source_key=media["object_key"],
+        destination_bucket="proof-evidence",
+        destination_key=media["object_key"],
+    )
+    api.storage.objects.pop(("site-media", media["object_key"]))
+    api.storage.copy_calls.clear()
+
+    response = await api.client.patch(
+        f"{MEDIA}/{media['id']}",
+        json={"visibility": "private"},
+        headers=headers,
+    )
+
+    assert response.status_code == 200, response.text
+    assert api.storage.copy_calls == []
+    assert response.json()["bucket"] == "proof-evidence"
+    assert api.storage.has_object("site-media", media["object_key"]) is False
+    assert api.storage.has_object("proof-evidence", media["object_key"]) is True
+
+
+async def test_private_to_public_retry_after_the_public_copy_was_made(
+    api, db_session, keypair
+) -> None:
+    private_key, _ = keypair
+    _, headers = await staff_headers(db_session, private_key)
+    media = await create_media(api, headers)
+    await api.client.patch(
+        f"{MEDIA}/{media['id']}",
+        json={"visibility": "private"},
+        headers=headers,
+    )
+    await api.storage.copy_object(
+        source_bucket="proof-evidence",
+        source_key=media["object_key"],
+        destination_bucket="site-media",
+        destination_key=media["object_key"],
+    )
+    api.storage.copy_calls.clear()
+
+    response = await api.client.patch(
+        f"{MEDIA}/{media['id']}",
+        json={"visibility": "public"},
+        headers=headers,
+    )
+
+    assert response.status_code == 200, response.text
+    assert api.storage.copy_calls == []
+    assert api.storage.has_object("site-media", media["object_key"]) is True
+    assert api.storage.has_object("proof-evidence", media["object_key"]) is False
+
+
+async def test_public_to_private_commit_success_with_lost_ack_does_not_leak(
+    api, db_session, keypair, monkeypatch
+) -> None:
+    """If the commit lands but the caller sees an error, do not restore public."""
+    from app.services import media as media_service
+
+    private_key, _ = keypair
+    _, headers = await staff_headers(db_session, private_key)
+    media = await create_media(api, headers)
+
+    async def commit_then_fail(session) -> None:
+        await session.commit()
+        raise RuntimeError("simulated lost commit acknowledgement")
+
+    monkeypatch.setattr(media_service, "_commit", commit_then_fail)
+
+    failed = await api.client.patch(
+        f"{MEDIA}/{media['id']}",
+        json={"visibility": "private"},
+        headers=headers,
+    )
+    assert failed.status_code == 500
+
+    row = (
+        await api.session.execute(
+            text(
+                "SELECT visibility, bucket, deleted_at FROM media WHERE id = :id"
+            ),
+            {"id": UUID(media["id"])},
+        )
+    ).one()
+    assert row.visibility == "private"
+    assert row.bucket == "proof-evidence"
+    assert api.storage.has_object("site-media", media["object_key"]) is False
+    assert api.storage.has_object("proof-evidence", media["object_key"]) is True
+
+
+async def test_private_to_public_commit_success_with_lost_ack_keeps_public_copy(
+    api, db_session, keypair, monkeypatch
+) -> None:
+    from app.core.config import get_settings
+    from app.services import media as media_service
+    from app.services.media import REPAIR_OTHER_COPY_REMOVED, repair_media_storage
+
+    private_key, _ = keypair
+    _, headers = await staff_headers(db_session, private_key)
+    media = await create_media(api, headers)
+    await api.client.patch(
+        f"{MEDIA}/{media['id']}",
+        json={"visibility": "private"},
+        headers=headers,
+    )
+
+    async def commit_then_fail(session) -> None:
+        await session.commit()
+        raise RuntimeError("simulated lost commit acknowledgement")
+
+    monkeypatch.setattr(media_service, "_commit", commit_then_fail)
+
+    failed = await api.client.patch(
+        f"{MEDIA}/{media['id']}",
+        json={"visibility": "public"},
+        headers=headers,
+    )
+    assert failed.status_code == 500
+
+    row = (
+        await api.session.execute(
+            text(
+                "SELECT visibility, bucket, deleted_at FROM media WHERE id = :id"
+            ),
+            {"id": UUID(media["id"])},
+        )
+    ).one()
+    assert row.visibility == "public"
+    assert row.bucket == "site-media"
+    assert api.storage.has_object("site-media", media["object_key"]) is True
+
+    outcome = await repair_media_storage(
+        api.session, api.storage, get_settings(), UUID(media["id"])
+    )
+    assert outcome == REPAIR_OTHER_COPY_REMOVED
+    assert api.storage.has_object("proof-evidence", media["object_key"]) is False
+
+
+async def test_private_to_public_keeps_a_repairable_duplicate_when_cleanup_fails(
+    api, db_session, keypair
+) -> None:
+    from app.core.config import get_settings
+    from app.services.media import REPAIR_OTHER_COPY_REMOVED, repair_media_storage
+
+    private_key, _ = keypair
+    _, headers = await staff_headers(db_session, private_key)
+    media = await create_media(api, headers)
+    await api.client.patch(
+        f"{MEDIA}/{media['id']}",
+        json={"visibility": "private"},
+        headers=headers,
+    )
+    api.storage.fail_next("delete_object")
+
+    response = await api.client.patch(
+        f"{MEDIA}/{media['id']}",
+        json={"visibility": "public"},
+        headers=headers,
+    )
+
+    assert response.status_code == 200, response.text
+    assert api.storage.has_object("site-media", media["object_key"]) is True
+    assert api.storage.has_object("proof-evidence", media["object_key"]) is True
+
+    outcome = await repair_media_storage(
+        api.session, api.storage, get_settings(), UUID(media["id"])
+    )
+
+    assert outcome == REPAIR_OTHER_COPY_REMOVED
+    assert api.storage.has_object("site-media", media["object_key"]) is True
+    assert api.storage.has_object("proof-evidence", media["object_key"]) is False
+
+
+async def test_repair_restores_a_public_object_from_the_private_bucket(
+    api, db_session, keypair
+) -> None:
+    from app.core.config import get_settings
+    from app.services.media import REPAIR_RESTORED, repair_media_storage
+
+    private_key, _ = keypair
+    _, headers = await staff_headers(db_session, private_key)
+    media = await create_media(api, headers)
+    api.storage.put_object(
+        "proof-evidence",
+        media["object_key"],
+        mime_type="image/jpeg",
+        byte_size=1024,
+    )
+    api.storage.objects.pop(("site-media", media["object_key"]))
+
+    outcome = await repair_media_storage(
+        api.session, api.storage, get_settings(), UUID(media["id"])
+    )
+
+    assert outcome == REPAIR_RESTORED
+    assert api.storage.has_object("site-media", media["object_key"]) is True
+    assert api.storage.has_object("proof-evidence", media["object_key"]) is False
+
+
+async def test_repair_removes_a_public_copy_of_private_media(
+    api, db_session, keypair
+) -> None:
+    from app.core.config import get_settings
+    from app.services.media import REPAIR_OTHER_COPY_REMOVED, repair_media_storage
+
+    private_key, _ = keypair
+    _, headers = await staff_headers(db_session, private_key)
+    media = await create_media(api, headers)
+    await api.client.patch(
+        f"{MEDIA}/{media['id']}",
+        json={"visibility": "private"},
+        headers=headers,
+    )
+    api.storage.put_object("site-media", media["object_key"])
+
+    outcome = await repair_media_storage(
+        api.session, api.storage, get_settings(), UUID(media["id"])
+    )
+
+    assert outcome == REPAIR_OTHER_COPY_REMOVED
+    assert api.storage.has_object("site-media", media["object_key"]) is False
+
+
+async def test_repair_reports_a_missing_object(
+    api, db_session, keypair
+) -> None:
+    from app.core.config import get_settings
+    from app.services.media import REPAIR_MISSING, repair_media_storage
+
+    private_key, _ = keypair
+    _, headers = await staff_headers(db_session, private_key)
+    media = await create_media(api, headers)
+    api.storage.objects.pop(("site-media", media["object_key"]))
+
+    outcome = await repair_media_storage(
+        api.session, api.storage, get_settings(), UUID(media["id"])
+    )
+
+    assert outcome == REPAIR_MISSING
 
 
 async def test_proof_evidence_can_never_be_made_public(
@@ -677,7 +1259,7 @@ async def test_proof_evidence_can_never_be_made_public(
 
     assert response.status_code == 409
     assert response.json()["error"]["code"] == "media_in_use"
-    assert api.storage.move_calls == []
+    assert api.storage.copy_calls == []
 
     row = await api.session.execute(
         text("SELECT visibility FROM media WHERE id = :id"),
@@ -710,7 +1292,7 @@ async def test_private_pdf_without_approval_cannot_become_public(
 
     assert response.status_code == 409
     assert response.json()["error"]["code"] == "invalid_state"
-    assert api.storage.move_calls == []
+    assert api.storage.copy_calls == []
 
 
 async def test_patch_requires_aal2(api, db_session, keypair) -> None:
@@ -1274,6 +1856,108 @@ async def test_delete_returns_media_in_use_for_page_section_payload(
                     "headline": "Headline",
                     "media_id": media["id"],
                 }
+            ),
+        },
+    )
+
+    response = await api.client.delete(f"{MEDIA}/{media['id']}", headers=headers)
+
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "media_in_use"
+
+
+async def test_delete_returns_media_in_use_for_a_service_icon(
+    api, db_session, keypair
+) -> None:
+    from app.db.ids import uuid7
+
+    private_key, _ = keypair
+    _, headers = await staff_headers(db_session, private_key)
+    media = await create_media(api, headers)
+    category_id, service_id = uuid7(), uuid7()
+    await db_session.execute(
+        text(
+            "INSERT INTO service_categories (id, slug) VALUES (:id, :slug)"
+        ),
+        {"id": category_id, "slug": f"category-{category_id.hex}"},
+    )
+    await db_session.execute(
+        text("INSERT INTO services (id, slug) VALUES (:id, :slug)"),
+        {"id": service_id, "slug": f"service-{service_id.hex}"},
+    )
+    await db_session.execute(
+        text(
+            "INSERT INTO service_versions "
+            "(id, service_id, version_number, service_category_id, "
+            "icon_media_id, title, short_description) "
+            "VALUES (:id, :service, 1, :category, :media, 'Title', 'Summary')"
+        ),
+        {
+            "id": uuid7(),
+            "service": service_id,
+            "category": category_id,
+            "media": UUID(media["id"]),
+        },
+    )
+
+    response = await api.client.delete(f"{MEDIA}/{media['id']}", headers=headers)
+
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "media_in_use"
+
+
+async def test_delete_returns_media_in_use_for_a_product_cover(
+    api, db_session, keypair
+) -> None:
+    from app.db.ids import uuid7
+
+    private_key, _ = keypair
+    _, headers = await staff_headers(db_session, private_key)
+    media = await create_media(api, headers)
+    product_id = uuid7()
+    await db_session.execute(
+        text("INSERT INTO products (id, slug) VALUES (:id, :slug)"),
+        {"id": product_id, "slug": f"product-{product_id.hex}"},
+    )
+    await db_session.execute(
+        text(
+            "INSERT INTO product_versions "
+            "(id, product_id, version_number, cover_media_id, name, summary) "
+            "VALUES (:id, :product, 1, :media, 'Product', 'Summary')"
+        ),
+        {"id": uuid7(), "product": product_id, "media": UUID(media["id"])},
+    )
+
+    response = await api.client.delete(f"{MEDIA}/{media['id']}", headers=headers)
+
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "media_in_use"
+
+
+async def test_delete_returns_media_in_use_for_the_site_social_image(
+    api, db_session, keypair
+) -> None:
+    import json
+
+    from app.db.ids import uuid7
+
+    private_key, _ = keypair
+    _, headers = await staff_headers(db_session, private_key)
+    media = await create_media(api, headers)
+    await db_session.execute(
+        text(
+            "INSERT INTO site_setting_versions "
+            "(id, site_settings_id, version_number, legal_name, "
+            "country_of_incorporation, geographic_address, contact_email, "
+            "seo_defaults) "
+            "SELECT :id, id, 800, 'Leafclutch', 'England and Wales', "
+            "'London', 'hello@example.test', CAST(:seo AS jsonb) "
+            "FROM site_settings LIMIT 1"
+        ),
+        {
+            "id": uuid7(),
+            "seo": json.dumps(
+                {"default_social_image_media_id": media["id"]}
             ),
         },
     )

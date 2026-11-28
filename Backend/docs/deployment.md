@@ -354,7 +354,7 @@ Preferred path (Supabase-managed restore to a new project):
 3. Name it `leafclutch-staging-restore-YYYYMMDD`, confirm the cost and wait for completion. The source project stays available; the new project is independent.
 4. Treat the restored project as staging: restrict dashboard access, do not publish its URL, do not send real email from it and never copy it to development.
 5. Reconfigure what the restore does not carry: Auth Site URL and redirects, SMTP, session/JWT settings, signing keys, API keys, Storage buckets, limits and CORS, Data API off, project settings and integrations. Use the staging values from §10.2–§10.5.
-6. Point the staging FastAPI at the restored project. Run `uv run alembic current` (expect `9b7d2e4a6c1f`) and `uv run alembic check`; both must be clean.
+6. Point the staging FastAPI at the restored project. Run `uv run alembic current` (expect `5f1c8a2d7b64`) and `uv run alembic check`; both must be clean.
 7. Copy the Storage objects from the production second copy, then compare object counts and spot-check one public URL and one private signed URL.
 8. Run the §10.10 smoke checks against staging.
 9. Record the result in §8.3, then delete the restored project or keep it as staging with a documented owner and retention. Do not leave production PII in an unowned project.
@@ -381,7 +381,7 @@ The logical path does not dump `auth` users or Storage objects by default and do
 Verification queries (read-only; run on the restored project):
 
 ```sql
-SELECT version_num FROM alembic_version;                     -- 9b7d2e4a6c1f
+SELECT version_num FROM alembic_version;                     -- 5f1c8a2d7b64
 SELECT count(*) AS app_tables,
        count(*) FILTER (WHERE c.relrowsecurity) AS rls_enabled
 FROM pg_class c
@@ -487,7 +487,7 @@ Legend: **[CODE]**, **[HUMAN]**, **[INFRA]**, **[VERIFY]**.
 - [ ] **[HUMAN]** Copy the **session pooler** URI and prefix the scheme with `postgresql+asyncpg://`. Use the direct connection for Alembic DDL if the pooler refuses DDL. If using the transaction pooler on 6543, append `?prepared_statement_cache_size=0`.
 - [ ] **[HUMAN]** Set `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `SUPABASE_JWKS_URL`, `SUPABASE_JWT_ISSUER`, `SUPABASE_JWT_AUDIENCE=authenticated` and `DATABASE_URL` in the production secret store (§10.6).
 - [ ] **[CODE]** Apply migrations from the release commit: `uv sync --frozen && uv run alembic upgrade head`. On a fresh project this creates the 27 tables, guards, RLS and seeds and adds the `auth.users` foreign key.
-- [ ] **[CODE]** Run `uv run alembic current` (expect `9b7d2e4a6c1f`) and `uv run alembic check` (expect no new operations).
+- [ ] **[CODE]** Run `uv run alembic current` (expect `5f1c8a2d7b64`) and `uv run alembic check` (expect no new operations).
 - [ ] **[HUMAN]** Disable the Data API for the application tables: **Integrations → Data API → Enable Data API off**. Auth and Storage keep working. Verify the publishable key cannot query a table.
 - [ ] **[VERIFY]** Run the RLS and anon checks in §10.9 and record the result.
 - [ ] **[HUMAN]** Configure backups in §8.1 and record the policy, retention and owner. Do not continue to launch without a recent backup.

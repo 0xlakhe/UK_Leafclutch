@@ -39,6 +39,15 @@ class SignedUpload:
     expires_at: datetime
 
 
+@dataclass(frozen=True)
+class ObjectInfo:
+    """The metadata Supabase Storage reports for a stored object."""
+
+    byte_size: int
+    mime_type: str | None
+    etag: str | None = None
+
+
 class StorageAdapter(Protocol):
     async def create_signed_upload(
         self,
@@ -53,7 +62,11 @@ class StorageAdapter(Protocol):
         self, *, bucket: str, object_key: str, expires_in: int
     ) -> str: ...
 
-    async def move_object(
+    async def head_object(
+        self, *, bucket: str, object_key: str
+    ) -> ObjectInfo | None: ...
+
+    async def copy_object(
         self,
         *,
         source_bucket: str,
@@ -61,6 +74,8 @@ class StorageAdapter(Protocol):
         destination_bucket: str,
         destination_key: str,
     ) -> None: ...
+
+    async def delete_object(self, *, bucket: str, object_key: str) -> None: ...
 
     def public_url(self, *, bucket: str, object_key: str) -> str: ...
 
@@ -144,7 +159,41 @@ class SupabaseStorageAdapter:
             raise StorageUnavailableError("signed download creation failed")
         return self._absolute(signed_url)
 
-    async def move_object(
+    async def head_object(
+        self, *, bucket: str, object_key: str
+    ) -> ObjectInfo | None:
+        """Return stored object metadata, or ``None`` when it does not exist.
+
+        A network or Storage error is not "missing": it raises so the caller
+        fails closed instead of registering media whose object state is unknown.
+        """
+        path = (
+            f"/storage/v1/object/{quote(bucket, safe='')}/"
+            f"{quote(object_key, safe='/')}"
+        )
+        response = await self._request("HEAD", path, headers=self.headers())
+        if response.status_code in (400, 404):
+            # Supabase answers a missing object with 404 or with a 400 whose
+            # JSON statusCode is 404. HEAD has no body to read, so both are
+            # treated as missing; the caller still fails closed on any other
+            # error.
+            return None
+        if response.is_error:
+            raise StorageUnavailableError("object info failed")
+        length = response.headers.get("content-length")
+        try:
+            byte_size = int(length) if length is not None else -1
+        except ValueError as exc:
+            raise StorageUnavailableError("object info had no size") from exc
+        if byte_size < 0:
+            raise StorageUnavailableError("object info had no size")
+        return ObjectInfo(
+            byte_size=byte_size,
+            mime_type=response.headers.get("content-type"),
+            etag=response.headers.get("etag"),
+        )
+
+    async def copy_object(
         self,
         *,
         source_bucket: str,
@@ -152,9 +201,14 @@ class SupabaseStorageAdapter:
         destination_bucket: str,
         destination_key: str,
     ) -> None:
+        """Copy server-side; an existing destination is an idempotent retry.
+
+        Media object keys are unique per media row, so a destination that
+        already exists can only be a previous attempt at the same copy.
+        """
         response = await self._request(
             "POST",
-            "/storage/v1/object/move",
+            "/storage/v1/object/copy",
             headers=self.headers(),
             json={
                 "bucketId": source_bucket,
@@ -163,8 +217,28 @@ class SupabaseStorageAdapter:
                 "destinationKey": destination_key,
             },
         )
+        if response.status_code == 409:
+            return
         if response.is_error:
-            raise StorageUnavailableError("object move failed")
+            raise StorageUnavailableError("object copy failed")
+
+    async def delete_object(self, *, bucket: str, object_key: str) -> None:
+        """Delete the object. An error is never treated as a successful delete.
+
+        The multi-object delete endpoint returns HTTP 200 even when the key is
+        absent, so a 404 here means the bucket (or route) is wrong. That must
+        fail closed: silently accepting it during a public-to-private move
+        could leave the public copy readable.
+        """
+        path = f"/storage/v1/object/{quote(bucket, safe='')}"
+        response = await self._request(
+            "DELETE",
+            path,
+            headers=self.headers(content_type="application/json"),
+            json={"prefixes": [object_key]},
+        )
+        if response.is_error:
+            raise StorageUnavailableError("object delete failed")
 
     def public_url(self, *, bucket: str, object_key: str) -> str:
         return (

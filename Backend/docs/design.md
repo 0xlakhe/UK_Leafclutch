@@ -25,7 +25,7 @@ The build starts only when each gate has an approved artifact. No feature implem
 
 | Gate | Artifact | Done when |
 |---|---|---|
-| 0. Data | `Backend/docs/schema.md`, `Backend/docs/adr/` | 27 tables, RLS 27, 50 tests (23 database invariants + 3 payload schema + 1 health + 23 contract), three migrations at head `9b7d2e4a6c1f`. Complete. |
+| 0. Data | `Backend/docs/schema.md`, `Backend/docs/adr/` | 27 tables, RLS 27, four migrations at head `5f1c8a2d7b64`. Complete. |
 | 1. Backend application design | this document | Architecture, API style, security and build order approved. |
 | 2. API contract | `Backend/docs/api.md` plus OpenAPI 3.1 | Every endpoint has request, response, errors, auth and role rules; examples cover the critical success and failure flows in the guide and key OpenAPI operations; the OpenAPI validator and `tests/test_openapi_contract.py` pass. |
 | 3. Operations | `Backend/docs/deployment.md` plus an ADR | Self-hosted FastAPI host, environments, domains, secrets, CI, backups, restore test and monitoring approved. |
@@ -211,7 +211,7 @@ Next.js modules: generated API client, auth/session, admin feature modules, desi
 - HTTPS only, HSTS, CSP, no framing, no MIME sniffing, strict referrer policy; admin and preview noindex.
 - Supabase password hashing and TOTP factors; the BFF owns an HttpOnly session cookie; FastAPI verifies JWTs and never sees a password, TOTP secret or refresh token; hard 12-hour idle boundary from `last_seen_at`; last-Admin protection; BFF failed-login throttle and Supabase auth rate limits.
 - Turnstile, honeypot and a server rate limit on enquiries; validation in the browser and again on the server.
-- Uploads checked for type and size; public alt text required; proof evidence private and signed.
+- Uploads checked for type and size; public alt text required; proof evidence private and signed. Completion verifies the stored size and type; visibility moves copy, commit and remove the old copy with compensation, and `scripts/reconcile_media_storage.py` repairs an interrupted move. Editorial media references are guarded in the database against a concurrent soft delete.
 - Server-only database access; no Supabase Data API; RLS deny-by-default; least-privilege API role.
 - Secrets in environment or secret manager; never in the repository, browser code or logs.
 - Audit log append-only, 12 months, no message contents, note bodies, raw email addresses, hashes, tokens or secrets.

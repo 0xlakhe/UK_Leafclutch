@@ -711,7 +711,7 @@ async def test_public_landing_hides_unapproved_projects(api, db_session) -> None
     screenshot_id = await seed_public_media(db_session, alt_text="Screenshot")
     private_id = await create_private_media(db_session)
     deleted_media_id = await seed_public_media(
-        db_session, alt_text="Deleted screenshot", deleted=True
+        db_session, alt_text="Deleted screenshot"
     )
 
     approved_id, approved_version = await seed_project(
@@ -725,6 +725,10 @@ async def test_public_landing_hides_unapproved_projects(api, db_session) -> None
             ("screenshot", private_id, 2),
             ("screenshot", deleted_media_id, 3),
         ],
+    )
+    await db_session.execute(
+        text("UPDATE media SET deleted_at = now() WHERE id = :id"),
+        {"id": deleted_media_id},
     )
     expired_id, expired_version = await seed_project(
         db_session, title="EXPIRED-PROJECT", order=2
@@ -823,7 +827,7 @@ async def test_public_landing_separates_published_proof_items(api, db_session) -
     await seed_site_settings(db_session)
     logo_media = await seed_public_media(db_session, alt_text="Acme logo")
     deleted_logo_media = await seed_public_media(
-        db_session, alt_text="Deleted logo", deleted=True
+        db_session, alt_text="Deleted logo"
     )
     private_logo_media = await create_private_media(db_session)
 
@@ -878,6 +882,10 @@ async def test_public_landing_separates_published_proof_items(api, db_session) -
         payload={"kind": "logo", "organisation_name": "DELETED-LOGO"},
         media_id=deleted_logo_media,
         order=6,
+    )
+    await db_session.execute(
+        text("UPDATE media SET deleted_at = now() WHERE id = :id"),
+        {"id": deleted_logo_media},
     )
     await seed_proof_item(
         db_session,

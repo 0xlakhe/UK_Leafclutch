@@ -945,6 +945,11 @@ paths:
       x-required-role: Editor/Admin
       x-requires-mfa: true
       summary: Complete an upload with metadata
+      description: |
+        Repeats the type, size and alt-text checks, then verifies the stored
+        object: a missing object, or a stored size or MIME type that differs
+        from the declaration, returns `422 validation_error`. A Storage error
+        returns `503`; the object is removed when it fails verification.
       security:
         - bearerAuth: []
       requestBody:
@@ -968,6 +973,8 @@ paths:
           $ref: '#/components/responses/Conflict'
         '422':
           $ref: '#/components/responses/Validation'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
   /api/v1/admin/media/{id}:
     parameters:
       - $ref: '#/components/parameters/Id'
@@ -997,9 +1004,12 @@ paths:
       x-requires-mfa: true
       summary: Update alt text or visibility
       description: |
-        A visibility change moves the object to the bucket that matches the new
-        visibility, so `bucket` and `visibility` remain consistent. Private
-        media referenced by an approval cannot become public and returns
+        A visibility change copies the object to the bucket that matches the
+        new visibility, commits the row, then removes the old copy; for
+        public-to-private the public copy is removed before the commit, so no
+        public object stays readable behind a private row. A Storage failure
+        returns `503` and is compensated; retries are idempotent. Private media
+        referenced by an approval cannot become public and returns
         `409 media_in_use`; a non-image private object returns
         `409 invalid_state`. A public image must keep non-blank alt text.
       security:
@@ -1039,7 +1049,8 @@ paths:
         approval, a project version, a proof item, a service icon, a product
         cover, a page-section payload or the site SEO social image returns
         `409 media_in_use`; approval evidence also cannot be deleted by the
-        database trigger.
+        database trigger. Every reference insert takes a `FOR SHARE` lock on
+        the media row, so a concurrent version create cannot bypass the check.
       security:
         - bearerAuth: []
       responses:
