@@ -301,7 +301,28 @@ async def update_media(
         if "alt_text" in payload.model_fields_set
         else media.alt_text
     )
-    if new_visibility == media.visibility and new_alt_text == media.alt_text:
+    new_filename = (
+        payload.original_filename
+        if "original_filename" in payload.model_fields_set
+        else media.original_filename
+    )
+    new_width = (
+        payload.width
+        if "width" in payload.model_fields_set
+        else media.width
+    )
+    new_height = (
+        payload.height
+        if "height" in payload.model_fields_set
+        else media.height
+    )
+    if (
+        new_visibility == media.visibility
+        and new_alt_text == media.alt_text
+        and new_filename == media.original_filename
+        and new_width == media.width
+        and new_height == media.height
+    ):
         return _media_response(media, await _uploader_summary(session, media))
 
     if new_visibility == "public":
@@ -313,9 +334,13 @@ async def update_media(
 
     moved = target_bucket != media.bucket
     previous_bucket = media.bucket
+    assert new_filename is not None
     media.alt_text = new_alt_text
     media.visibility = new_visibility
     media.bucket = target_bucket
+    media.original_filename = new_filename
+    media.width = new_width
+    media.height = new_height
     await _flush_media(session)
 
     if moved:

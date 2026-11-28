@@ -940,3 +940,66 @@ async def test_patch_rejects_null_visibility(api, db_session, keypair) -> None:
 
     assert response.status_code == 422
     assert response.json()["error"]["code"] == "validation_error"
+
+
+async def test_patch_updates_technical_metadata(
+    api, db_session, keypair
+) -> None:
+    private_key, _ = keypair
+    _, headers = await staff_headers(db_session, private_key)
+    media = await create_media(api, headers)
+
+    response = await api.client.patch(
+        f"{MEDIA}/{media['id']}",
+        json={
+            "original_filename": "renamed.jpg",
+            "width": 640,
+            "height": 480,
+        },
+        headers=headers,
+    )
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["original_filename"] == "renamed.jpg"
+    assert body["width"] == 640
+    assert body["height"] == 480
+
+    cleared = await api.client.patch(
+        f"{MEDIA}/{media['id']}",
+        json={"width": None, "height": None},
+        headers=headers,
+    )
+    assert cleared.status_code == 200
+    assert cleared.json()["width"] is None
+    assert cleared.json()["height"] is None
+
+    rows = (
+        await api.session.execute(
+            text(
+                "SELECT changes FROM audit_log WHERE entity_type = 'media' "
+                "ORDER BY created_at"
+            )
+        )
+    ).scalars()
+    assert [row for row in rows][-1] == {"visibility": "public"}
+
+
+async def test_patch_rejects_invalid_technical_metadata(
+    api, db_session, keypair
+) -> None:
+    private_key, _ = keypair
+    _, headers = await staff_headers(db_session, private_key)
+    media = await create_media(api, headers)
+
+    for payload in (
+        {"width": 0},
+        {"height": -1},
+        {"original_filename": "../escape.jpg"},
+        {"original_filename": None},
+    ):
+        response = await api.client.patch(
+            f"{MEDIA}/{media['id']}", json=payload, headers=headers
+        )
+        assert response.status_code == 422, payload
+        assert response.json()["error"]["code"] == "validation_error"

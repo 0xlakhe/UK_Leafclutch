@@ -720,6 +720,14 @@ def test_media_contract_covers_upload_visibility_and_signed_urls(spec: dict) -> 
     assert complete_request["allOf"][0]["then"]["required"] == ["alt_text"]
     assert "pattern" in complete_request["properties"]["object_key"]
 
+    assert set(schemas["MediaPatch"]["properties"]) == {
+        "alt_text",
+        "visibility",
+        "original_filename",
+        "width",
+        "height",
+    }
+
     assert set(schemas["SignedUrl"]["required"]) == {"url", "expires_at"}
     assert schemas["SignedUrl"]["properties"]["expires_at"]["type"] == [
         "string",

@@ -2833,6 +2833,8 @@ components:
       description: |
         At least one field. Changing visibility moves the object to the bucket
         that matches the new visibility; proof evidence cannot be made public.
+        `width` and `height` may be set or cleared; `original_filename` cannot
+        be null.
       properties:
         alt_text:
           type: [string, 'null']
@@ -2840,6 +2842,15 @@ components:
         visibility:
           type: string
           enum: [public, private]
+        original_filename:
+          type: string
+          maxLength: 255
+        width:
+          type: [integer, 'null']
+          minimum: 1
+        height:
+          type: [integer, 'null']
+          minimum: 1
     MediaList:
       type: object
       required: [items, next_cursor]

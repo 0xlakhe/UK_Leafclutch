@@ -338,7 +338,7 @@ Upload request: `{filename, mime_type, byte_size, visibility, alt_text?}`. `alt_
 
 Completion repeats the type, size and alt-text checks, then requires the bucket and object key issued for that visibility. A duplicate `(bucket, object_key)` returns `409 invalid_state`. Public media uses its public URL. Private proof evidence is available only through the signed URL endpoint after a session check.
 
-PATCH changes `alt_text` and `visibility`. A visibility change also moves the object to the matching bucket, so `bucket` and `visibility` stay consistent. Private media referenced by an approval is never made public: the request returns `409 media_in_use`, and the database trigger remains the final guard. A non-image private object returns `409 invalid_state` if public visibility is requested; a public image must keep non-blank alt text. Signed URLs accept `expires_in` from 30 to 300 seconds (default 300); `expires_at` is `null` for public media because its URL does not expire.
+PATCH changes `alt_text`, `visibility` and the technical metadata `original_filename`, `width` and `height`; `width` and `height` accept `null` to clear them. A visibility change also moves the object to the matching bucket, so `bucket` and `visibility` stay consistent. Private media referenced by an approval is never made public: the request returns `409 media_in_use`, and the database trigger remains the final guard. A non-image private object returns `409 invalid_state` if public visibility is requested; a public image must keep non-blank alt text. Signed URLs accept `expires_in` from 30 to 300 seconds (default 300); `expires_at` is `null` for public media because its URL does not expire.
 
 Upload limits (initial, configurable):
 

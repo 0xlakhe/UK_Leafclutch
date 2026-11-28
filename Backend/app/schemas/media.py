@@ -109,18 +109,33 @@ class MediaPatch(BaseModel):
 
     alt_text: str | None = Field(default=None, max_length=1000)
     visibility: Visibility | None = None
+    original_filename: str | None = None
+    width: int | None = Field(default=None, gt=0)
+    height: int | None = Field(default=None, gt=0)
 
     @field_validator("alt_text")
     @classmethod
     def clean_alt_text(cls, value: str | None) -> str | None:
         return _clean_alt_text(value)
 
+    @field_validator("original_filename")
+    @classmethod
+    def valid_filename(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return _clean_filename(value)
+
     @model_validator(mode="after")
     def require_a_change(self) -> "MediaPatch":
         if not self.model_fields_set:
-            raise ValueError("Provide alt_text, visibility or both.")
+            raise ValueError("Provide a metadata field to change.")
         if "visibility" in self.model_fields_set and self.visibility is None:
             raise ValueError("Visibility cannot be null.")
+        if (
+            "original_filename" in self.model_fields_set
+            and self.original_filename is None
+        ):
+            raise ValueError("The file name cannot be null.")
         return self
 
 
