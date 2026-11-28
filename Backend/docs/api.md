@@ -15,7 +15,7 @@ Status: draft for review, 28 November 2026.
 - Requests from the BFF that record an auth event FastAPI did not observe carry `X-BFF-Secret`. No CSRF header or CSRF endpoint exists on FastAPI; the BFF protects its own same-origin form posts.
 - Every response carries `X-Request-ID`. Logs and Sentry use it; errors return it. FastAPI writes one completion line per request with the request id, method, path without a query string, status code and duration. Bodies, query strings, headers, email addresses, tokens and secrets are never logged; `/api/v1/auth/invites/{token}` is logged as `{token}`. Unhandled errors log only the request id and exception type.
 - Additive changes are preferred. A removed or renamed field, changed type, or changed auth requirement is a breaking change and needs a new version. No `Idempotency-Key` store exists in Phase 1; publish and approval are guarded by state and unique constraints, and the enquiry form disables double-submit. Add an idempotency table if duplicate enquiries appear.
-- Draft writes use optimistic concurrency: send `If-Match: "<draft_version_id>"` or `expected_version_id` in the body. A stale write returns `409 version_conflict`.
+- Draft writes use optimistic concurrency: when a draft exists, send `If-Match: "<draft_version_id>"` or `expected_version_id` in the body; for a first draft, omit both. A stale write returns `409 version_conflict`.
 
 ## 2. Auth and roles
 
@@ -205,7 +205,7 @@ All admin content routes require a session. Editors may read, create/edit drafts
 | GET    | `/api/v1/admin/content/{collection}`                            | Editor/Admin | `200 {items, next_cursor}` | Filters: `status`, `q`, `category_id`, `kind`.        |
 | POST   | `/api/v1/admin/content/{collection}`                            | Editor/Admin | `201 ContentItemDetail`    | Not for fixed collections. Creates identity + draft.          |
 | GET    | `/api/v1/admin/content/{collection}/{id}`                       | Editor/Admin | `200 ContentItemDetail`    | Includes draft, published and version summary.                |
-| PUT    | `/api/v1/admin/content/{collection}/{id}/draft`                 | Editor/Admin | `200 ContentVersion`       | New immutable version; `If-Match` required.                 |
+| PUT    | `/api/v1/admin/content/{collection}/{id}/draft`                 | Editor/Admin | `200 ContentVersion`       | New immutable version; `If-Match` or `expected_version_id` must match an existing draft, and both are omitted for a first draft. |
 | POST   | `/api/v1/admin/content/{collection}/{id}/submit`                | Editor/Admin | `200 ContentItemDetail`    | Sets `in_review`; rejects an empty draft.                   |
 | POST   | `/api/v1/admin/content/{collection}/{id}/publish`               | Admin        | `200 ContentItemDetail`    | Validates the stored payload, swaps the pointer, audits and revalidates. |
 | POST   | `/api/v1/admin/content/{collection}/{id}/unpublish`             | Admin        | `200 ContentItemDetail`    | Clears published pointer, clones live into a draft, audits and revalidates. |

@@ -2,6 +2,8 @@
 
 Repo-wide rules are in `../AGENTS.md` and `../Backend/AGENTS.md`; read them first. This file adds frontend specifics only.
 
+This Next.js app is a local test harness the owner built to verify the backend and the full user and admin flows. It is not the production frontend and is not part of the handover; the handover is the `Backend/docs/` set. Keep it runnable and tested, but do not treat it as the deliverable.
+
 ## Stack and commands
 
 One Next.js App Router app in this folder, with `/admin` in the same app (D-APP-STRUCTURE). TypeScript strict, Tailwind, ESLint, Vitest and pnpm pinned with `packageManager`.
@@ -42,7 +44,7 @@ Run from `Frontend/`:
 
 ## Admin content UI
 
-- `src/app/admin/(protected)/` holds the shell, `/admin/content`, the dynamic collection list/editor and `/admin/preview/[collection]/[id]`. Media, Approvals, Enquiries, Users and Audit are F5 placeholders; do not start their working screens in F4.
+- `src/app/admin/(protected)/` holds the shell, `/admin/content`, the dynamic collection list/editor, `/admin/preview/[collection]/[id]` and the Media, Approvals, Enquiries, Users and Audit screens.
 - `src/lib/admin/access.ts` is server-only and injects the Supabase access token into `createServerClient`. Never import it, the typed services or `src/lib/api/server.ts` from a client component. `src/lib/admin/boundary.test.ts` enforces the split.
 - `src/lib/admin/collections.ts`, `query.ts`, `payload.ts`, `issue.ts` and `action-state.ts` are shared with the client and must stay free of tokens, server clients, auth runtime imports and direct `fetch`.
 - Server actions call `beginContentAction` before reading `FormData`: same-origin first, then the cached admin profile and Bearer client. `finishAction` handles `401`/`mfa_required` redirects and revalidation. Keep both paths.

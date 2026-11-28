@@ -1,6 +1,6 @@
-# Leafclutch UK frontend
+# Leafclutch UK frontend (local test harness)
 
-Next.js App Router foundation for the public site and the `/admin` panel. Phase 1 is one app, one origin and one design system.
+Next.js App Router foundation for the public site and the `/admin` panel. Phase 1 is one app, one origin and one design system. This app is a local test harness for verifying the backend; it is not the production frontend and not part of the handover.
 
 Status: F0-F6 are complete in code. The public landing page, four legal pages, enquiry form, metadata, sitemap and robots are built; the admin screens cover content, media, approvals, enquiries, users and audit; and F6 adds a Playwright smoke suite against a stub API, a frontend CI workflow, and production security headers with a conservative CSP. Approved copy, brand assets, the Turnstile site key, legal sign-off, a live backend/Supabase pass and the Vercel/Sentry/Plausible/uptime setup are still human-only. See `docs/plan.md` and `docs/auth.md`.
 
@@ -207,7 +207,7 @@ docs/auth.md             BFF auth design and manual Supabase steps
 
 ## Tests
 
-`pnpm test` runs 343 Vitest tests with mocked `fetch` or mocked service functions; no test calls FastAPI or Supabase. Component view tests add `// @vitest-environment jsdom` and use the helpers in `src/test/react.tsx`; `src/test/site.ts` holds neutral public fixtures and `src/test/admin.ts` holds admin fixtures. `src/lib/site/boundary.test.ts` checks the public site for secrets, direct FastAPI calls, client-side server imports and raw HTML injection. `src/lib/admin/boundary.test.ts` checks that no admin client component imports the typed services, server client, auth runtime or token marker. `src/lib/security-headers.test.ts` covers the production/development CSP split and header set.
+`pnpm test` runs 358 Vitest tests with mocked `fetch` or mocked service functions; no test calls FastAPI or Supabase. Component view tests add `// @vitest-environment jsdom` and use the helpers in `src/test/react.tsx`; `src/test/site.ts` holds neutral public fixtures and `src/test/admin.ts` holds admin fixtures. `src/lib/site/boundary.test.ts` checks the public site for secrets, direct FastAPI calls, client-side server imports and raw HTML injection. `src/lib/admin/boundary.test.ts` checks that no admin client component imports the typed services, server client, auth runtime or token marker. `src/lib/security-headers.test.ts` covers the production/development CSP split and header set.
 
 `pnpm test:e2e` runs 12 Playwright smoke tests against `e2e/stub-api.mjs` and a stubbed Turnstile. See "End-to-end smoke suite" above.
 

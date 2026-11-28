@@ -1,13 +1,13 @@
 # Frontend delivery plan
 
-Status: F0-F6 complete in code on `prabesh-00`; F2 manual Supabase verification, the F3 visual/content review, the F4/F5 live backend verification and the F6 deploy steps remain outstanding. This plan covers the Next.js app in `Frontend/`; it does not change the backend plan or contract.
+Status: F0-F6 complete in code on `prabesh-00`; F2 manual Supabase verification, the F3 visual/content review, the F4/F5 live backend verification and the F6 deploy steps remain outstanding. This plan covers the Next.js app in `Frontend/`; it does not change the backend plan or contract. The app is a local test harness for verifying the backend, not the production frontend and not part of the handover.
 
 ## Current baseline
 
 - Backend contract: `Backend/docs/openapi.yaml`, 52 operations.
 - Generated types: `src/lib/api/schema.d.ts` (openapi-typescript 7.13).
 - Service layer: 11 domain modules, one typed function per operation, all returning `ApiResult<T>`.
-- Tests: 343 Vitest tests with React Testing Library and jsdom for component views; mocked `fetch` or mocked service calls, no backend or Supabase calls.
+- Tests: 358 Vitest tests with React Testing Library and jsdom for component views; mocked `fetch` or mocked service calls, no backend or Supabase calls.
 - E2E: 12 Playwright smoke tests against a deterministic stub API; no real backend, Supabase or Turnstile call.
 - CI: `.github/workflows/frontend-ci.yml` runs lint, typecheck, test, api:check and build on changes to `Frontend/` or the backend contract.
 - Security headers: HSTS in production, nosniff, referrer policy, frame denial, permissions policy and a CSP limited to self, Turnstile and the Supabase project origin.

@@ -4,7 +4,7 @@ Repo-wide rules are in `../AGENTS.md`: read that file first. Its skill gate, rou
 
 ## Stack and commands
 
-FastAPI, SQLAlchemy 2.0 async, Alembic, Pydantic v2, uv and PostgreSQL 15+ (tested with 16). The only implemented HTTP route is `/health`; `docs/api.md` and `docs/openapi.yaml` define the Phase 1 contract.
+Phase 1 is implemented. FastAPI, SQLAlchemy 2.0 async, Alembic, Pydantic v2, uv and PostgreSQL 15+ (tested with 16). `docs/openapi.yaml` is the machine-readable contract; `docs/api.md` explains it.
 
 Run from this `Backend/` directory:
 
