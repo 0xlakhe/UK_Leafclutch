@@ -18,9 +18,9 @@ Legend: `[x]` done and proven; `[ ]` not done. A ticket marked **in progress** h
 
 ## Current position
 
-- **Done:** schema and guards, API contract, application design, development Supabase project and migration, environment and keys, first Admin, liveness, error envelope and request IDs, auth foundation (`P1.1`–`P1.4`), admin staff lifecycle (`P1.5`–`P1.7`).
+- **Done:** schema and guards, API contract, application design, development Supabase project and migration, environment and keys, first Admin, liveness and readiness, error envelope and request IDs, structured logging, CI, BFF handoff, auth foundation (`P1.1`–`P1.4`), admin staff lifecycle (`P1.5`–`P1.7`).
 - **In progress:** none.
-- **Next:** P1.8 BFF handoff, then the public content read API (`P2`).
+- **Next:** the public content read API (`P2`).
 - **Resolved:** D-3 (PRD p.26) is closed as placeholder-only — the capability stays because SV-2 is a Must, but nothing is published without management approval and approved content.
 - **Open decisions:** brand and content inputs; production Supabase project in London; BFF implementation and frontend handoff.
 
@@ -37,9 +37,11 @@ Legend: `[x]` done and proven; `[ ]` not done. A ticket marked **in progress** h
 - [x] **P0.7 First Admin** — `prabeshstha24@gmail.com`, display name `test`, confirmed in Supabase Auth, role `Admin` in `public.users`, IDs match, one user only.
 - [x] **P0.8 Liveness** — `GET /health`.
 - [x] **P0.9 Error envelope and request IDs** — contract error shape, `X-Request-ID` on every response and `Cache-Control: no-store` on auth/admin routes; tests in `cd89bcb`.
-- [ ] **P0.10 Structured logging baseline** — request id on every entry, structured fields, no PII, tokens or secrets; test or redaction check.
-- [ ] **P0.11 Readiness** — `GET /health/ready` with a database check and `503` when a dependency is unavailable.
-- [ ] **P0.12 CI** — lint, type check, `pytest`, `alembic check`, OpenAPI validation and secret scanning. Local commands first; GitHub Actions when the branch is pushed.
+- [x] **P0.10 Structured logging baseline** — one completion line per request with request id, method, safe path, status and duration; invite tokens redacted; no bodies, query strings, headers, PII or secrets. Tests in `tests/test_request_logging.py`. Proof: `ee10265`.
+  - JSON log shipping is deferred to P6.3; fields are present in `LogRecord.extra` and the plain-text line.
+- [x] **P0.11 Readiness** — `GET /health/ready` runs a timed `SELECT 1`, returns `{"status":"ready"}` or `503 dependency_unavailable`. Proof: `ee10265`.
+- [x] **P0.12 CI** — GitHub Actions runs Ruff, mypy, pytest against PostgreSQL 16 with the local auth stub, Alembic upgrade/drift check, OpenAPI validation and a gitleaks history scan; no production secrets. Mypy shadow fixed by renaming `app/db/types.py` to `app/db/ids.py`; 38 source files clean. Proof: `ee10265`.
+  - Known gap: the workflow has not run on GitHub because the branch is not pushed; the steps were verified locally. Applied migrations stay excluded from Ruff because they must not be edited.
 
 ## P1 — Auth and staff
 
@@ -54,7 +56,7 @@ Legend: `[x]` done and proven; `[ ]` not done. A ticket marked **in progress** h
   - Known gap: concurrent creates can leave two pending invites for one email; add a partial unique guard or advisory lock before P7.1.
 - [x] **P1.7 Credential and MFA reset** — `POST /admin/users/{id}/password-reset` and `/mfa/reset` through the Supabase Admin API; audit the action; no secrets in responses or logs. Proof: `0b5990a`.
   - Known gap: MFA reset can partially remove factors on a `503`; retry converges. Admin mutation rate limiting is still contract-only.
-- [ ] **P1.8 BFF handoff** — document the BFF environment (`SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `BFF_SHARED_SECRET`, `API_ORIGIN`), the Bearer pass-through, error codes and redirect routes, including `/auth/confirm`, `/admin/reset-password` and `/admin/accept-invite`. Document the invite and recovery link shapes and the requirement to redact invite tokens from access logs and proxies. No `NEXT_PUBLIC_` Supabase key and no FastAPI login, cookie, CSRF or TOTP endpoints.
+- [x] **P1.8 BFF handoff** — `docs/deployment.md` §4.4 documents the BFF environment (`SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `BFF_SHARED_SECRET`, `API_ORIGIN`), HttpOnly cookie ownership, Bearer pass-through, error handling, the three redirect routes, invite/recovery link shapes, and token redaction in logs and proxies. `docs/api.md` cross-references it. Proof: `ee10265`.
 
 ## P2 — Public content API
 
@@ -129,3 +131,4 @@ Public reads return published content only. These slices can use seeded publishe
 | 28 Nov 2026 | P0.9 | Error envelope, `X-Request-ID`, no-store; tests in `cd89bcb` |
 | 28 Nov 2026 | P1.1–P1.4 | Commit `cd89bcb`, 119 tests, 27 auth contract tests, Alembic clean, OpenAPI OK, Ruff clean |
 | 28 Nov 2026 | P1.5–P1.7 | Commit `0b5990a`, 174 tests, 24 contract tests, Alembic clean, OpenAPI OK |
+| 28 Nov 2026 | P0.10–P0.12, P1.8 | Commit `ee10265`, 180 tests, mypy 38 files clean, Ruff clean, gitleaks no leaks, Alembic clean, OpenAPI OK |
