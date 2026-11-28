@@ -25,6 +25,7 @@ Run from `Frontend/`:
 - `src/lib/api/server.ts` and `src/lib/api/bff-audit.ts` import `server-only`. Keep it that way; do not move token or secret access into shared or client modules.
 - `createServerClient` requires an injected Bearer token. Never read a token from a module-level variable or `localStorage`.
 - `createBffClient` uses `X-BFF-Secret`, not a Bearer token. Its only use is `POST /auth/audit`.
+- `src/lib/site/content.ts`, `config.ts`, `seo.ts` and `enquiry-submit.ts` import `server-only`. `src/lib/site/legal.ts`, `links.ts`, `format.ts` and `enquiry-state.ts` are shared with client components and must stay free of server imports.
 - `src/lib/auth/` is server-only except `types.ts`, `form-state.ts` and `supabase-cookie-constants.ts`. Do not import `supabase.ts`, `deps.ts`, `api.ts`, `sign-in.ts`, `mfa.ts`, `invite.ts`, `password-reset.ts`, `guard.ts`, `session.ts`, `admin-session.ts` or `supabase-cookies.ts` from a client component. `boundary.test.ts` enforces this.
 - `src/proxy.ts` refreshes the Supabase session on `/admin/:path*` because a server component cannot write cookies while rendering. Keep its cookie flags in step with `supabase-cookie-constants.ts`.
 
@@ -47,16 +48,39 @@ Run from `Frontend/`:
 - `src/lib/api/services/index.ts` holds `serviceCoverage`. `coverage.test.ts` parses the OpenAPI spec and fails when an operation is missing or the map drifts.
 - Add a service function and its coverage entry together. Do not bypass the typed client with ad-hoc `fetch` calls to FastAPI.
 
+## Public site
+
+- `src/app/(site)/` holds `/`, the four legal routes, `not-found`, `error`, `sitemap.xml` and `robots.txt`. Do not re-add `src/app/page.tsx`; the route group layout owns the public shell.
+- `src/lib/site/content.ts` reads `GET /public/site`, `/public/landing` and `/public/legal/{key}` through `createPublicClient` with no-store. A `404` is an unpublished state; HTTP, network and configuration failures are an unavailable state. Never turn either into a render crash.
+- `src/components/site/` contains structural renderers. `LandingView` keeps the fixed section order, omits empty service/project/proof/testimonial/FAQ groups, and renders only fields present in the published payload. Do not render drafts, admin endpoints or unpublished media.
+- Legal Markdown uses `react-markdown` with `rehype-sanitize` and `skipHtml`. Never add raw HTML injection to the public site; the only allowed exception would need a written decision and an updated boundary test.
+- `src/lib/site/enquiry-state.ts` is shared with the client. `src/app/(site)/enquiry-actions.ts` checks same origin and calls `submitEnquiry`, which validates and uses the typed `createEnquiry` service. The browser never calls FastAPI.
+- The enquiry form handles `201`, `422`, `429` with `Retry-After`, `409 privacy_unavailable`, `409 privacy_notice_changed`, `400 turnstile_failed`, `503` with `details.fallback_email`, and network failure. The consent version comes from `site.privacy_notice`; when absent the form is replaced by an unavailable state. There is no marketing opt-in.
+- Metadata and canonicals use `NEXT_PUBLIC_APP_URL`. The sitemap and robots list fixed public routes only; do not expose admin, auth or status. Do not invent SEO copy or social images.
+- The Turnstile site key is `NEXT_PUBLIC_TURNSTILE_SITE_KEY` and is browser-safe. When it is unset, say so; do not pretend the form can send.
+
 ## Tests
 
 - Vitest runs against mocked `fetch`; tests never call the real backend or Supabase.
+- Component view tests use `// @vitest-environment jsdom` and the helpers in `src/test/react.tsx`; `src/test/site.ts` holds neutral fixtures. Mock `next/link` and client-only widgets at the test boundary.
 - Cover error normalisation, auth header injection, public no-token reads, BFF secret handling and endpoint coverage.
 - Auth tests use a fake Supabase client and mocked backend `fetch`: cookie flags, aal1/aal2 routing, throttle, audit email hash, invite error states, reset callback, CSRF rejection, idle-session handling and the no-token-in-client boundary.
-- A new service or error path needs a test. Keep the suite fast and deterministic.
+- Public site tests cover published, empty, 404 and unavailable states, legal Markdown sanitisation, enquiry validation and the 422/429/503/409/network states, and the no-token/no-secret boundary. A new service or error path needs a test. Keep the suite fast and deterministic.
 
 ## UI standards
 
 - No invented brand assets, prices, client names, logos, figures, testimonials, certifications or marketing claims. Brand tokens and copy are external decisions (D-BRAND, D-HEADER).
 - Public pages are server-rendered and read published content only. Admin UI hides nothing as a security measure: FastAPI checks the role and `aal2` on every request.
 - Meet the accessibility, responsive and UK GDPR rules in the design document and PRD. Legal wording needs human sign-off.
+- Public components use semantic landmarks, labelled fields, announced errors, `focus-visible` styles, 44px minimum targets and reduced-motion handling. Do not introduce sideways scroll between 320px and 1440px.
 - Phase 1 scope is the public landing page, four legal pages, the enquiry form and the admin panel. Do not start Phase 2 routes early.
+
+<!-- BEGIN:nextjs-agent-rules -->
+
+## This is NOT the Next.js you know
+
+This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
+
+This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
+
+<!-- END:nextjs-agent-rules -->

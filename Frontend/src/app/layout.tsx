@@ -6,7 +6,7 @@ export const metadata: Metadata = {
     default: "Leafclutch UK",
     template: "%s | Leafclutch UK",
   },
-  description: "Phase 1 website foundation for Leafclutch UK.",
+  applicationName: "Leafclutch UK",
 };
 
 export default function RootLayout({

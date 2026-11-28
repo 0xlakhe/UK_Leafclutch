@@ -1,14 +1,15 @@
 # Frontend delivery plan
 
-Status: F0, F1 and F2 complete on `prabesh-00`; F2 manual Supabase verification is outstanding. This plan covers the Next.js app in `Frontend/`; it does not change the backend plan or contract.
+Status: F0, F1, F2 and F3 complete on `prabesh-00`; F2 manual Supabase verification and the F3 visual/content review are outstanding. This plan covers the Next.js app in `Frontend/`; it does not change the backend plan or contract.
 
 ## Current baseline
 
 - Backend contract: `Backend/docs/openapi.yaml`, 52 operations.
 - Generated types: `src/lib/api/schema.d.ts` (openapi-typescript 7.13).
 - Service layer: 11 domain modules, one typed function per operation, all returning `ApiResult<T>`.
-- Tests: Vitest, mocked `fetch`, no backend or Supabase calls.
+- Tests: Vitest with React Testing Library and jsdom for component views; mocked `fetch`, no backend or Supabase calls.
 - Status page: `/status`, dynamic, no build-time FastAPI request.
+- Public site: `(site)` route group, landing, four legal pages, sanitised Markdown, enquiry form, metadata, sitemap and robots.
 
 ## F0 - Foundation
 
@@ -67,16 +68,32 @@ Manual verification outstanding:
 
 ## F3 - Public site
 
-Status: Not started.
+Status: Done in code. Approved copy, brand assets and legal sign-off are still outstanding; the responsive checks below need a browser.
 
-- [ ] `(site)` route group and shared layout fed by `GET /public/site`.
-- [ ] Landing sections in fixed order from `GET /public/landing`; omit empty sections, projects without current approval and unpublished content.
-- [ ] Legal pages at the four fixed keys, rendered from sanitised Markdown.
-- [ ] Enquiry form with Turnstile, consent version, validation, rate-limit feedback and the privacy-unavailable state.
-- [ ] 404, metadata, sitemap, robots and structured data.
-- [ ] Responsive and accessibility checks at 320, 375, 768, 1024, 1366 and 1440px.
+- [x] `(site)` route group and shared layout fed by `GET /public/site`.
+- [x] Landing sections in fixed order from `GET /public/landing`; omit empty sections, projects without current approval and unpublished content.
+- [x] Legal pages at the four fixed keys, rendered from sanitised Markdown.
+- [x] Enquiry form with Turnstile, consent version, validation, rate-limit feedback and the privacy-unavailable state.
+- [x] 404, metadata, sitemap and robots. Structured data is deferred until the SEO and brand model is approved.
+- [x] Responsive and accessibility rules implemented: semantic landmarks, labelled fields, error announcement, focus-visible, 44px targets and reduced motion. The browser pass is tracked below.
+
+Implementation notes:
+
+- `src/lib/site/content.ts` is server-only and reads the three public endpoints through `createPublicClient` with no-store. A `404` becomes an honest unpublished state; HTTP and network failures become an unavailable state.
+- `src/components/site/` holds structural renderers. Section order is fixed, empty service/project/proof/testimonial/FAQ groups are omitted, and only fields present in the published payload are rendered.
+- Legal Markdown uses `react-markdown` with `rehype-sanitize`; raw HTML is skipped. No site component uses raw HTML injection.
+- The enquiry server action checks same origin and calls the typed `createEnquiry` service. It handles `201`, `422`, `429` with `Retry-After`, `409 privacy_unavailable`, `409 privacy_notice_changed`, `400 turnstile_failed`, `503` with `details.fallback_email`, and network failure. There is no marketing opt-in.
+- Metadata uses `NEXT_PUBLIC_APP_URL` for canonicals and Open Graph URLs. `/sitemap.xml` and `/robots.txt` list only fixed public routes; admin, auth and status are excluded.
 
 Acceptance: public reads are server-rendered, unpublished content is never rendered, and the enquiry flow handles 422, 429, 503 and network failure states. Blocked on approved copy, brand assets and legal sign-off.
+
+Manual verification outstanding:
+
+- [ ] Review all six breakpoints in a browser for sideways scroll and 44px targets.
+- [ ] Run a keyboard and screen-reader pass on the landing page, legal pages and enquiry form.
+- [ ] Approve landing copy, company details, legal text and the privacy notice version.
+- [ ] Set the real Cloudflare Turnstile site key and test the widget and server-side verification.
+- [ ] Confirm the social image decision; the API exposes an ID but no public URL, so Open Graph images are omitted for now.
 
 ## F4 - Admin content
 

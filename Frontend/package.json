@@ -21,10 +21,15 @@
     "openapi-fetch": "0.17.0",
     "react": "19.3.0",
     "react-dom": "19.3.0",
+    "react-markdown": "10.1.0",
+    "rehype-sanitize": "6.0.0",
     "server-only": "0.0.1"
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.3",
+    "@testing-library/dom": "10.4.2",
+    "@testing-library/jest-dom": "8.0.0",
+    "@testing-library/react": "16.3.3",
     "@types/js-yaml": "^4.0.9",
     "@types/node": "^24.19.4",
     "@types/react": "^19",
@@ -32,6 +37,7 @@
     "eslint": "^9",
     "eslint-config-next": "16.4.6",
     "js-yaml": "^4.1.0",
+    "jsdom": "31.0.1",
     "openapi-typescript": "7.13.0",
     "openapi-typescript-helpers": "0.1.0",
     "tailwindcss": "4.3.3",
