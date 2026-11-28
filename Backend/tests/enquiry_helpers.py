@@ -212,23 +212,32 @@ async def create_outbox(
     attempts: int = 0,
     next_attempt_at: datetime | None = None,
     last_error: str | None = None,
+    sent_at: datetime | None = None,
+    created_at: datetime | None = None,
+    recipient: str = "visitor@example.test",
+    text_body: str = "Body",
 ) -> UUID:
     outbox_id = uuid7()
     await session.execute(
         text(
             "INSERT INTO email_outbox "
             "(id, kind, recipient, subject, text_body, status, attempts, "
-            "next_attempt_at, last_error, enquiry_id) "
-            "VALUES (:id, :kind, 'visitor@example.test', 'Subject', 'Body', "
-            ":status, :attempts, :next_attempt_at, :last_error, :enquiry)"
+            "next_attempt_at, last_error, sent_at, created_at, enquiry_id) "
+            "VALUES (:id, :kind, :recipient, 'Subject', :text_body, "
+            ":status, :attempts, :next_attempt_at, :last_error, :sent_at, "
+            "COALESCE(:created_at, now()), :enquiry)"
         ),
         {
             "id": outbox_id,
             "kind": kind,
+            "recipient": recipient,
+            "text_body": text_body,
             "status": status,
             "attempts": attempts,
             "next_attempt_at": next_attempt_at,
             "last_error": last_error,
+            "sent_at": sent_at,
+            "created_at": created_at,
             "enquiry": enquiry_id,
         },
     )

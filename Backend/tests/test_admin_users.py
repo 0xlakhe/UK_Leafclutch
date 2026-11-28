@@ -26,12 +26,14 @@ async def staff_headers(
     aal: str = "aal2",
     disabled: bool = False,
     last_seen_at: datetime | None = None,
+    mfa_enrolled_at: datetime | None = None,
 ):
     user_id = await create_profile(
         db_session,
         role=role,
         disabled=disabled,
         last_seen_at=last_seen_at or datetime.now(UTC),
+        mfa_enrolled_at=mfa_enrolled_at,
     )
     token = mint_token(private_key, sub=user_id, aal=aal)
     return user_id, bearer(token)

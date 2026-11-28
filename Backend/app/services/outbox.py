@@ -21,6 +21,7 @@ from sqlalchemy import and_, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
+from app.core.observability import capture_permanent_outbox_failure
 from app.models import EmailOutbox, Enquiry
 from app.services.email_templates import (
     RenderedEmail,
@@ -367,6 +368,11 @@ async def deliver_pending(
                         "kind": message.kind,
                         "error_type": type(exc).__name__,
                     },
+                )
+                capture_permanent_outbox_failure(
+                    outbox_id=str(message.id),
+                    kind=message.kind,
+                    error_type=type(exc).__name__,
                 )
             else:
                 retrying += 1

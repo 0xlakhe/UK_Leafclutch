@@ -17,6 +17,7 @@ import asyncio
 import logging
 
 from app.core.config import Settings, get_settings
+from app.core.observability import capture_exception, init_sentry
 from app.db.session import SessionLocal
 from app.services.outbox import (
     DeliveryReport,
@@ -70,6 +71,7 @@ async def run_forever(
         except asyncio.CancelledError:
             raise
         except Exception as exc:  # noqa: BLE001 - keep the worker alive
+            capture_exception(exc)
             logger.error(
                 "email worker pass failed error_type=%s",
                 type(exc).__name__,
@@ -99,6 +101,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO)
+    init_sentry()
     args = parse_args(argv)
     if args.interval < 1:
         raise SystemExit("--interval must be at least 1 second")
@@ -111,6 +114,14 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit(str(exc)) from exc
     except KeyboardInterrupt:
         return 0
+    except Exception as exc:  # noqa: BLE001 - one safe record, then exit non-zero
+        capture_exception(exc)
+        logger.error(
+            "email worker stopped error_type=%s",
+            type(exc).__name__,
+            extra={"event": "email_worker_fatal", "error_type": type(exc).__name__},
+        )
+        return 1
     return 0
 
 

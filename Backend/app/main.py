@@ -3,6 +3,7 @@ from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api.routes.admin_approvals import router as admin_approvals_router
+from app.api.routes.admin_audit import router as admin_audit_router
 from app.api.routes.admin_content import router as admin_content_router
 from app.api.routes.admin_enquiries import router as admin_enquiries_router
 from app.api.routes.admin_media import router as admin_media_router
@@ -18,6 +19,9 @@ from app.core.errors import (
     validation_error_handler,
 )
 from app.core.middleware import request_context_middleware
+from app.core.observability import init_sentry
+
+init_sentry()
 
 app = FastAPI(title="Leafclutch UK backend", docs_url=None, redoc_url=None, openapi_url=None)
 app.middleware("http")(request_context_middleware)
@@ -33,3 +37,4 @@ app.include_router(admin_enquiries_router)
 app.include_router(admin_content_router)
 app.include_router(admin_approvals_router)
 app.include_router(admin_media_router)
+app.include_router(admin_audit_router)

@@ -55,6 +55,10 @@ os.environ["EMAIL_REPLY_TO"] = "hello@example.test"
 os.environ["NEXT_REVALIDATE_URL"] = ""
 os.environ["REVALIDATE_SECRET"] = ""
 
+# Sentry is a safe no-op in tests; no event may leave the process.
+os.environ["SENTRY_DSN"] = ""
+os.environ["SENTRY_ENVIRONMENT"] = "test"
+
 from app.core.config import get_settings  # noqa: E402
 
 if TYPE_CHECKING:

@@ -8,6 +8,7 @@ from fastapi import Request
 from fastapi.responses import JSONResponse
 
 from app.core.errors import error_body
+from app.core.observability import capture_exception
 from app.db.ids import uuid7
 
 logger = logging.getLogger(__name__)
@@ -38,6 +39,7 @@ async def request_context_middleware(request: Request, call_next):
     try:
         response = await call_next(request)
     except Exception as exc:  # noqa: BLE001 - last-resort envelope, no details leak
+        capture_exception(exc, request_id=request_id)
         logger.error(
             "unhandled request error request_id=%s exception_type=%s",
             request_id,

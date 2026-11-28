@@ -96,7 +96,7 @@ Decision **D-AUTH-PROVIDER** is closed: Supabase Auth, not custom credential han
 
 ### 3.4 Background work
 
-The email outbox and retention jobs are not run inside a request. A worker polls `email_outbox` with `FOR UPDATE SKIP LOCKED`, sends through Resend with exponential backoff, and records failures for Sentry. Phase 1 exposes two entry points: `app.workers.email_worker` for the outbox and `app.workers.retention` for the 24-month enquiry hard delete. The self-hosted host must run them as separate processes or scheduled jobs. Audit 12-month retention and outbox purging remain P6.2. No email is sent before the enquiry commit.
+The email outbox and retention jobs are not run inside a request. A worker polls `email_outbox` with `FOR UPDATE SKIP LOCKED`, sends through Resend with exponential backoff, and records failures for Sentry. Phase 1 exposes two entry points: `app.workers.email_worker` for the outbox and `app.workers.retention` for the 24-month enquiry hard delete, 12-month audit deletion under the transaction-local retention exception, and delivered staff invite/recovery link purging. The self-hosted host must run them as separate processes or scheduled jobs. No email is sent before the enquiry commit.
 
 The enquiry rate limiter is an in-process fixed window behind a `RateLimiter` protocol. It is per FastAPI process and is not durable. Cloudflare edge limiting plus a durable store are required in production; D-RATE-LIMIT remains open, and no rate-limit table is added without approval.
 

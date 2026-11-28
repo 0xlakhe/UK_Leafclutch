@@ -260,8 +260,8 @@ There is no `NEXT_PUBLIC_` Supabase key, browser Supabase client or browser data
 | `ENQUIRY_NOTIFY_EMAIL` | No | Enquiry slice | Internal alert mailbox; falls back to `EMAIL_REPLY_TO`. |
 | `ENQUIRY_FALLBACK_EMAIL` | No | Enquiry slice | Direct email shown in `503` responses; falls back to `EMAIL_REPLY_TO`. |
 | `TURNSTILE_SECRET_KEY` | Yes | Enquiry slice | Cloudflare Turnstile. |
-| `SENTRY_DSN` | Yes | Integration slice | Sentry project. |
-| `SENTRY_ENVIRONMENT` | No | Integration slice | `staging` or `production`. |
+| `SENTRY_DSN` | Yes | Observability | Sentry project DSN. Empty is a safe no-op. |
+| `SENTRY_ENVIRONMENT` | No | Observability | `development`, `staging` or `production`; must match the Sentry project environment. |
 | `NEXT_REVALIDATE_URL` | No | Publish slice | Frontend revalidation route. |
 | `REVALIDATE_SECRET` | Yes | Publish slice | Shared with the frontend team. |
 
@@ -281,7 +281,7 @@ Migrations are committed revisions. Never edit an applied migration; add a new r
 
 ## 7. Worker and email retries
 
-The worker polls `email_outbox` with `FOR UPDATE SKIP LOCKED`, sends through Resend, records attempts and backs off on failure. Run it as `uv run python -m app.workers.email_worker --interval 15`, or `--once` from cron. The 24-month enquiry deletion is a separate daily job, `uv run python -m app.workers.retention --once`. Audit 12-month retention and outbox purging remain P6.2. A failed email or backup alerts the named owner.
+The worker polls `email_outbox` with `FOR UPDATE SKIP LOCKED`, sends through Resend, records attempts and backs off on failure. Run it as `uv run python -m app.workers.email_worker --interval 15`, or `--once` from cron. The daily retention job, `uv run python -m app.workers.retention --once`, hard-deletes enquiries older than 24 months, audit rows older than 12 months under the transaction-local `leafclutch.audit_retention = 'on'` exception, and delivered `staff_invite`/`staff_password_reset` outbox rows older than 24 hours. Recent sent rows, pending rows and failed rows stay intact. The pass is idempotent, logs counts only and exits non-zero on an unhandled failure. A failed email, retention pass or backup alerts the named owner.
 
 The worker must run as a separate process, not inside a web request. If the host cannot run a second process, use a scheduled container/job that exits after one drain. The deployment is incomplete until the worker runs.
 
@@ -295,8 +295,26 @@ Staff invites are outbox rows like enquiry mail. A failed invite send is retried
 - Media bucket copied to a second location.
 - Target: lose at most 24 hours and restore within 4 hours.
 - Restore a production backup to staging before launch and after material changes; record the result.
-- Sentry for API errors; uptime checker for `/health` and `/health/ready`; failed jobs alert the named owner.
 - Logs carry request IDs and status but never enquiry contents, note bodies, passwords, email hashes, TOTP secrets, tokens, recovery codes or the BFF shared secret.
+
+### 8.1 Error tracking (Sentry)
+
+The API calls `init_sentry()` when the process imports `app.main`; both workers call it from `main()`. It reads `SENTRY_DSN` and `SENTRY_ENVIRONMENT`.
+
+- An empty or unset `SENTRY_DSN` is a safe no-op: no client is initialised and no helper contacts Sentry. Tests and local development run this way.
+- `SENTRY_ENVIRONMENT` is `development`, `staging` or `production`. Each environment has its own DSN or its own Sentry environment; production events never share an environment with staging.
+- `send_default_pii` is off, request bodies are never attached (`max_request_body_size="never"`), local variables are off and default integrations are limited to FastAPI. The `before_send` hook removes request headers, cookies, query strings and bodies; keeps only the user id; strips tokens, emails, messages, note bodies and other sensitive keys from extras and contexts; redacts the raw invite-token path; and masks email addresses, bearer tokens and `key=value` secrets in remaining strings.
+- The API reports unhandled exceptions with the `X-Request-ID` as a tag. The email worker reports a permanent outbox failure with the outbox id, kind and exception type only, never the recipient or message body; worker fatal errors are reported the same safe way.
+- No event is sent for a handled `APIError`, a validation failure, a retry, or a startup with no DSN.
+
+The production Sentry project, DSN in the secret manager, issue alert rule and named alert owner are human setup actions. Until they are done, the API and workers log safely without error tracking.
+
+### 8.2 Uptime checks and alert owner
+
+- The uptime checker calls `GET /health` every 60 seconds from two regions and alerts after two consecutive failures. `GET /health` is unauthenticated and returns `{"status":"ok"}`.
+- `GET /health/ready` runs `SELECT 1` through the application database session and returns `503 dependency_unavailable` when the database is unavailable. Probe it every five minutes and use it as the deploy gate and load-balancer health check.
+- Alerts go to the backend on-call rota; the initial named owner is the backend lead and is recorded in the runbook before launch. Sentry issue assignment and uptime alerts use the same owner. A database, Resend, Supabase or worker failure that does not trip the HTTP checks is caught by the Sentry issue rule and the retention/email worker exit status.
+- The uptime monitor, alert destination and production DSN are created by a human in the provider dashboard; they are not application code. The checker must not send query strings, headers or tokens, and must not probe authenticated routes.
 
 ## 9. DNS, TLS and email
 
@@ -316,7 +334,7 @@ Staff invites are outbox rows like enquiry mail. A failed invite send is retried
 6. Run `uv sync --frozen`, `uv run alembic upgrade head` and check `/health` and `/health/ready`.
 7. Create the first Admin; sign in through the BFF and enrol TOTP.
 8. Start the API and worker under systemd or Docker; confirm `/health` and `/health/ready`.
-9. Add Resend, Turnstile, Sentry and Storage values when their slices begin.
+9. Add Resend, Turnstile, Sentry and Storage values when their slices begin; set `SENTRY_ENVIRONMENT` to `staging` or `production` alongside the DSN.
 10. Ask the frontend team to configure the BFF from §4.4: set `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `BFF_SHARED_SECRET` and `API_ORIGIN`, add the three redirect routes to Supabase, and verify `Authorization` pass-through and token redaction.
 11. Run a backup/restore to staging before launch.
 
@@ -331,7 +349,7 @@ Staff invites are outbox rows like enquiry mail. A failed invite send is retried
 | Confirm Admin API `POST /admin/users` still works with public sign-ups disabled | Team | First Admin/invite smoke test |
 | Resend domain verification, SMTP credentials and keys | Team | Enquiry slice |
 | Turnstile keys | Team | Enquiry slice |
-| Sentry project and alert owner | Team | Integration slice |
+| Sentry project, DSN, issue alert rule and uptime monitor | Backend lead | Staging deploy |
 | CI runner and deploy secrets | Team | First deploy |
 | Backup/PITR plan and restore test | Team | Launch |
 | Named owners for content, enquiries, privacy and alerts | Management | Launch |

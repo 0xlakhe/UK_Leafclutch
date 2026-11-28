@@ -1,6 +1,6 @@
 # Leafclutch UK backend — Phase 1 foundation
 
-FastAPI, SQLAlchemy 2.0 async, Alembic and Pydantic v2. The auth foundation, public content reads and the enquiry slice are implemented: Supabase ES256/JWKS bearer verification, the auth and admin user endpoints, published-only public content, `POST /api/v1/public/enquiries`, the Admin enquiry endpoints, the Resend outbox worker and the 24-month enquiry retention job. `GET /health` remains the liveness route; the rest of the Phase 1 contract for admin content is in [`docs/api.md`](docs/api.md) and [`docs/openapi.yaml`](docs/openapi.yaml). Supabase Auth is the staff identity provider; the Next.js BFF owns sign-in, TOTP, reset and its own HttpOnly session cookie, and FastAPI verifies Bearer JWTs. See [`docs/schema.md`](docs/schema.md) for the schema contract and [`docs/deployment.md`](docs/deployment.md) for the self-hosted FastAPI and Supabase setup.
+FastAPI, SQLAlchemy 2.0 async, Alembic and Pydantic v2. The backend slices through P6.3 are implemented: Supabase ES256/JWKS bearer verification, the auth and admin user endpoints, published-only public content, `POST /api/v1/public/enquiries`, the Admin enquiry, content, media, project, proof, approval and product endpoints, the Admin audit read, the Resend outbox and retention workers, and Sentry error tracking. The contract is in [`docs/api.md`](docs/api.md) and [`docs/openapi.yaml`](docs/openapi.yaml); `GET /health` and `GET /health/ready` are the operational routes. Supabase Auth is the staff identity provider; the Next.js BFF owns sign-in, TOTP, reset and its own HttpOnly session cookie, and FastAPI verifies Bearer JWTs. See [`docs/schema.md`](docs/schema.md) for the schema contract and [`docs/deployment.md`](docs/deployment.md) for the self-hosted FastAPI and Supabase setup.
 
 Approved stack deviation: FastAPI with SQLAlchemy and Alembic replaces PRD §9's Next.js route handlers and Prisma. No other stack change is approved; Next.js remains the frontend and Supabase remains Postgres, Storage and Auth.
 
@@ -59,13 +59,13 @@ uv run python -m app.workers.email_worker --interval 15
 uv run python -m app.workers.email_worker --once
 ```
 
-The 24-month enquiry hard delete is a separate daily job:
+The daily retention job hard-deletes enquiries older than 24 months, audit rows older than 12 months under the transaction-local retention exception, and delivered staff invite/password-reset links after 24 hours:
 
 ```bash
 uv run python -m app.workers.retention --once
 ```
 
-Both use `DATABASE_URL`, `RESEND_API_KEY` and `EMAIL_FROM` from the environment. Tests inject fake senders and never call Resend, Turnstile or Supabase. The enquiry rate limiter is in-process in Phase 1 and therefore per worker process; Cloudflare edge limiting plus a durable store are required in production.
+The API, email worker and retention job use `DATABASE_URL`. The email worker also needs `RESEND_API_KEY` and `EMAIL_FROM`. `SENTRY_DSN` is optional: when it is empty, error tracking is a safe no-op; when set, `SENTRY_ENVIRONMENT` labels the environment. Tests inject fake senders and never call Resend, Turnstile, Sentry or Supabase. The enquiry rate limiter is in-process in Phase 1 and therefore per worker process; Cloudflare edge limiting plus a durable store are required in production.
 
 ## Layout
 
@@ -79,6 +79,6 @@ Both use `DATABASE_URL`, `RESEND_API_KEY` and `EMAIL_FROM` from the environment.
 - `app/schemas/content.py`: strict section/proof JSONB unions and settings JSON models.
 - `app/db/public_reads.py`: canonical approval-aware public project/proof SQL.
 - `migrations/versions/`: schema/guards, structural identity seeds and the Supabase Auth profile rewrite.
-- `tests/`: health, payload validation, auth (JWKS verifier, session, audit, invites) and real-Postgres invariant proofs.
+- `tests/`: health, payload validation, auth (JWKS verifier, session, audit, invites), the Admin audit read, retention, Sentry redaction and real-Postgres invariant proofs.
 
 This backend is tracked in the `UK_Leafclutch` repository under `Backend/`.

@@ -1539,6 +1539,17 @@ paths:
       x-required-role: Admin
       x-requires-mfa: true
       summary: Read the append-only audit log
+      description: |
+        Newest first by `created_at, id`. Requires Admin and `aal2`.
+
+        The result is always bounded to the 12-month retention window; a `from`
+        date earlier than the window is clamped to its start. `from` and `to`
+        are inclusive UTC dates. Entries carry action, entity metadata, the
+        actor summary and timestamps only. Stored IP addresses and user agents
+        are not returned. Hash-, token-, secret-, email- and note-shaped keys in
+        `changes` are replaced with `[Filtered]`, and email addresses or bearer
+        tokens in `summary` are masked. Message contents, note bodies, raw email
+        addresses, tokens and secrets are never returned.
       security:
         - bearerAuth: []
       parameters:
@@ -1546,31 +1557,37 @@ paths:
         - $ref: '#/components/parameters/Limit'
         - name: actor_id
           in: query
+          description: Filter by the staff actor id.
           schema:
             type: string
             format: uuid
         - name: entity_type
           in: query
+          description: Exact entity type, such as `enquiry` or `faq`.
           schema:
             type: string
+            maxLength: 100
         - name: entity_id
           in: query
+          description: Filter by the affected entity id.
           schema:
             type: string
             format: uuid
         - name: from
           in: query
+          description: Inclusive UTC start date; clamped to the retention window.
           schema:
             type: string
             format: date
         - name: to
           in: query
+          description: Inclusive UTC end date.
           schema:
             type: string
             format: date
       responses:
         '200':
-          description: Audit entries.
+          description: Audit entries within the 12-month window.
           content:
             application/json:
               schema:
@@ -1579,6 +1596,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/Validation'
   /api/v1/admin/preview/{collection}/{id}:
     parameters:
       - $ref: '#/components/parameters/Collection'
@@ -2944,12 +2963,26 @@ components:
           type: [string, 'null']
     AuditEntry:
       type: object
-      required: [id, action, entity_type, summary, created_at]
+      description: |
+        Audit metadata only. Message contents, note bodies, raw email
+        addresses, tokens, secrets, stored IP addresses and user agents are
+        never returned. Sensitive `changes` keys are replaced with
+        `[Filtered]` as a defensive boundary.
+      required:
+        - id
+        - actor
+        - action
+        - entity_type
+        - entity_id
+        - summary
+        - changes
+        - created_at
       properties:
         id:
           type: string
           format: uuid
         actor:
+          description: The staff actor summary, or null for a BFF/system event.
           oneOf:
             - $ref: '#/components/schemas/UserSummary'
             - type: 'null'
@@ -2962,13 +2995,11 @@ components:
           format: uuid
         summary:
           type: string
+          description: Metadata summary; never message or note contents.
         changes:
           type: object
+          description: Metadata changes; never message or note contents.
           additionalProperties: true
-        ip_address:
-          type: [string, 'null']
-        user_agent:
-          type: [string, 'null']
         created_at:
           type: string
           format: date-time

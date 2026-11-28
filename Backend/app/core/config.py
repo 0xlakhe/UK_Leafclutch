@@ -45,6 +45,11 @@ class Settings(BaseSettings):
     next_revalidate_url: str | None = None
     revalidate_secret: str | None = None
 
+    # Error tracking. An empty DSN makes Sentry a safe no-op; the environment
+    # is the Sentry environment name (development, staging or production).
+    sentry_dsn: str | None = None
+    sentry_environment: str = "development"
+
 
 @lru_cache
 def get_settings() -> Settings:

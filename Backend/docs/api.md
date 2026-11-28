@@ -401,6 +401,10 @@ Resending an unexpired invite rotates its token (only the hash is stored) and ke
 | ------ | ----------------------- | ----- | ---------------------------- | ------------------------------------------------------------------------------------------------------ |
 | GET    | `/api/v1/admin/audit` | Admin | `200 {items, next_cursor}` | Filters `actor_id`, `entity_type`, `entity_id`, `from`, `to`; read-only; 12-month retention. |
 
+`GET /admin/audit` requires `aal2` and the Admin role. Items are newest first by `created_at, id` and use the usual opaque cursor. `from` and `to` are inclusive UTC dates on `created_at`; `from` after `to` returns `422 validation_error`. The read is always bounded to the 12-month retention window, so a `from` earlier than the window is clamped to its start and no older row is ever returned.
+
+Each item is `{id, actor, action, entity_type, entity_id, summary, changes, created_at}`; `actor` is `{id, name}` or null and `changes` is a JSON object. The stored `ip_address` and `user_agent` are kept for direct security investigation but are not returned by the read. As a defensive boundary, hash-, token-, secret-, email- and note-shaped keys are replaced with `[Filtered]` and email addresses or bearer tokens in `summary` are masked before the response is built. Responses are `Cache-Control: no-store` and `X-Robots-Tag: noindex`.
+
 Audit `action` vocabulary (append-only; new actions are additive):
 
 | Action | When |
