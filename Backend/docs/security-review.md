@@ -14,7 +14,7 @@ Method: code reading against the Phase 1 bar in `docs/design.md` §7 and `AGENTS
 | Role and `aal2` gates | **Pass**: every admin route resolves a staff profile from `public.users`, requires `aal2`, and applies Admin/Editor rules; tests cover 401/403/`mfa_required`. |
 | Last-Admin protection | **Pass**: service pre-check plus `protect_users` database trigger; tests cover disable, demote and delete. |
 | Invite-token handling and log redaction | **Pass**: only the SHA-256 hash is stored; every invite path except the exact `/accept` route is redacted in logs; proxy access-log configuration remains operator setup. |
-| Audit redaction and append-only | **Pass**: append-only trigger, write-time sanitisation in `record_audit` and the same filter again on the admin read. |
+| Audit redaction and append-only | **Pass**: append-only trigger, write-time sanitisation with the structured failed-sign-in hash preserved, and the admin read hides it. |
 | Secret handling | **Pass in the repository**: `.env` gitignored, mode 600, no leaks in the full history. Production secret-manager placement is an open infrastructure step. |
 | Rate limiting | **Gap**: the enquiry limiter is in-process; `POST /auth/audit` and admin mutations are documented as rate-limited but are not. This is a contract and defence-in-depth gap. |
 | Storage consistency | **Gap**: object move happens before the database commit, completion trusts client metadata, and bucket policies/CORS are human setup. |
@@ -83,7 +83,7 @@ No **Critical** finding was identified. The highest-risk items are the unprovisi
 
 ### L-1 Audit redaction was read-time only
 
-**Fixed in P7.1a:** `record_audit` now applies `_redact_text` and `_redact_metadata` before insert, and the admin read keeps the same filter as defence in depth. Sensitive keys and email, bearer-token, hash and `key=value` values are filtered, while ids, roles, dates, counts and status metadata are preserved. `tests/test_audit_write_redaction.py` and `tests/test_auth_audit.py` assert that emails, bearer tokens, hashes, passwords, message and note bodies and secret keys are not persisted.
+**Fixed in P7.1a:** `record_audit` now applies `_redact_text` and `_redact_metadata` before insert. Sensitive keys and email, bearer-token, non-email hash and `key=value` values are filtered, while ids, roles, dates, counts and status metadata are preserved. A structured `email_hash` that is exactly a 64-character lowercase SHA-256 digest is stored on write so failed sign-in rows retain their correlation value; the admin read still filters `email_hash` and direct database access remains the investigation boundary. `tests/test_audit_write_redaction.py` and `tests/test_auth_audit.py` assert the stored digest, the filtered raw email and the filtered invalid hashes, passwords, message and note bodies and secret keys.
 
 ### L-2 Invite-token redaction edge
 
@@ -159,7 +159,7 @@ Residual: the last-Admin trigger locks another Admin row, so two simultaneous cr
 - **Configuration:** `app/core/config.py` reads secrets from the environment or `.env`. Production must not ship `.env`; use the secret manager or a root-owned `EnvironmentFile` (§10.6). `SUPABASE_SECRET_KEY` is used only server-side for the Admin API and Storage, never returned to the browser or BFF.
 - **Logs:** one completion line per request with `request_id`, method, safe path, status and duration; query strings, headers and bodies are never logged. Every `/api/v1/auth/invites/` path except the exact `/accept` route is redacted, including malformed forms. `--no-access-log` is required.
 - **Sentry:** `send_default_pii=False`, no request bodies, no local variables, FastAPI-only integration; `before_send` removes headers, cookies, query strings, bodies, email addresses, bearer tokens and `key=value` secrets and keeps only the user id. Tests in `tests/test_observability.py`.
-- **Audit:** append-only trigger; only the retention job can delete, under `SET LOCAL leafclutch.audit_retention = 'on'` and older than 12 months. `record_audit` filters sensitive keys and values before insert and the admin read repeats the filter. Audit rows contain no enquiry message, note body, email, hash, password, TOTP secret or token.
+- **Audit:** append-only trigger; only the retention job can delete, under `SET LOCAL leafclutch.audit_retention = 'on'` and older than 12 months. `record_audit` filters sensitive keys and values before insert, except a structured `email_hash` that is exactly a lowercase 64-character SHA-256 digest. That digest remains available to direct database investigation for failed sign-in correlation; the admin read hides it. Audit rows contain no enquiry message, note body, raw email, other hash, password, TOTP secret or token.
 - **Email/outbox:** raw invite and recovery links are stored in `email_outbox.text_body` until delivery, then purged after 24 hours if delivered or after seven days if permanently failed. Pending rows stay for the worker. Logs and Sentry report outbox ids, kinds and exception types only.
 - **Error envelope:** `APIError`, validation, HTTP and unhandled exceptions all return `{error: {code, message, request_id}}`; a 500 exposes no exception, SQL or stack trace. `tests/test_request_logging.py` covers the unhandled path.
 

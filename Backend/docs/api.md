@@ -127,7 +127,7 @@ The `user` shape is `{id, name, email, role, mfa_enrolled_at, last_sign_in_at, l
 - `sign_out` after the BFF clears the Supabase session; maps to `auth.sign_out`.
 - `password_reset` when the user requests a self-service reset; maps to `auth.password_reset`.
 
-A successful sign-in is recorded by `POST /auth/session`, not by this endpoint. An Admin-initiated password reset is recorded by the Admin endpoint. `email_hash` is the SHA-256 hex of the trimmed, lowercased email. The audit row stores the hash, never the raw email. The endpoint is rate-limited and only callable with the BFF secret.
+A successful sign-in is recorded by `POST /auth/session`, not by this endpoint. An Admin-initiated password reset is recorded by the Admin endpoint. `email_hash` is the SHA-256 hex of the trimmed, lowercased email. The audit row stores the structured hash, never the raw email; the admin audit read filters `email_hash` from its response, so direct database access is the investigation boundary. The endpoint is rate-limited and only callable with the BFF secret.
 
 Failed-login throttle: the BFF allows 5 failed password attempts per 15 minutes per email+IP, then applies a 15-minute backoff/lock for that pair. Supabase's built-in sign-in and verification limits also apply. There is no FastAPI lock table; every failure is audited through `POST /auth/audit` with the email hash and optional IP/user agent. This implements PRD AD-10 without a second credential store.
 
@@ -403,7 +403,7 @@ Resending an unexpired invite rotates its token (only the hash is stored) and ke
 
 `GET /admin/audit` requires `aal2` and the Admin role. Items are newest first by `created_at, id` and use the usual opaque cursor. `from` and `to` are inclusive UTC dates on `created_at`; `from` after `to` returns `422 validation_error`. The read is always bounded to the 12-month retention window, so a `from` earlier than the window is clamped to its start and no older row is ever returned.
 
-Each item is `{id, actor, action, entity_type, entity_id, summary, changes, created_at}`; `actor` is `{id, name}` or null and `changes` is a JSON object. The stored `ip_address` and `user_agent` are kept for direct security investigation but are not returned by the read. `record_audit` filters `summary` and `changes` before insert: hash-, token-, secret-, email-, message- and note-shaped keys become `[Filtered]`, and email addresses, bearer tokens, hashes and `key=value` secrets in text are masked. Ids, roles, dates, counts and status metadata are preserved. The admin read applies the same filter again as defence in depth. Responses are `Cache-Control: no-store` and `X-Robots-Tag: noindex`.
+Each item is `{id, actor, action, entity_type, entity_id, summary, changes, created_at}`; `actor` is `{id, name}` or null and `changes` is a JSON object. The stored `ip_address` and `user_agent` are kept for direct security investigation but are not returned by the read. `record_audit` filters `summary` and `changes` before insert: token-, secret-, email-, message- and note-shaped keys become `[Filtered]`, and email addresses, bearer tokens, non-email hashes and `key=value` secrets in text are masked. A structured `email_hash` that is exactly a 64-character lowercase SHA-256 hex digest is preserved on write for failed sign-in correlation; the admin read still filters it. Ids, roles, dates, counts and status metadata are preserved. Responses are `Cache-Control: no-store` and `X-Robots-Tag: noindex`.
 
 Audit `action` vocabulary (append-only; new actions are additive):
 

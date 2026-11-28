@@ -37,6 +37,8 @@ async def test_record_audit_redacts_sensitive_values_before_insert(
             "secret_key": "sb_secret_value",
             "detail": f"Bearer abc.def and contact {raw_email}",
             "digest": "f" * 64,
+            "nested_upper": {"email_hash": "A" * 64},
+            "nested_short": {"email_hash": "a" * 63},
             "role": "Editor",
             "status": "New",
             "count": 3,
@@ -67,7 +69,6 @@ async def test_record_audit_redacts_sensitive_values_before_insert(
     for key in (
         "email",
         "token",
-        "email_hash",
         "password",
         "message",
         "note_body",
@@ -76,6 +77,14 @@ async def test_record_audit_redacts_sensitive_values_before_insert(
     ):
         assert changes[key] == "[Filtered]", key
     assert changes["detail"] == "Bearer [Filtered] and contact [Filtered]"
+
+    # The structured failed-sign-in hash stays available to direct DB readers;
+    # a raw email in the same changes object is still filtered.
+    assert changes["email_hash"] == digest
+    assert changes["email"] == "[Filtered]"
+    assert changes["nested_upper"] == {"email_hash": "[Filtered]"}
+    assert changes["nested_short"] == {"email_hash": "[Filtered]"}
+    assert raw_email not in row.changes
 
     # Ids, roles, dates, counts and status metadata stay usable.
     assert changes["role"] == "Editor"

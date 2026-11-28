@@ -2,8 +2,10 @@
 
 Callers pass only metadata, and ``record_audit`` applies the same sensitive-key
 and value filter as the admin read before inserting. Raw emails, message and
-note bodies, tokens, passwords, hashes, TOTP secrets and recovery codes are
-never persisted. The admin read keeps the filter as defence in depth and is
+note bodies, tokens, passwords, non-email hashes, TOTP secrets and recovery
+codes are never persisted. A structured ``email_hash`` that is exactly a
+lowercase 64-character SHA-256 digest is kept on write so failed sign-in rows
+retain their correlation value; the admin read still hides it. The read is
 always limited to the last 12 months; the retention job is the only code
 allowed to delete audit rows, under the transaction-local
 ``leafclutch.audit_retention`` exception.
@@ -44,6 +46,7 @@ _SENSITIVE_METADATA_KEY_PARTS = (
 _EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 _BEARER = re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]+")
 _HASH = re.compile(r"\b[0-9a-fA-F]{32,}\b")
+_EMAIL_HASH_DIGEST = re.compile(r"^[a-f0-9]{64}$")
 _KEY_VALUE_SECRET = re.compile(
     r"(?i)\b(password|passwd|secret|token|api[_-]?key|authorization|"
     r"email|recipient)\s*=\s*[^&\s,;]+"
@@ -68,16 +71,35 @@ def _is_sensitive_metadata_key(key: str) -> bool:
     return any(part in lowered for part in _SENSITIVE_METADATA_KEY_PARTS)
 
 
-def _redact_metadata(value: Any, *, key: str | None = None) -> Any:
+def _redact_metadata(
+    value: Any, *, key: str | None = None, preserve_email_hash: bool = False
+) -> Any:
+    if (
+        key is not None
+        and preserve_email_hash
+        and key.lower() == "email_hash"
+        and isinstance(value, str)
+        and _EMAIL_HASH_DIGEST.fullmatch(value)
+    ):
+        # Failed sign-in correlation needs the structured digest on write. The
+        # admin read still filters it; direct database access is the boundary.
+        return value
     if key is not None and _is_sensitive_metadata_key(key):
         return _REDACTED
     if isinstance(value, dict):
         return {
-            item_key: _redact_metadata(item_value, key=str(item_key))
+            item_key: _redact_metadata(
+                item_value,
+                key=str(item_key),
+                preserve_email_hash=preserve_email_hash,
+            )
             for item_key, item_value in value.items()
         }
     if isinstance(value, (list, tuple)):
-        return [_redact_metadata(item) for item in value]
+        return [
+            _redact_metadata(item, preserve_email_hash=preserve_email_hash)
+            for item in value
+        ]
     if isinstance(value, str):
         return _redact_text(value)
     return value
@@ -107,7 +129,7 @@ async def record_audit(
         entity_id=entity_id,
         actor_user_id=actor_user_id,
         summary=_redact_text(summary),
-        changes=_redact_metadata(changes or {}),
+        changes=_redact_metadata(changes or {}, preserve_email_hash=True),
         ip_address=ip_address,
         user_agent=user_agent,
     )
