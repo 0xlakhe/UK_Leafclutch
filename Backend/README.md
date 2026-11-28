@@ -1,6 +1,6 @@
 # Leafclutch UK backend — Phase 1 foundation
 
-FastAPI, SQLAlchemy 2.0 async, Alembic and Pydantic v2. The backend slices through P6.3 are implemented: Supabase ES256/JWKS bearer verification, the auth and admin user endpoints, published-only public content, `POST /api/v1/public/enquiries`, the Admin enquiry, content, media, project, proof, approval and product endpoints, the Admin audit read, the Resend outbox and retention workers, and Sentry error tracking. The contract is in [`docs/api.md`](docs/api.md) and [`docs/openapi.yaml`](docs/openapi.yaml); `GET /health` and `GET /health/ready` are the operational routes. Supabase Auth is the staff identity provider; the Next.js BFF owns sign-in, TOTP, reset and its own HttpOnly session cookie, and FastAPI verifies Bearer JWTs. See [`docs/schema.md`](docs/schema.md) for the schema contract and [`docs/deployment.md`](docs/deployment.md) for the self-hosted FastAPI and Supabase setup.
+FastAPI, SQLAlchemy 2.0 async, Alembic and Pydantic v2. The backend slices through P6.3 are implemented: Supabase ES256/JWKS bearer verification, the auth and admin user endpoints, published-only public content, `POST /api/v1/public/enquiries`, the Admin enquiry, content, media, project, proof, approval and product endpoints, the Admin audit read, the Resend outbox and retention workers, and Sentry error tracking. The P6.4/P6.5 operations and backup runbook and the P7.1 security review are in place; their launch blockers are open. The contract is in [`docs/api.md`](docs/api.md) and [`docs/openapi.yaml`](docs/openapi.yaml); `GET /health` and `GET /health/ready` are the operational routes. Supabase Auth is the staff identity provider; the Next.js BFF owns sign-in, TOTP, reset and its own HttpOnly session cookie, and FastAPI verifies Bearer JWTs. See [`docs/schema.md`](docs/schema.md) for the schema contract, [`docs/deployment.md`](docs/deployment.md) for the self-hosted FastAPI and Supabase runbook, and [`docs/security-review.md`](docs/security-review.md) for the security findings and launch blockers.
 
 Approved stack deviation: FastAPI with SQLAlchemy and Alembic replaces PRD §9's Next.js route handlers and Prisma. No other stack change is approved; Next.js remains the frontend and Supabase remains Postgres, Storage and Auth.
 
@@ -73,7 +73,8 @@ The API, email worker and retention job use `DATABASE_URL`. The email worker als
 - `GLOSSARY.md`: the domain terms.
 - `docs/schema.md`, `docs/adr/`: the schema contract and architecture decisions.
 - `docs/api.md`, `docs/openapi.yaml`: the Phase 1 HTTP contract and machine-readable OpenAPI.
-- `docs/deployment.md`: self-hosted FastAPI, Supabase Auth and operations checklist.
+- `docs/deployment.md`: the self-hosted FastAPI, Supabase, backup/restore and production launch runbook.
+- `docs/security-review.md`: the Phase 1 security review, findings, launch blockers and accepted risks.
 - `docs/research/supabase-auth.md`: the researched Supabase Auth behaviour behind ADR 0007.
 - `app/models/`: all 27 SQLAlchemy tables; `app/models/supabase_auth.py` is a metadata-only stub for Supabase's `auth.users`.
 - `app/schemas/content.py`: strict section/proof JSONB unions and settings JSON models.
