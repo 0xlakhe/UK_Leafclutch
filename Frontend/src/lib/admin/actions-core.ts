@@ -102,16 +102,10 @@ function rejectAdminOnly(role: UserRole): AdminActionState | null {
     : forbidden("Admin role required for this action. Ask an Admin to continue.");
 }
 
-function rejectEditing(role: UserRole, collection: Collection): AdminActionState | null {
-  const meta = collectionMeta(collection);
-
-  if (!canEditCollection(role, meta)) {
-    return forbidden(
-      "Site settings can only be edited by an Admin. Ask an Admin to continue.",
-    );
-  }
-
-  return null;
+function rejectEditing(role: UserRole): AdminActionState | null {
+  return canEditCollection(role)
+    ? null
+    : forbidden("Your role cannot edit this content.");
 }
 
 export type SaveDraftInput = BaseInput & {
@@ -123,7 +117,7 @@ export type SaveDraftInput = BaseInput & {
 export async function handleSaveDraft(
   input: SaveDraftInput,
 ): Promise<AdminActionState> {
-  const roleRefusal = rejectEditing(input.role, input.collection);
+  const roleRefusal = rejectEditing(input.role);
 
   if (roleRefusal) {
     return roleRefusal;
@@ -190,7 +184,7 @@ export type SubmitInput = BaseInput & {
 export async function handleSubmit(
   input: SubmitInput,
 ): Promise<AdminActionState> {
-  const roleRefusal = rejectEditing(input.role, input.collection);
+  const roleRefusal = rejectEditing(input.role);
 
   if (roleRefusal) {
     return roleRefusal;

@@ -23,8 +23,6 @@ export type CollectionMeta = {
   /** Fixed collections cannot be created, deleted or reordered. */
   fixed: boolean;
   ordered: boolean;
-  /** Editor/Admin can draft; site settings is Admin-only in the design. */
-  adminOnlyEditing: boolean;
   approval: ApprovalKind | null;
   /** Payload field that names a service category, where the collection has one. */
   categoryField: "category_id" | "service_category_id" | null;
@@ -48,7 +46,6 @@ export const COLLECTIONS: Readonly<Record<Collection, CollectionMeta>> = {
       "The ten landing-page sections, edited by fixed key and published in a fixed order.",
     fixed: true,
     ordered: false,
-    adminOnlyEditing: false,
     approval: null,
     categoryField: null,
     identityKind: false,
@@ -67,7 +64,6 @@ export const COLLECTIONS: Readonly<Record<Collection, CollectionMeta>> = {
       "Service entries grouped by category. A service can only publish while its category is published.",
     fixed: false,
     ordered: true,
-    adminOnlyEditing: false,
     approval: null,
     categoryField: "category_id",
     identityKind: false,
@@ -84,7 +80,6 @@ export const COLLECTIONS: Readonly<Record<Collection, CollectionMeta>> = {
       "Categories that group services. A category in use cannot be unpublished or deleted.",
     fixed: false,
     ordered: true,
-    adminOnlyEditing: false,
     approval: null,
     categoryField: null,
     identityKind: false,
@@ -101,7 +96,6 @@ export const COLLECTIONS: Readonly<Record<Collection, CollectionMeta>> = {
       "Featured work. Publishing or rolling back needs an active client approval for the chosen version.",
     fixed: false,
     ordered: true,
-    adminOnlyEditing: false,
     approval: "client",
     categoryField: "service_category_id",
     identityKind: false,
@@ -118,7 +112,6 @@ export const COLLECTIONS: Readonly<Record<Collection, CollectionMeta>> = {
       "Figures, testimonials and logos. Publishing needs an active client approval for the chosen version.",
     fixed: false,
     ordered: true,
-    adminOnlyEditing: false,
     approval: "client",
     categoryField: null,
     identityKind: true,
@@ -134,7 +127,6 @@ export const COLLECTIONS: Readonly<Record<Collection, CollectionMeta>> = {
     description: "Frequently asked questions, published in the order set below.",
     fixed: false,
     ordered: true,
-    adminOnlyEditing: false,
     approval: null,
     categoryField: null,
     identityKind: false,
@@ -151,7 +143,6 @@ export const COLLECTIONS: Readonly<Record<Collection, CollectionMeta>> = {
       "Privacy, cookies, terms and accessibility. Each version needs approval by a different Admin.",
     fixed: true,
     ordered: false,
-    adminOnlyEditing: false,
     approval: "legal",
     categoryField: null,
     identityKind: false,
@@ -170,7 +161,6 @@ export const COLLECTIONS: Readonly<Record<Collection, CollectionMeta>> = {
       "Placeholder-only under the closed D-3 decision. Publishing needs UK approval on the chosen version; there is no public product route yet.",
     fixed: false,
     ordered: true,
-    adminOnlyEditing: false,
     approval: "product",
     categoryField: null,
     identityKind: false,
@@ -187,7 +177,6 @@ export const COLLECTIONS: Readonly<Record<Collection, CollectionMeta>> = {
       "The single site-settings record: company details, working hours, footer links and SEO defaults.",
     fixed: true,
     ordered: false,
-    adminOnlyEditing: true,
     approval: null,
     categoryField: null,
     identityKind: false,
@@ -273,11 +262,8 @@ export function canRole(
   return role === "Admin";
 }
 
-export function canEditCollection(
-  role: UserRole,
-  meta: CollectionMeta,
-): boolean {
-  return canRole(role, "edit") && (!meta.adminOnlyEditing || role === "Admin");
+export function canEditCollection(role: UserRole): boolean {
+  return canRole(role, "edit");
 }
 
 export function identityLabel(

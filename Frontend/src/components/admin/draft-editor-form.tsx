@@ -94,7 +94,6 @@ export function DraftEditorForm({
   initialText,
   expectedVersionId,
   canEdit,
-  restriction,
   categoryOptions = [],
   action,
   reloadHref,
@@ -105,7 +104,6 @@ export function DraftEditorForm({
   initialText: string;
   expectedVersionId: string | null;
   canEdit: boolean;
-  restriction?: string;
   categoryOptions?: { id: string; label: string }[];
   action: AdminFormAction;
   reloadHref: string;
@@ -173,7 +171,7 @@ export function DraftEditorForm({
           Draft payload
         </h2>
         <p role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-100">
-          {restriction ?? "Your role cannot edit this draft."}
+          Your role cannot edit this draft.
         </p>
         <pre className="max-h-[28rem] overflow-auto rounded-md border border-border bg-background p-3 font-mono text-xs leading-5">
           {text}

@@ -444,8 +444,10 @@ describe("admin content actions", () => {
     ).toMatchObject({ status: "error", issue: { kind: "validation" } });
   });
 
-  it("keeps site settings editing Admin-only", async () => {
-    const saveDraft = vi.fn<ContentActionApi["saveDraft"]>();
+  it("lets an Editor save the site-settings draft under the generic contract", async () => {
+    const saveDraft = vi.fn<ContentActionApi["saveDraft"]>(async () =>
+      ok(version({ version_number: 5 })),
+    );
     const state = await handleSaveDraft({
       client,
       api: fakeApi({ saveDraft }),
@@ -453,14 +455,23 @@ describe("admin content actions", () => {
       actorId: TEST_EDITOR.id,
       collection: "site-settings",
       id: ITEM_ID,
-      payloadText: JSON.stringify({ collection: "site-settings" }),
+      payloadText: JSON.stringify({
+        collection: "site-settings",
+        legal_name: "Example Ltd",
+        country_of_incorporation: "United Kingdom",
+        geographic_address: "London",
+        contact_email: "hello@example.org",
+        working_hours: [],
+        footer_links: [],
+        seo_defaults: {},
+      }),
       expectedVersionId: VERSION_ID,
     });
 
     expect(state).toMatchObject({
-      status: "error",
-      issue: { kind: "forbidden" },
+      status: "success",
+      message: expect.stringContaining("version 5"),
     });
-    expect(saveDraft).not.toHaveBeenCalled();
+    expect(saveDraft).toHaveBeenCalled();
   });
 });

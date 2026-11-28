@@ -110,7 +110,7 @@ export function ContentEditorView({
   notice?: string | null;
 }) {
   const meta = collectionMeta(collection);
-  const canEdit = canEditCollection(role, meta);
+  const canEdit = canEditCollection(role);
   const isAdmin = canRole(role, "publish");
   const draft = item.draft;
   const published = item.published;
@@ -223,11 +223,6 @@ export function ContentEditorView({
               initialText={JSON.stringify(draft.data, null, 2)}
               expectedVersionId={draft.id}
               canEdit={canEdit}
-              restriction={
-                meta.adminOnlyEditing && role !== "Admin"
-                  ? "Only an Admin can edit site settings. You can read the current draft here."
-                  : undefined
-              }
               categoryOptions={categoryOptions}
               action={saveAction}
               reloadHref={reloadHref}

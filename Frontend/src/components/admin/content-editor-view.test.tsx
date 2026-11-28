@@ -121,7 +121,7 @@ describe("content editor view", () => {
     expect(screen.getByText(/Fixed records are seeded/)).toBeInTheDocument();
   });
 
-  it("keeps site settings read-only for an Editor and editable for an Admin", () => {
+  it("lets an Editor draft the site-settings singleton and explains its refusals", () => {
     renderEditor({
       collection: "site-settings",
       role: "Editor",
@@ -144,11 +144,14 @@ describe("content editor view", () => {
       }),
     });
 
-    expect(screen.queryByLabelText("JSON payload")).toBeNull();
+    expect(screen.getByLabelText("JSON payload")).toBeInTheDocument();
     expect(
-      screen.getByText(/Only an Admin can edit site settings/),
+      screen.getByRole("button", { name: "Save draft" }),
     ).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Save draft" })).toBeNull();
+    expect(
+      screen.getByText(/Site settings is the singleton/),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Delete item" })).toBeNull();
   });
 
   it("blocks legal approval for the draft author and allows another Admin", () => {
