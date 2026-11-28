@@ -110,6 +110,7 @@ export function DraftEditorForm({
   reloadHref: string;
 }) {
   const meta = collectionMeta(collection);
+  const firstDraft = expectedVersionId === null;
   const [text, setText] = useState(initialText);
   const [localError, setLocalError] = useState<string | null>(null);
   const [formatNotice, setFormatNotice] = useState<string | null>(null);
@@ -188,11 +189,12 @@ export function DraftEditorForm({
     >
       <div className="space-y-1">
         <h2 id="draft-editor-heading" className="text-lg font-semibold">
-          Draft payload
+          {firstDraft ? "Create first draft" : "Draft payload"}
         </h2>
         <p className="text-sm text-muted">
-          JSON is validated here for syntax and required fields; FastAPI remains
-          authoritative and returns 422 field errors.
+          {firstDraft
+            ? "This starter shape is not finished content. Fill the required values, then save; the first save creates version 1."
+            : "JSON is validated here for syntax and required fields; FastAPI remains authoritative and returns 422 field errors."}
         </p>
       </div>
 
@@ -257,15 +259,20 @@ export function DraftEditorForm({
           Site settings is the singleton{" "}
           <span className="font-mono">{identityKey ?? "site"}</span>. It cannot be
           created again, deleted or reordered.
+          {firstDraft
+            ? " The starter is a valid shape, not a finished record: fill the required company details and contact email before the API accepts the draft."
+            : null}
         </p>
       ) : null}
 
       <form action={formAction} onSubmit={handleSubmit} className="space-y-3">
-        <input
-          type="hidden"
-          name="expected_version_id"
-          value={expectedVersionId ?? ""}
-        />
+        {expectedVersionId ? (
+          <input
+            type="hidden"
+            name="expected_version_id"
+            value={expectedVersionId}
+          />
+        ) : null}
         <input type="hidden" name="identity_key" value={identityKey ?? ""} />
         <input type="hidden" name="identity_kind" value={identityKind ?? ""} />
         <div className="space-y-1.5">
@@ -291,13 +298,19 @@ export function DraftEditorForm({
             className={TEXTAREA_CLASS}
           />
           <p id="draft-payload-hint" className="text-xs text-muted">
-            Saves with{" "}
-            <span className="font-mono">If-Match</span> and{" "}
-            <span className="font-mono">expected_version_id</span> set to{" "}
-            <span className="font-mono break-all">
-              {expectedVersionId ?? "no current draft"}
-            </span>
-            .
+            {firstDraft ? (
+              <>
+                The first save omits <span className="font-mono">If-Match</span>{" "}
+                and <span className="font-mono">expected_version_id</span> because
+                there is no current draft.
+              </>
+            ) : (
+              <>
+                Saves with <span className="font-mono">If-Match</span> and{" "}
+                <span className="font-mono">expected_version_id</span> set to{" "}
+                <span className="font-mono break-all">{expectedVersionId}</span>.
+              </>
+            )}
           </p>
           {localError ? (
             <p
@@ -316,7 +329,11 @@ export function DraftEditorForm({
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          <SubmitButton pendingLabel="Saving draft…">Save draft</SubmitButton>
+          <SubmitButton
+            pendingLabel={firstDraft ? "Creating first draft…" : "Saving draft…"}
+          >
+            {firstDraft ? "Create first draft" : "Save draft"}
+          </SubmitButton>
           <button
             type="button"
             onClick={handleFormat}

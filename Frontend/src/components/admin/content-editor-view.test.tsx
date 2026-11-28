@@ -121,6 +121,44 @@ describe("content editor view", () => {
     expect(screen.getByText(/Fixed records are seeded/)).toBeInTheDocument();
   });
 
+  it("offers a starter hero payload when a seeded section has no draft or published version", () => {
+    renderEditor({
+      collection: "page-sections",
+      role: "Admin",
+      item: itemDetail({
+        collection: "page-sections",
+        key: "hero",
+        slug: null,
+        draft: null,
+        published: null,
+        draft_version_id: null,
+        published_version_id: null,
+      }),
+      versions: [],
+    });
+
+    expect(
+      screen.getByRole("heading", { name: "Create first draft" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Create first draft" }),
+    ).toBeInTheDocument();
+
+    const textarea = screen.getByLabelText("JSON payload") as HTMLTextAreaElement;
+    expect(JSON.parse(textarea.value)).toEqual({
+      collection: "page-sections",
+      payload: {
+        section_key: "hero",
+        headline: "",
+        introduction: null,
+        primary_action: { label: "Enquire", href: "/#contact" },
+        secondary_action: { label: "See work", href: "/#work" },
+        media_id: null,
+      },
+    });
+    expect(screen.queryByText(/There is no current draft/)).toBeNull();
+  });
+
   it("lets an Editor draft the site-settings singleton and explains its refusals", () => {
     renderEditor({
       collection: "site-settings",
@@ -152,6 +190,60 @@ describe("content editor view", () => {
       screen.getByText(/Site settings is the singleton/),
     ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Delete item" })).toBeNull();
+  });
+
+  it("offers the site-settings singleton starter payload as a first draft", () => {
+    renderEditor({
+      collection: "site-settings",
+      role: "Editor",
+      item: itemDetail({
+        collection: "site-settings",
+        key: "site",
+        slug: null,
+        draft: null,
+        published: null,
+        draft_version_id: null,
+        published_version_id: null,
+      }),
+      versions: [],
+    });
+
+    expect(
+      screen.getByRole("heading", { name: "Create first draft" }),
+    ).toBeInTheDocument();
+
+    const textarea = screen.getByLabelText("JSON payload") as HTMLTextAreaElement;
+    expect(JSON.parse(textarea.value)).toEqual({
+      collection: "site-settings",
+      legal_name: "",
+      country_of_incorporation: "",
+      geographic_address: "",
+      contact_email: "",
+      phone: null,
+      home_registry: null,
+      registration_number: null,
+      head_office_location: null,
+      legal_form: null,
+      limited_liability_status: null,
+      insolvency_information: null,
+      vat_number: null,
+      working_hours: [],
+      footer_links: [],
+      seo_defaults: {
+        meta_title: null,
+        meta_description: null,
+        default_social_image_media_id: null,
+      },
+    });
+
+    const form = textarea.closest("form");
+    expect(form?.querySelector('input[name="identity_key"]')).toHaveValue("site");
+    expect(
+      form?.querySelector('input[name="expected_version_id"]'),
+    ).toBeNull();
+    expect(
+      screen.getByText(/Site settings is the singleton/),
+    ).toBeInTheDocument();
   });
 
   it("blocks legal approval for the draft author and allows another Admin", () => {
@@ -276,6 +368,73 @@ describe("content editor view", () => {
     expect(
       screen.getByRole("button", { name: "Approve for UK" }),
     ).toBeInTheDocument();
+  });
+
+  it("shows version 1 as the draft with history and lifecycle actions after a first save", () => {
+    renderEditor({
+      collection: "page-sections",
+      role: "Admin",
+      item: itemDetail({
+        collection: "page-sections",
+        key: "hero",
+        slug: null,
+        draft: version({
+          id: VERSION_ID,
+          version_number: 1,
+          data: {
+            collection: "page-sections",
+            payload: { section_key: "hero", headline: "" },
+          },
+        }),
+        published: null,
+        draft_version_id: VERSION_ID,
+        published_version_id: null,
+      }),
+      versions: [versionSummary({ id: VERSION_ID, version_number: 1 })],
+    });
+
+    expect(
+      screen.getByRole("heading", { name: "Draft payload" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Draft 1, created/)).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Submit for review" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Publish draft" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("cell", { name: "1" })).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Create first draft" }),
+    ).toBeNull();
+  });
+
+  it("keeps the unpublish explanation when a published item has no draft", () => {
+    renderEditor({
+      collection: "page-sections",
+      role: "Admin",
+      item: itemDetail({
+        collection: "page-sections",
+        key: "hero",
+        slug: null,
+        draft: null,
+        published: version({
+          version_number: 2,
+          data: {
+            collection: "page-sections",
+            payload: { section_key: "hero", headline: "Live" },
+          },
+        }),
+        draft_version_id: null,
+        published_version_id: VERSION_ID,
+      }),
+    });
+
+    expect(screen.getByText(/There is no current draft/)).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Create first draft" }),
+    ).toBeNull();
+    expect(screen.queryByLabelText("JSON payload")).toBeNull();
   });
 
   it("renders the published tab and its unpublish action", () => {

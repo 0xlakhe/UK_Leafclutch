@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import type { ApiClient } from "@/lib/api/client";
+import type { components } from "@/lib/api/schema";
 import { ApiError, type ApiResult } from "@/lib/api/errors";
 import {
   handleApproveLegal,
@@ -66,6 +67,29 @@ const base = {
   actorId: TEST_ADMIN.id,
 };
 
+const heroPayload: components["schemas"]["PageSectionData"] = {
+  collection: "page-sections",
+  payload: {
+    section_key: "hero",
+    headline: "",
+    introduction: null,
+    primary_action: { label: "Enquire", href: "/#contact" },
+    secondary_action: { label: "See work", href: "/#work" },
+    media_id: null,
+  },
+};
+
+const settingsPayload: components["schemas"]["SiteSettingsData"] = {
+  collection: "site-settings",
+  legal_name: "Example Ltd",
+  country_of_incorporation: "United Kingdom",
+  geographic_address: "London",
+  contact_email: "hello@example.org",
+  working_hours: [],
+  footer_links: [],
+  seo_defaults: {},
+};
+
 describe("admin content actions", () => {
   it("saves a draft with both If-Match and expected_version_id", async () => {
     const saveDraft = vi.fn<ContentActionApi["saveDraft"]>(async () =>
@@ -93,6 +117,96 @@ describe("admin content actions", () => {
         data: JSON.parse(servicePayload),
         expected_version_id: VERSION_ID,
       },
+    );
+  });
+
+  it("creates version 1 when a first draft is saved without an expected version", async () => {
+    const saveDraft = vi.fn<ContentActionApi["saveDraft"]>(async () =>
+      ok(version({ id: VERSION_ID, version_number: 1, data: heroPayload })),
+    );
+    const state = await handleSaveDraft({
+      ...base,
+      collection: "page-sections",
+      role: "Editor",
+      api: fakeApi({ saveDraft }),
+      payloadText: JSON.stringify(heroPayload),
+      expectedVersionId: null,
+      identity: { key: "hero", kind: null },
+    });
+
+    expect(state).toMatchObject({
+      status: "success",
+      message: expect.stringContaining("version 1"),
+    });
+    expect(saveDraft).toHaveBeenCalledWith(
+      client,
+      { path: { collection: "page-sections", id: ITEM_ID } },
+      {
+        data: heroPayload,
+        expected_version_id: null,
+      },
+    );
+    expect(saveDraft.mock.calls[0]?.[1]).not.toHaveProperty("header");
+  });
+
+  it("saves and publishes the site-settings first draft", async () => {
+    const saveDraft = vi.fn<ContentActionApi["saveDraft"]>(async () =>
+      ok(version({ id: VERSION_ID, version_number: 1, data: settingsPayload })),
+    );
+    const publish = vi.fn<ContentActionApi["publish"]>(async () =>
+      ok(
+        itemDetail({
+          collection: "site-settings",
+          key: "site",
+          slug: null,
+          draft: version({
+            id: VERSION_ID,
+            version_number: 1,
+            data: settingsPayload,
+          }),
+          published: version({
+            id: VERSION_ID,
+            version_number: 1,
+            data: settingsPayload,
+          }),
+          draft_version_id: VERSION_ID,
+          published_version_id: VERSION_ID,
+        }),
+      ),
+    );
+
+    const saved = await handleSaveDraft({
+      ...base,
+      collection: "site-settings",
+      role: "Admin",
+      api: fakeApi({ saveDraft }),
+      payloadText: JSON.stringify(settingsPayload),
+      expectedVersionId: null,
+    });
+
+    expect(saved).toMatchObject({
+      status: "success",
+      message: expect.stringContaining("version 1"),
+    });
+    expect(saveDraft).toHaveBeenCalledWith(
+      client,
+      { path: { collection: "site-settings", id: ITEM_ID } },
+      { data: settingsPayload, expected_version_id: null },
+    );
+
+    const published = await handlePublish({
+      ...base,
+      collection: "site-settings",
+      role: "Admin",
+      api: fakeApi({ publish }),
+      versionId: VERSION_ID,
+    });
+
+    expect(published).toMatchObject({ status: "success" });
+    expect(publish).toHaveBeenCalledWith(
+      client,
+      { path: { collection: "site-settings", id: ITEM_ID } },
+      { version_id: VERSION_ID },
     );
   });
 

@@ -15,6 +15,7 @@ import type {
   AdminActionState,
   AdminFormAction,
 } from "@/lib/admin/action-state";
+import type { Collection } from "@/lib/admin/collections";
 import { CATEGORY_ID, VERSION_ID } from "@/test/admin";
 import { fireEvent, render, screen } from "@/test/react";
 
@@ -25,9 +26,24 @@ const payload = {
   short_description: "A short description.",
 };
 
+const heroPayload = {
+  collection: "page-sections",
+  payload: {
+    section_key: "hero",
+    headline: "",
+    introduction: null,
+    primary_action: { label: "Enquire", href: "/#contact" },
+    secondary_action: { label: "See work", href: "/#work" },
+    media_id: null,
+  },
+};
+
 function renderEditor(
   overrides: {
+    collection?: Collection;
+    identityKey?: string | null;
     initialText?: string;
+    expectedVersionId?: string | null;
     action?: (
       state: AdminActionState,
       formData: FormData,
@@ -45,11 +61,15 @@ function renderEditor(
 
   render(
     <DraftEditorForm
-      collection="services"
-      identityKey={null}
+      collection={overrides.collection ?? "services"}
+      identityKey={overrides.identityKey ?? null}
       identityKind={null}
       initialText={overrides.initialText ?? JSON.stringify(payload)}
-      expectedVersionId={VERSION_ID}
+      expectedVersionId={
+        overrides.expectedVersionId === undefined
+          ? VERSION_ID
+          : overrides.expectedVersionId
+      }
       canEdit={overrides.canEdit ?? true}
       categoryOptions={[{ id: CATEGORY_ID, label: "design" }]}
       action={action}
@@ -99,6 +119,77 @@ describe("draft JSON editor", () => {
     expect(JSON.parse(String(formData?.get("payload"))).title).toBe(
       "Example service",
     );
+  });
+
+  it("omits expected_version_id for a first draft", async () => {
+    const { action } = renderEditor({
+      collection: "page-sections",
+      identityKey: "hero",
+      initialText: JSON.stringify(heroPayload),
+      expectedVersionId: null,
+    });
+
+    expect(
+      screen.getByRole("heading", { name: "Create first draft" }),
+    ).toBeInTheDocument();
+    const form = screen.getByLabelText("JSON payload").closest("form");
+    expect(
+      form?.querySelector('input[name="expected_version_id"]'),
+    ).toBeNull();
+    expect(screen.getByText(/first save omits/)).toBeInTheDocument();
+
+    fireEvent.submit(form!);
+    await waitFor(() => expect(action).toHaveBeenCalled());
+    const formData = action.mock.calls[0]?.[1];
+    expect(formData?.has("expected_version_id")).toBe(false);
+    expect(
+      JSON.parse(String(formData?.get("payload"))).payload.section_key,
+    ).toBe("hero");
+  });
+
+  it("keeps the first-draft form and shows 422 field errors", async () => {
+    const action = vi.fn<AdminFormAction>(async () => ({
+      status: "error",
+      issue: {
+        kind: "validation",
+        code: "validation_error",
+        message: "Check the highlighted fields.",
+        fields: { "data.payload.headline": "Enter a headline." },
+      },
+    }));
+
+    renderEditor({
+      collection: "page-sections",
+      identityKey: "hero",
+      initialText: JSON.stringify(heroPayload),
+      expectedVersionId: null,
+      action,
+    });
+
+    fireEvent.submit(screen.getByLabelText("JSON payload").closest("form")!);
+
+    await waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "data.payload.headline",
+      ),
+    );
+    expect(
+      screen.getByRole("heading", { name: "Create first draft" }),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("JSON payload")).toBeInTheDocument();
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("shows a read-only explanation when the role cannot edit", () => {
+    renderEditor({ canEdit: false });
+
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Your role cannot edit this draft.",
+    );
+    expect(
+      screen.queryByRole("button", { name: "Save draft" }),
+    ).toBeNull();
+    expect(screen.queryByLabelText("JSON payload")).toBeNull();
   });
 
   it("updates the category field from the picker", () => {

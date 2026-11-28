@@ -19,6 +19,7 @@ import type {
   AdminFormAction,
   AdminIssue,
 } from "@/lib/admin/action-state";
+import { starterPayloadText } from "@/lib/admin/starter-payload";
 
 const LINK_CLASS =
   "inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4";
@@ -114,6 +115,7 @@ export function ContentEditorView({
   const isAdmin = canRole(role, "publish");
   const draft = item.draft;
   const published = item.published;
+  const starterText = starterPayloadText(collection, { key: item.key });
   const baseHref = `/admin/content/${collection}/${item.id}`;
   const reloadHref = `${baseHref}?tab=${tab}`;
   const legalAuthorIsCurrentUser = draft?.created_by?.id === profileId;
@@ -228,10 +230,46 @@ export function ContentEditorView({
               reloadHref={reloadHref}
             />
           ) : (
-            <p className="rounded-xl border border-border bg-card p-6 text-sm text-muted">
-              There is no current draft. An unpublish creates a new draft from the
-              live version.
-            </p>
+            <div className="space-y-3">
+              {published ? (
+                <p className="rounded-xl border border-border bg-card p-6 text-sm text-muted">
+                  There is no current draft. An unpublish creates a new draft from
+                  the live version.
+                </p>
+              ) : null}
+              {!published && canEdit && starterText ? (
+                <DraftEditorForm
+                  collection={collection}
+                  identityKey={item.key}
+                  identityKind={item.kind}
+                  initialText={starterText}
+                  expectedVersionId={null}
+                  canEdit={canEdit}
+                  categoryOptions={categoryOptions}
+                  action={saveAction}
+                  reloadHref={reloadHref}
+                />
+              ) : null}
+              {!published && canEdit && !starterText ? (
+                <GateNotice tone="neutral">
+                  This item has no draft or published version, and no starter
+                  payload is available for its key.
+                </GateNotice>
+              ) : null}
+              {!published && !canEdit ? (
+                <GateNotice tone="neutral">
+                  There is no draft or published version. Creating the first
+                  draft requires an Editor or Admin; this role can only read.
+                </GateNotice>
+              ) : null}
+              {published && !canEdit ? (
+                <GateNotice tone="neutral">
+                  Your role can read this item. Saving a draft or publishing
+                  requires an Editor or Admin; FastAPI checks the role on every
+                  request.
+                </GateNotice>
+              ) : null}
+            </div>
           )}
 
           {draft ? (
