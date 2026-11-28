@@ -18,9 +18,9 @@ Legend: `[x]` done and proven; `[ ]` not done. A ticket marked **in progress** h
 
 ## Current position
 
-- **Done:** schema and guards, API contract, application design, development Supabase project and migration, environment and keys, first Admin, liveness and readiness, error envelope and request IDs, structured logging, CI, BFF handoff, auth foundation (`P1.1`–`P1.4`), admin staff lifecycle (`P1.5`–`P1.7`).
+- **Done:** schema and guards, API contract, application design, development Supabase project and migration, environment and keys, first Admin, liveness and readiness, error envelope and request IDs, structured logging, CI, BFF handoff, auth foundation (`P1.1`–`P1.4`), admin staff lifecycle (`P1.5`–`P1.7`), public content read API (`P2`).
 - **In progress:** none.
-- **Next:** the public content read API (`P2`).
+- **Next:** the public enquiry path (`P3`).
 - **Resolved:** D-3 (PRD p.26) is closed as placeholder-only — the capability stays because SV-2 is a Must, but nothing is published without management approval and approved content.
 - **Open decisions:** brand and content inputs; production Supabase project in London; BFF implementation and frontend handoff.
 
@@ -62,11 +62,13 @@ Legend: `[x]` done and proven; `[ ]` not done. A ticket marked **in progress** h
 
 Public reads return published content only. These slices can use seeded published rows until the admin content API lands.
 
-- [ ] **P2.1 Public site payload** — `GET /public/site`: layout, contact, legal details, SEO defaults from published site settings.
-- [ ] **P2.2 Landing payload** — `GET /public/landing`: the ten fixed sections in order; hide empty proof figures and testimonials; project cards only when approved and unexpired.
-- [ ] **P2.3 Legal pages** — `GET /public/legal/{key}` for the four fixed keys; published version only, active approval required where the contract says so.
-- [ ] **P2.4 Cache and revalidation** — `Cache-Control: public, s-maxage=60, stale-while-revalidate=300`, ETag, and the private Next.js revalidation call on publish. Admin responses stay `no-store`.
-- [ ] **P2.5 Published-only proof** — tests that drafts, soft-deleted rows, expired approvals, private evidence and audit/user rows never appear in a public response.
+- [x] **P2.1 Public site payload** — `GET /public/site`: layout, contact, legal details, SEO defaults from published site settings. Proof: `8f8f2e1`.
+- [x] **P2.2 Landing payload** — `GET /public/landing`: the ten fixed sections in order; hide empty proof figures and testimonials; project cards only when approved and unexpired. Proof: `8f8f2e1`.
+- [x] **P2.3 Legal pages** — `GET /public/legal/{key}` for the four fixed keys; published version only, active approval required where the contract says so. Proof: `8f8f2e1`.
+- [x] **P2.4 Cache and revalidation (read side)** — `Cache-Control: public, s-maxage=60, stale-while-revalidate=300`, strong ETag, `If-None-Match`/`304`, and `no-store` errors; admin responses stay `no-store`. Proof: `8f8f2e1`.
+  - The private Next.js revalidation call on publish belongs to P4.7; the 60-second TTL is the fallback until then.
+- [x] **P2.5 Published-only proof** — tests that drafts, soft-deleted rows, expired approvals, private evidence and audit/user rows never appear in a public response. Proof: `8f8f2e1`.
+  - Known gap: invalid stored JSON is omitted and logged rather than failing the page; admin publish validation in P4.7 must prevent it.
 
 ## P3 — Enquiries
 
@@ -85,7 +87,7 @@ Public reads return published content only. These slices can use seeded publishe
 - [ ] **P4.4 FAQs** — ordered and publishable; published-only public reads.
 - [ ] **P4.5 Site settings** — versioned singleton with draft and publish.
 - [ ] **P4.6 Legal pages and approval** — four fixed keys; approver must not be the author; active approval required to publish.
-- [ ] **P4.7 Versions, publish, unpublish, rollback and order** — state guards, audit rows, stale-version conflicts and the collection-level publish order.
+- [ ] **P4.7 Versions, publish, unpublish, rollback and order** — state guards, audit rows, stale-version conflicts and the collection-level publish order. Publish validates the stored payload before switching the pointer and calls the private Next.js revalidation hook.
 - [ ] **P4.8 Preview** — authenticated draft render for `/admin/preview/{collection}/{id}`, `noindex` and `no-store`.
 - [ ] **P4.9 Roles and audit** — Editor cannot publish, unpublish, delete or change roles; Admin-only operations require `aal2`; every mutation writes an audit row without PII.
 
@@ -103,7 +105,7 @@ Public reads return published content only. These slices can use seeded publishe
 - [ ] **P6.2 Retention worker** — enquiry hard delete at 24 months, audit rows at 12 months, and purge sent invite/recovery links from `email_outbox`; scheduler or separate worker process.
 - [ ] **P6.3 Observability** — Sentry, request IDs, uptime checks and alerts; logs and events remain free of PII and secrets.
 - [ ] **P6.4 Backups and restore** — daily Supabase backups, a tested restore to staging, documented owner and frequency.
-- [ ] **P6.5 Deployment** — staging and production in London, secrets in the environment/secret manager, worker process, smoke checks and rollback steps.
+- [ ] **P6.5 Deployment** — staging and production in London, secrets in the environment/secret manager, `SUPABASE_URL` set so public media URLs are absolute, worker process, smoke checks and rollback steps.
 
 ## P7 — Launch readiness
 
@@ -132,3 +134,4 @@ Public reads return published content only. These slices can use seeded publishe
 | 28 Nov 2026 | P1.1–P1.4 | Commit `cd89bcb`, 119 tests, 27 auth contract tests, Alembic clean, OpenAPI OK, Ruff clean |
 | 28 Nov 2026 | P1.5–P1.7 | Commit `0b5990a`, 174 tests, 24 contract tests, Alembic clean, OpenAPI OK |
 | 28 Nov 2026 | P0.10–P0.12, P1.8 | Commit `ee10265`, 180 tests, mypy 38 files clean, Ruff clean, gitleaks no leaks, Alembic clean, OpenAPI OK |
+| 28 Nov 2026 | P2.1–P2.5 | Commit `8f8f2e1`, 200 tests, 42 mypy files clean, Ruff clean, Alembic clean, OpenAPI OK |
