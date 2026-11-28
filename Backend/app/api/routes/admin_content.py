@@ -60,6 +60,7 @@ async def list_admin_content(
         status=status_filter,
         q=q,
         category_id=category_id,
+        kind=kind,
         cursor=cursor,
         limit=limit,
     )

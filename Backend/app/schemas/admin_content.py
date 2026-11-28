@@ -15,7 +15,13 @@ from datetime import date, datetime
 from typing import Annotated, Literal, TypeAlias, get_args
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    model_validator,
+)
 
 from app.schemas.content import (
     FooterLinks,
@@ -47,6 +53,10 @@ SLUG_COLLECTIONS: frozenset[Collection] = frozenset(
 
 ContentStatus = Literal["draft", "in_review"]
 ProofKind = Literal["figure", "testimonial", "logo"]
+ApprovalStatus = Literal["active", "expired", "revoked"]
+ApprovalContact = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)
+]
 
 
 class AdminContentModel(BaseModel):
@@ -65,6 +75,18 @@ class ApprovalSummary(AdminContentModel):
     expires_on: date | None = None
     revoked_at: datetime | None = None
     active: bool
+
+
+class Approval(ApprovalSummary):
+    project_version_id: UUID | None = None
+    proof_item_version_id: UUID | None = None
+    evidence_media_id: UUID
+    created_at: datetime
+
+
+class ApprovalList(AdminContentModel):
+    items: list[Approval]
+    next_cursor: str | None = None
 
 
 class PageSectionData(AdminContentModel):
@@ -286,7 +308,7 @@ class OrderRequest(AdminContentModel):
 class ApprovalCreate(AdminContentModel):
     project_version_id: UUID | None = None
     proof_item_version_id: UUID | None = None
-    approved_by: NonEmptyStr
+    approved_by: ApprovalContact
     approved_on: date
     expires_on: date | None = None
     evidence_media_id: UUID

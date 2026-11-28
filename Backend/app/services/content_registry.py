@@ -12,11 +12,13 @@ identity columns. The service in ``admin_content`` works through this seam.
 from __future__ import annotations
 
 from datetime import date
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 from uuid import UUID
 
 from pydantic import BaseModel, ValidationError
 from sqlalchemy import Select, case, func, or_, select
+from sqlalchemy import Text as SAText
+from sqlalchemy import cast as sql_cast
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import APIError
@@ -25,10 +27,14 @@ from app.models import (
     FAQVersion,
     LegalPage,
     LegalPageVersion,
+    Media,
     PageSection,
     PageSectionVersion,
     Project,
+    ProjectMedia,
     ProjectVersion,
+    ProofItem,
+    ProofItemVersion,
     Service,
     ServiceCategory,
     ServiceCategoryVersion,
@@ -42,17 +48,21 @@ from app.schemas.admin_content import (
     FaqData,
     LegalPageData,
     PageSectionData,
+    ProjectData,
+    ProjectMediaInput,
+    ProofItemData,
     ServiceCategoryData,
     ServiceData,
     SiteSettingsData,
 )
 from app.schemas.content import (
-    SectionPayload,
     footer_links_adapter,
+    proof_payload_adapter,
     section_payload_adapter,
     seo_defaults_adapter,
     working_hours_adapter,
 )
+from app.services.approvals import require_active_approval
 
 
 class CollectionAdapter(Protocol):
@@ -65,6 +75,7 @@ class CollectionAdapter(Protocol):
     identity_model: type[Any]
     version_model: type[Any]
     version_identity_attr: str
+    subject_attr: str | None
 
     def identity_key(self, identity: Any) -> str | None: ...
 
@@ -76,9 +87,13 @@ class CollectionAdapter(Protocol):
 
     def apply_category(self, query: Select, category_id: UUID) -> Select: ...
 
+    def apply_kind(self, query: Select, kind: str) -> Select: ...
+
     def prepare_payload(self, identity: Any, data: Any) -> dict[str, Any]: ...
 
-    def build_identity(self, slug: str | None, actor_id: Any) -> Any: ...
+    def build_identity(
+        self, slug: str | None, actor_id: Any, kind: str | None = None
+    ) -> Any: ...
 
     async def validate_draft(
         self,
@@ -95,6 +110,13 @@ class CollectionAdapter(Protocol):
         actor_id: Any,
     ) -> Any: ...
 
+    def build_version_rows(
+        self,
+        identity: Any,
+        version: Any,
+        payload: dict[str, Any],
+    ) -> list[Any]: ...
+
     def build_approved_version(
         self,
         identity: Any,
@@ -104,9 +126,13 @@ class CollectionAdapter(Protocol):
         source: Any,
     ) -> Any: ...
 
-    def validate_version(self, identity: Any, version: Any) -> BaseModel: ...
+    async def validate_version(
+        self, session: AsyncSession, identity: Any, version: Any
+    ) -> BaseModel: ...
 
-    def version_data(self, identity: Any, version: Any) -> dict[str, Any]: ...
+    async def version_data(
+        self, session: AsyncSession, identity: Any, version: Any
+    ) -> dict[str, Any]: ...
 
     async def validate_publish(
         self, session: AsyncSession, identity: Any, version: Any
@@ -168,6 +194,7 @@ class BaseAdapter:
     identity_model: type[Any]
     version_model: type[Any]
     version_identity_attr: str
+    subject_attr: str | None = None
 
     def identity_key(self, identity: Any) -> str | None:
         return None
@@ -194,10 +221,15 @@ class BaseAdapter:
     def apply_category(self, query: Select, category_id: UUID) -> Select:
         return query
 
+    def apply_kind(self, query: Select, kind: str) -> Select:
+        return query
+
     def prepare_payload(self, identity: Any, data: Any) -> dict[str, Any]:
         raise NotImplementedError
 
-    def build_identity(self, slug: str | None, actor_id: Any) -> Any:
+    def build_identity(
+        self, slug: str | None, actor_id: Any, kind: str | None = None
+    ) -> Any:
         raise APIError(
             422,
             "validation_error",
@@ -221,6 +253,14 @@ class BaseAdapter:
     ) -> Any:
         raise NotImplementedError
 
+    def build_version_rows(
+        self,
+        identity: Any,
+        version: Any,
+        payload: dict[str, Any],
+    ) -> list[Any]:
+        return []
+
     def build_approved_version(
         self,
         identity: Any,
@@ -231,11 +271,16 @@ class BaseAdapter:
     ) -> Any:
         raise APIError(409, "invalid_state")
 
-    def validate_version(self, identity: Any, version: Any) -> BaseModel:
+    async def validate_version(
+        self, session: AsyncSession, identity: Any, version: Any
+    ) -> BaseModel:
         raise NotImplementedError
 
-    def version_data(self, identity: Any, version: Any) -> dict[str, Any]:
-        raise NotImplementedError
+    async def version_data(
+        self, session: AsyncSession, identity: Any, version: Any
+    ) -> dict[str, Any]:
+        payload = await self.validate_version(session, identity, version)
+        return payload.model_dump(mode="json")
 
     async def validate_publish(
         self, session: AsyncSession, identity: Any, version: Any
@@ -293,7 +338,7 @@ class PageSectionAdapter(BaseAdapter):
                     )
                 },
             )
-        return data.payload.model_dump(mode="json")
+        return data.model_dump(mode="json")
 
     def build_version(
         self,
@@ -305,13 +350,13 @@ class PageSectionAdapter(BaseAdapter):
         return PageSectionVersion(
             page_section_id=identity.id,
             version_number=version_number,
-            payload=payload,
+            payload=payload["payload"],
             created_by_user_id=actor_id,
         )
 
-    def validate_version(
-        self, identity: PageSection, version: PageSectionVersion
-    ) -> SectionPayload:
+    async def validate_version(
+        self, session: AsyncSession, identity: PageSection, version: PageSectionVersion
+    ) -> PageSectionData:
         try:
             payload = section_payload_adapter.validate_python(version.payload)
         except ValidationError as exc:
@@ -326,16 +371,7 @@ class PageSectionAdapter(BaseAdapter):
                 "invalid_state",
                 message="The stored section payload does not match its section.",
             )
-        return payload
-
-    def version_data(
-        self, identity: PageSection, version: PageSectionVersion
-    ) -> dict[str, Any]:
-        payload = self.validate_version(identity, version)
-        return {
-            "collection": self.name,
-            "payload": payload.model_dump(mode="json"),
-        }
+        return PageSectionData(collection="page-sections", payload=payload)
 
 
 class ServiceAdapter(BaseAdapter):
@@ -351,7 +387,9 @@ class ServiceAdapter(BaseAdapter):
         assert isinstance(data, ServiceData)
         return data.model_dump(mode="json")
 
-    def build_identity(self, slug: str | None, actor_id: Any) -> Service:
+    def build_identity(
+        self, slug: str | None, actor_id: Any, kind: str | None = None
+    ) -> Service:
         return Service(slug=slug or "", created_by_user_id=actor_id)
 
     async def validate_draft(
@@ -391,7 +429,9 @@ class ServiceAdapter(BaseAdapter):
             created_by_user_id=actor_id,
         )
 
-    def validate_version(self, identity: Service, version: ServiceVersion) -> ServiceData:
+    async def validate_version(
+        self, session: AsyncSession, identity: Service, version: ServiceVersion
+    ) -> ServiceData:
         try:
             return ServiceData(
                 collection="services",
@@ -403,9 +443,6 @@ class ServiceAdapter(BaseAdapter):
             )
         except ValidationError as exc:
             raise _invalid_stored(exc) from exc
-
-    def version_data(self, identity: Service, version: ServiceVersion) -> dict[str, Any]:
-        return self.validate_version(identity, version).model_dump(mode="json")
 
     def apply_search(self, query: Select, q: str) -> Select:
         needle = _needle(q)
@@ -473,7 +510,9 @@ class ServiceCategoryAdapter(BaseAdapter):
         assert isinstance(data, ServiceCategoryData)
         return data.model_dump(mode="json")
 
-    def build_identity(self, slug: str | None, actor_id: Any) -> ServiceCategory:
+    def build_identity(
+        self, slug: str | None, actor_id: Any, kind: str | None = None
+    ) -> ServiceCategory:
         return ServiceCategory(slug=slug or "", created_by_user_id=actor_id)
 
     def build_version(
@@ -491,8 +530,8 @@ class ServiceCategoryAdapter(BaseAdapter):
             created_by_user_id=actor_id,
         )
 
-    def validate_version(
-        self, identity: ServiceCategory, version: ServiceCategoryVersion
+    async def validate_version(
+        self, session: AsyncSession, identity: ServiceCategory, version: ServiceCategoryVersion
     ) -> ServiceCategoryData:
         try:
             return ServiceCategoryData(
@@ -502,11 +541,6 @@ class ServiceCategoryAdapter(BaseAdapter):
             )
         except ValidationError as exc:
             raise _invalid_stored(exc) from exc
-
-    def version_data(
-        self, identity: ServiceCategory, version: ServiceCategoryVersion
-    ) -> dict[str, Any]:
-        return self.validate_version(identity, version).model_dump(mode="json")
 
     def apply_search(self, query: Select, q: str) -> Select:
         needle = _needle(q)
@@ -584,7 +618,9 @@ class FaqAdapter(BaseAdapter):
         assert isinstance(data, FaqData)
         return data.model_dump(mode="json")
 
-    def build_identity(self, slug: str | None, actor_id: Any) -> FAQ:
+    def build_identity(
+        self, slug: str | None, actor_id: Any, kind: str | None = None
+    ) -> FAQ:
         return FAQ(created_by_user_id=actor_id)
 
     def build_version(
@@ -602,7 +638,9 @@ class FaqAdapter(BaseAdapter):
             created_by_user_id=actor_id,
         )
 
-    def validate_version(self, identity: FAQ, version: FAQVersion) -> FaqData:
+    async def validate_version(
+        self, session: AsyncSession, identity: FAQ, version: FAQVersion
+    ) -> FaqData:
         try:
             return FaqData(
                 collection="faqs",
@@ -611,9 +649,6 @@ class FaqAdapter(BaseAdapter):
             )
         except ValidationError as exc:
             raise _invalid_stored(exc) from exc
-
-    def version_data(self, identity: FAQ, version: FAQVersion) -> dict[str, Any]:
-        return self.validate_version(identity, version).model_dump(mode="json")
 
     def apply_search(self, query: Select, q: str) -> Select:
         needle = _needle(q)
@@ -706,8 +741,8 @@ class LegalPageAdapter(BaseAdapter):
             created_by_user_id=actor_id,
         )
 
-    def validate_version(
-        self, identity: LegalPage, version: LegalPageVersion
+    async def validate_version(
+        self, session: AsyncSession, identity: LegalPage, version: LegalPageVersion
     ) -> LegalPageData:
         try:
             return LegalPageData(
@@ -718,11 +753,6 @@ class LegalPageAdapter(BaseAdapter):
             )
         except ValidationError as exc:
             raise _invalid_stored(exc) from exc
-
-    def version_data(
-        self, identity: LegalPage, version: LegalPageVersion
-    ) -> dict[str, Any]:
-        return self.validate_version(identity, version).model_dump(mode="json")
 
     async def validate_publish(
         self, session: AsyncSession, identity: LegalPage, version: LegalPageVersion
@@ -795,8 +825,8 @@ class SiteSettingsAdapter(BaseAdapter):
             created_by_user_id=actor_id,
         )
 
-    def validate_version(
-        self, identity: SiteSettings, version: SiteSettingVersion
+    async def validate_version(
+        self, session: AsyncSession, identity: SiteSettings, version: SiteSettingVersion
     ) -> SiteSettingsData:
         try:
             return SiteSettingsData(
@@ -826,10 +856,314 @@ class SiteSettingsAdapter(BaseAdapter):
         except ValidationError as exc:
             raise _invalid_stored(exc) from exc
 
-    def version_data(
-        self, identity: SiteSettings, version: SiteSettingVersion
+
+async def _live_public_media_ids(
+    session: AsyncSession, media_ids: set[UUID]
+) -> set[UUID]:
+    if not media_ids:
+        return set()
+    rows = (
+        await session.execute(
+            select(Media.id, Media.visibility, Media.deleted_at).where(
+                Media.id.in_(media_ids)
+            )
+        )
+    ).all()
+    return {
+        row.id
+        for row in rows
+        if row.visibility == "public" and row.deleted_at is None
+    }
+
+
+async def _require_live_public_media(
+    session: AsyncSession,
+    media: list[dict[str, Any]],
+    *,
+    field: str,
+) -> None:
+    media_ids = {_as_uuid(item["media_id"]) for item in media}
+    if await _live_public_media_ids(session, media_ids) != media_ids:
+        raise APIError(
+            422,
+            "validation_error",
+            fields={field: "Choose live public media for this content."},
+        )
+
+
+class ProjectAdapter(BaseAdapter):
+    name: Collection = "projects"
+    entity_type = "projects"
+    ordered = True
+    identity_model = Project
+    version_model = ProjectVersion
+    version_identity_attr = "project_id"
+    subject_attr: str | None = "project_version_id"
+
+    def prepare_payload(self, identity: Project | None, data: Any) -> dict[str, Any]:
+        _require_data(data, ProjectData, self.name)
+        assert isinstance(data, ProjectData)
+        return data.model_dump(mode="json")
+
+    def build_identity(
+        self, slug: str | None, actor_id: Any, kind: str | None = None
+    ) -> Project:
+        return Project(slug=slug or "", created_by_user_id=actor_id)
+
+    async def validate_draft(
+        self,
+        session: AsyncSession,
+        identity: Project | None,
+        payload: dict[str, Any],
+    ) -> None:
+        category_id = payload.get("service_category_id")
+        if category_id is not None:
+            category = await session.scalar(
+                select(ServiceCategory).where(
+                    ServiceCategory.id == _as_uuid(category_id),
+                    ServiceCategory.deleted_at.is_(None),
+                )
+            )
+            if category is None:
+                raise APIError(
+                    422,
+                    "validation_error",
+                    fields={"data.service_category_id": "Choose an active service category."},
+                )
+        await _require_live_public_media(
+            session, payload.get("media", []), field="data.media"
+        )
+
+    def build_version(
+        self,
+        identity: Project,
+        version_number: int,
+        payload: dict[str, Any],
+        actor_id: Any,
+    ) -> ProjectVersion:
+        return ProjectVersion(
+            project_id=identity.id,
+            version_number=version_number,
+            service_category_id=_as_uuid_or_none(payload.get("service_category_id")),
+            title=payload["title"],
+            client_need=payload["client_need"],
+            work_done=payload["work_done"],
+            result=payload.get("result"),
+            technologies=payload.get("technologies", []),
+            created_by_user_id=actor_id,
+        )
+
+    def build_version_rows(
+        self,
+        identity: Project,
+        version: ProjectVersion,
+        payload: dict[str, Any],
+    ) -> list[ProjectMedia]:
+        return [
+            ProjectMedia(
+                project_version_id=version.id,
+                media_id=_as_uuid(item["media_id"]),
+                role=item["role"],
+                sort_order=item["sort_order"],
+            )
+            for item in payload.get("media", [])
+        ]
+
+    async def validate_version(
+        self, session: AsyncSession, identity: Project, version: ProjectVersion
+    ) -> ProjectData:
+        rows = list(
+            await session.scalars(
+                select(ProjectMedia)
+                .where(ProjectMedia.project_version_id == version.id)
+                .order_by(
+                    case((ProjectMedia.role == "cover", 0), else_=1),
+                    ProjectMedia.sort_order,
+                    ProjectMedia.id,
+                )
+            )
+        )
+        try:
+            return ProjectData(
+                collection="projects",
+                title=version.title,
+                client_need=version.client_need,
+                work_done=version.work_done,
+                result=version.result,
+                technologies=version.technologies,
+                service_category_id=version.service_category_id,
+                media=[
+                    ProjectMediaInput(
+                        media_id=row.media_id,
+                        role=cast(Any, row.role),
+                        sort_order=row.sort_order,
+                    )
+                    for row in rows
+                ],
+            )
+        except ValidationError as exc:
+            raise _invalid_stored(exc) from exc
+
+    def apply_search(self, query: Select, q: str) -> Select:
+        needle = _needle(q)
+        matching = select(ProjectVersion.id).where(
+            or_(
+                func.lower(ProjectVersion.title).like(needle, escape="\\"),
+                func.lower(ProjectVersion.client_need).like(needle, escape="\\"),
+                func.lower(ProjectVersion.work_done).like(needle, escape="\\"),
+            )
+        )
+        return query.where(
+            or_(
+                func.lower(Project.slug).like(needle, escape="\\"),
+                Project.draft_version_id.in_(matching),
+                Project.published_version_id.in_(matching),
+            )
+        )
+
+    def apply_category(self, query: Select, category_id: UUID) -> Select:
+        matching = select(ProjectVersion.id).where(
+            ProjectVersion.service_category_id == category_id
+        )
+        return query.where(
+            or_(
+                Project.draft_version_id.in_(matching),
+                Project.published_version_id.in_(matching),
+            )
+        )
+
+    async def validate_publish(
+        self, session: AsyncSession, identity: Project, version: ProjectVersion
+    ) -> None:
+        await require_active_approval(
+            session, "project_version_id", version.id
+        )
+
+
+class ProofItemAdapter(BaseAdapter):
+    name: Collection = "proof-items"
+    entity_type = "proof_items"
+    ordered = True
+    identity_model = ProofItem
+    version_model = ProofItemVersion
+    version_identity_attr = "proof_item_id"
+    subject_attr: str | None = "proof_item_version_id"
+
+    def prepare_payload(
+        self, identity: ProofItem | None, data: Any
     ) -> dict[str, Any]:
-        return self.validate_version(identity, version).model_dump(mode="json")
+        _require_data(data, ProofItemData, self.name)
+        assert isinstance(data, ProofItemData)
+        if identity is not None and data.payload.kind != identity.kind:
+            raise APIError(
+                422,
+                "validation_error",
+                fields={
+                    "data.payload.kind": "The proof payload kind must match the item kind."
+                },
+            )
+        return data.model_dump(mode="json")
+
+    def build_identity(
+        self, slug: str | None, actor_id: Any, kind: str | None = None
+    ) -> ProofItem:
+        if kind is None:
+            raise APIError(
+                422,
+                "validation_error",
+                fields={"kind": "Choose figure, testimonial or logo."},
+            )
+        return ProofItem(kind=kind, created_by_user_id=actor_id)
+
+    async def validate_draft(
+        self,
+        session: AsyncSession,
+        identity: ProofItem | None,
+        payload: dict[str, Any],
+    ) -> None:
+        if (
+            identity is not None
+            and payload["payload"]["kind"] != identity.kind
+        ):
+            raise APIError(
+                422,
+                "validation_error",
+                fields={
+                    "data.payload.kind": "The proof payload kind must match the item kind."
+                },
+            )
+        media_id = payload.get("media_id")
+        if media_id is not None:
+            await _require_live_public_media(
+                session,
+                [{"media_id": media_id}],
+                field="data.media_id",
+            )
+
+    def build_version(
+        self,
+        identity: ProofItem,
+        version_number: int,
+        payload: dict[str, Any],
+        actor_id: Any,
+    ) -> ProofItemVersion:
+        return ProofItemVersion(
+            proof_item_id=identity.id,
+            version_number=version_number,
+            media_id=_as_uuid_or_none(payload.get("media_id")),
+            payload=payload["payload"],
+            created_by_user_id=actor_id,
+        )
+
+    async def validate_version(
+        self, session: AsyncSession, identity: ProofItem, version: ProofItemVersion
+    ) -> ProofItemData:
+        try:
+            payload = proof_payload_adapter.validate_python(version.payload)
+        except ValidationError as exc:
+            raise APIError(
+                409,
+                "invalid_state",
+                message="The stored proof payload is invalid and cannot be published.",
+            ) from exc
+        if payload.kind != identity.kind:
+            raise APIError(
+                409,
+                "invalid_state",
+                message="The stored proof payload does not match the item kind.",
+            )
+        return ProofItemData(
+            collection="proof-items",
+            media_id=version.media_id,
+            payload=payload,
+        )
+
+    def apply_kind(self, query: Select, kind: str) -> Select:
+        return query.where(ProofItem.kind == kind)
+
+    def apply_search(self, query: Select, q: str) -> Select:
+        needle = _needle(q)
+        matching = select(ProofItemVersion.id).where(
+            func.lower(sql_cast(ProofItemVersion.payload, SAText)).like(
+                needle, escape="\\"
+            )
+        )
+        return query.where(
+            or_(
+                ProofItem.draft_version_id.in_(matching),
+                ProofItem.published_version_id.in_(matching),
+            )
+        )
+
+    async def validate_publish(
+        self,
+        session: AsyncSession,
+        identity: ProofItem,
+        version: ProofItemVersion,
+    ) -> None:
+        await require_active_approval(
+            session, "proof_item_version_id", version.id
+        )
 
 
 _ADAPTERS: dict[str, CollectionAdapter] = {}
@@ -842,6 +1176,8 @@ def _register(adapter: CollectionAdapter) -> None:
 _register(PageSectionAdapter())
 _register(ServiceAdapter())
 _register(ServiceCategoryAdapter())
+_register(ProjectAdapter())
+_register(ProofItemAdapter())
 _register(FaqAdapter())
 _register(LegalPageAdapter())
 _register(SiteSettingsAdapter())

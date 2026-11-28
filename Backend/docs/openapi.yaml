@@ -398,9 +398,10 @@ paths:
       summary: Publish the order for a collection
       description: |
         Sets the collection-level published order for `services`,
-        `service-categories` and `faqs` in one transaction and returns the
-        collection in the new order. Fixed collections (`page-sections`,
-        `legal-pages`, `site-settings`) return `409 invalid_state`.
+        `service-categories`, `projects`, `proof-items` and `faqs` in one
+        transaction and returns the collection in the new order. Fixed
+        collections (`page-sections`, `legal-pages`, `site-settings`) return
+        `409 invalid_state`.
       security:
         - bearerAuth: []
       requestBody:
@@ -544,12 +545,15 @@ paths:
       summary: Publish the current draft or a chosen version
       description: |
         Validates the stored version payload, switches the published pointer
-        and writes `content.publish`. A legal page additionally requires
-        approval by an Admin other than the author on the chosen version and
-        returns `409 approval_required` otherwise. Calls the private Next.js
-        revalidation hook when `NEXT_REVALIDATE_URL` and `REVALIDATE_SECRET`
-        are configured; an unconfigured hook is a logged no-op and a hook
-        failure does not undo the publish.
+        and writes `content.publish`. A project or proof item requires an
+        active, unexpired approval for the exact chosen version: no approval or
+        a revoked record returns `409 approval_required`, and an unrevoked
+        expired record returns `409 approval_expired`. A legal page additionally
+        requires approval by an Admin other than the author on the chosen
+        version and returns `409 approval_required` otherwise. Calls the private
+        Next.js revalidation hook when `NEXT_REVALIDATE_URL` and
+        `REVALIDATE_SECRET` are configured; an unconfigured hook is a logged
+        no-op and a hook failure does not undo the publish.
       security:
         - bearerAuth: []
       requestBody:
@@ -615,7 +619,11 @@ paths:
       description: |
         Republishes an older immutable version of the same item, writes
         `content.rollback` and calls the configured revalidation hook. The
-        stored payload is validated again before the pointer moves.
+        stored payload is validated again before the pointer moves. A project
+        or proof item target must have its own active, unexpired approval
+        (`409 approval_required` or `409 approval_expired`). Project media
+        belongs to the version, so rollback restores the older cover and
+        screenshots.
       security:
         - bearerAuth: []
       requestBody:
@@ -821,6 +829,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
         '422':
@@ -2443,6 +2453,7 @@ components:
           format: uuid
         approved_by:
           type: string
+          description: Client representative name; never written to the audit log.
         approved_on:
           type: string
           format: date
@@ -2455,8 +2466,10 @@ components:
         evidence_media_id:
           type: string
           format: uuid
+          description: Live private media id; never a URL or storage object key.
         active:
           type: boolean
+          description: Computed with the Europe/London civil-date rule on every read.
         created_at:
           type: string
           format: date-time
@@ -2483,7 +2496,10 @@ components:
     ApprovalCreate:
       type: object
       required: [approved_by, approved_on, evidence_media_id]
-      description: Exactly one of project_version_id or proof_item_version_id.
+      description: >-
+        Exactly one of project_version_id or proof_item_version_id. Evidence
+        must be live private media. Recording a new approval for a version
+        revokes the prior unrevoked record in the same transaction.
       oneOf:
         - required: [project_version_id]
           properties:
@@ -2527,9 +2543,9 @@ components:
       type: string
       description: |
         Registered collections are `page-sections`, `services`,
-        `service-categories`, `faqs`, `legal-pages` and `site-settings`.
-        `projects`, `proof-items` and `products` are reserved for the P5 slices
-        and currently return `404 not_found`.
+        `service-categories`, `projects`, `proof-items`, `faqs`,
+        `legal-pages` and `site-settings`. `products` is reserved for P5.5 and
+        currently returns `404 not_found`.
       enum: [page-sections, services, service-categories, projects, proof-items, faqs, legal-pages, products, site-settings]
     ContentStatus:
       type: string
@@ -2563,6 +2579,10 @@ components:
           type: [string, 'null']
           format: uuid
         approval:
+          description: >-
+            Current draft version's approval summary, or the published
+            version's when no draft exists. Null for collections without
+            version-scoped client approval.
           oneOf:
             - $ref: '#/components/schemas/ApprovalSummary'
             - type: 'null'

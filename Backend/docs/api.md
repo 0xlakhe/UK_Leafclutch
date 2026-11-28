@@ -248,7 +248,7 @@ Generic item shape:
 }
 ```
 
-`approval` is present for project and proof versions: `{id, approved_by, approved_on, expires_on, revoked_at, active}`. `published_at` is not a database column; the UI reads the published version’s creation time and the audit event for the publish moment.
+`approval` is present for project and proof items: `{id, approved_by, approved_on, expires_on, revoked_at, active}`. It summarises the current draft version, or the published version when no draft exists; `active` uses the Europe/London civil-date rule. A version can have several historical approval rows but only one unrevoked record, so the summary prefers the unrevoked record. `published_at` is not a database column; the UI reads the published version’s creation time and the audit event for the publish moment.
 
 Collection rules:
 
@@ -273,18 +273,20 @@ Collection data fields (the version `data` object):
 | `page-sections`      | `payload` validated by the section-key Pydantic union.                                                                                                     |
 | `services`           | `category_id`, `title`, `short_description`, `long_description`, `icon_media_id`.                                                                  |
 | `service-categories` | `name`, `description`.                                                                                                                                   |
-| `projects`           | `title`, `client_need`, `work_done`, `result`, `technologies`, `service_category_id`, `media` (`[{media_id, role, sort_order}]`, role `cover |
+| `projects`           | `title`, `client_need`, `work_done`, `result`, `technologies`, `service_category_id`, `media` (`[{media_id, role, sort_order}]`, role `cover` or `screenshot`). |
 | `proof-items`        | `media_id`, `payload` validated by the kind union. `kind` is on the identity and immutable.                                                            |
 | `faqs`               | `question`, `answer`.                                                                                                                                    |
 | `legal-pages`        | `title`, `body` (Markdown), `effective_on`. Author comes from the session; approver fields come from the approve action.                               |
 | `products`           | `name`, `summary`, `description`, `cover_media_id`; approval fields are read-only and set by the approve action.                                     |
 | `site-settings`      | Company/contact/legal fields, `working_hours`, `footer_links`, `seo_defaults` as in `schema.md`.                                                     |
 
-Fixed collections (`page-sections`, `legal-pages`, `site-settings`) are seeded identities. `POST` is rejected by the create model with `422 validation_error`; `DELETE` and `/order` return `409 invalid_state`. `legal-pages` cannot be deleted because the four keys are legal obligations. `page-sections`, `services`, `service-categories`, `faqs`, `legal-pages` and `site-settings` are registered; `projects`, `proof-items` and `products` return `404 not_found` until their P5 slices.
+Fixed collections (`page-sections`, `legal-pages`, `site-settings`) are seeded identities. `POST` is rejected by the create model with `422 validation_error`; `DELETE` and `/order` return `409 invalid_state`. `legal-pages` cannot be deleted because the four keys are legal obligations. `page-sections`, `services`, `service-categories`, `projects`, `proof-items`, `faqs`, `legal-pages` and `site-settings` are registered; `products` returns `404 not_found` until P5.5.
 
 `page-sections` and the P4.3–P4.6 collections are implemented. A page section's version `payload` uses the `SectionPayload` union: the ten fixed keys, strict fields and a payload `section_key` that must match the identity. Saving a draft validates the payload; publishing validates the stored version again, so an out-of-band invalid row cannot reach the published pointer. A payload whose key does not match the section is rejected with `422 validation_error`, and an invalid stored version at publish time returns `409 invalid_state` with the pointer unchanged.
 
 `services`, `service-categories` and `faqs` are created with `POST`; the response contains the new identity and its version 1 draft. Their `/order` action sets the collection-level published order in one transaction and returns the collection in the new order. A service version names one category; publishing a service returns `409 invalid_state` until that category is published. A category referenced by a published service or project cannot be unpublished, and a category referenced by any service or project version cannot be deleted; both return `409 category_in_use`. The database guards are the final backstop.
+
+`projects` and `proof-items` are created with `POST`; a proof item requires `kind`, which is fixed on the identity and must match the validated payload. Project versions carry cover and screenshot media references in order, and every referenced media id must be live public media; proof logos use a public `media_id`, while private evidence stays on the approval record. Both collections support draft, submit, publish, unpublish, rollback, versions, collection order, soft delete and preview. Publishing or rolling back validates the stored version and requires an active, unexpired approval for that exact version: no approval or a revoked record returns `409 approval_required`, and an unrevoked record whose `expires_on` has passed returns `409 approval_expired`. Expiry never rewrites the published pointer; public reads hide the item. Project media rows are immutable with their version, so rollback restores the original cover and screenshots.
 
 `site-settings` is the seeded singleton with key `site`; it supports draft, publish, unpublish, rollback, versions and preview, but not create, delete or reorder. The public `/site` read reflects the published version only and returns `404` while the singleton is unpublished. `legal-pages` is the four fixed keys; its approval action is described in §4.6.
 
@@ -303,7 +305,7 @@ Approval never mutates an immutable version. The approve action clones the chose
 
 | Method | Path                                    | Role         | Success                      | Notes                                                                                        |
 | ------ | --------------------------------------- | ------------ | ---------------------------- | -------------------------------------------------------------------------------------------- |
-| GET    | `/api/v1/admin/approvals`             | Editor/Admin | `200 {items, next_cursor}` | Filters: `project_version_id`, `proof_item_version_id`, `status=active                   |
+| GET    | `/api/v1/admin/approvals`             | Editor/Admin | `200 {items, next_cursor}` | Filters: `project_version_id`, `proof_item_version_id`, `status=active\|expired\|revoked`. |
 | POST   | `/api/v1/admin/approvals`             | Admin        | `201 Approval`             | Exactly one of the two version ids; private evidence media; one active approval per version. |
 | POST   | `/api/v1/admin/approvals/{id}/revoke` | Admin        | `200 Approval`             | Sets `revoked_at`; the public item hides immediately.                                      |
 
@@ -320,7 +322,9 @@ Request:
 }
 ```
 
-`expires_on` may be null when the permission has no expiry. `approved_on` cannot be after `expires_on`. Evidence must be live private media; a public or deleted file returns `422`.
+`expires_on` may be null when the permission has no expiry. `approved_on` cannot be after `expires_on`. Exactly one version id is required; an unknown version returns `404 not_found`. Evidence must be live private media; a public or deleted file returns `422`. `approved_by` is the client representative’s name and is returned only on the approval record; audit rows, logs and public payloads never contain it.
+
+One version has at most one unrevoked approval. Recording a replacement for the same version revokes the prior unrevoked row in the same transaction, writes `approval.revoke` with `changes.reason = "superseded"`, then inserts the new row and writes `approval.record`. A future `approved_on` is stored but is not active until that Europe/London date; publishing it returns `409 approval_required`. `active` is computed on every read, so an expired record remains in the list with `active: false` while the public read hides the item. Revoking writes `approval.revoke` and hides the public item on the next read. Audit rows carry version ids, dates and the evidence media id only, never the contact name or an object key.
 
 ### 4.8 Admin media
 

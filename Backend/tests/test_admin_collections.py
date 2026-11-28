@@ -19,6 +19,8 @@ from tests.auth_helpers import create_profile, mint_token
 
 SERVICES = "/api/v1/admin/content/services"
 CATEGORIES = "/api/v1/admin/content/service-categories"
+PROJECTS = "/api/v1/admin/content/projects"
+PROOF_ITEMS = "/api/v1/admin/content/proof-items"
 FAQS = "/api/v1/admin/content/faqs"
 LEGAL = "/api/v1/admin/content/legal-pages"
 SETTINGS = "/api/v1/admin/content/site-settings"
@@ -234,14 +236,14 @@ async def test_registry_exposes_the_implemented_collections(
     private_key, _ = keypair
     _, headers = await staff_headers(db_session, private_key, role="Editor")
 
-    for path in (SERVICES, CATEGORIES, FAQS, LEGAL, SETTINGS):
+    for path in (SERVICES, CATEGORIES, PROJECTS, PROOF_ITEMS, FAQS, LEGAL, SETTINGS):
         response = await api.client.get(path, headers=headers)
         assert response.status_code == 200, path
         assert response.headers["cache-control"] == "no-store"
         assert response.headers["x-robots-tag"] == "noindex"
 
     unimplemented = await api.client.get(
-        "/api/v1/admin/content/projects", headers=headers
+        "/api/v1/admin/content/products", headers=headers
     )
     assert unimplemented.status_code == 404
 

@@ -29,6 +29,7 @@ from app.core.pagination import (
 )
 from app.models import User
 from app.schemas.admin_content import (
+    ApprovalSummary,
     CollectionData,
     ContentCreate,
     ContentItemDetail,
@@ -41,6 +42,7 @@ from app.schemas.admin_content import (
     OrderItem,
     UserSummary,
 )
+from app.services.approvals import load_approval_summaries
 from app.services.audit import record_audit
 from app.services.content_registry import CollectionAdapter
 from app.services.revalidation import Revalidator, revalidate_safely
@@ -154,6 +156,25 @@ def _touch(item: Any, actor: User) -> None:
     item.updated_by_user_id = actor.id
 
 
+async def _store_version(
+    session: AsyncSession,
+    adapter: CollectionAdapter,
+    identity: Any,
+    version: Any,
+    payload: dict[str, Any],
+) -> None:
+    session.add(version)
+    try:
+        await session.flush()
+        rows = adapter.build_version_rows(identity, version, payload)
+        if rows:
+            session.add_all(rows)
+            await session.flush()
+    except IntegrityError as exc:
+        await session.rollback()
+        raise APIError(409, "version_conflict") from exc
+
+
 def _version_summary(
     version: Any, users: dict[UUID, UserSummary]
 ) -> ContentVersionSummary:
@@ -165,7 +186,8 @@ def _version_summary(
     )
 
 
-def _content_version(
+async def _content_version(
+    session: AsyncSession,
     adapter: CollectionAdapter,
     item: Any,
     version: Any,
@@ -176,7 +198,9 @@ def _content_version(
         version_number=version.version_number,
         created_at=version.created_at,
         created_by=users.get(version.created_by_user_id),
-        data=cast(CollectionData, adapter.version_data(item, version)),
+        data=cast(
+            CollectionData, await adapter.version_data(session, item, version)
+        ),
     )
 
 
@@ -184,6 +208,7 @@ def _item_summary(
     adapter: CollectionAdapter,
     item: Any,
     users: dict[UUID, UserSummary],
+    approval: ApprovalSummary | None = None,
 ) -> ContentItemSummary:
     return ContentItemSummary(
         id=item.id,
@@ -194,10 +219,43 @@ def _item_summary(
         draft_state=cast(ContentStatus, item.draft_state),
         draft_version_id=item.draft_version_id,
         published_version_id=item.published_version_id,
-        approval=None,
+        approval=approval,
         updated_at=item.updated_at,
         updated_by=users.get(item.updated_by_user_id),
     )
+
+
+async def _item_summaries(
+    session: AsyncSession,
+    adapter: CollectionAdapter,
+    rows: list[Any],
+) -> list[ContentItemSummary]:
+    users = await _user_map(
+        session,
+        {
+            row.updated_by_user_id
+            for row in rows
+            if row.updated_by_user_id is not None
+        },
+    )
+    version_ids: set[UUID] = {
+        value
+        for row in rows
+        if (value := row.draft_version_id or row.published_version_id)
+        is not None
+    }
+    approvals = await load_approval_summaries(
+        session, adapter.subject_attr, version_ids
+    )
+    return [
+        _item_summary(
+            adapter,
+            row,
+            users,
+            approvals.get(row.draft_version_id or row.published_version_id),
+        )
+        for row in rows
+    ]
 
 
 async def _build_detail(
@@ -225,16 +283,24 @@ async def _build_detail(
         if value is not None
     }
     users = await _user_map(session, user_ids)
-    summary = _item_summary(adapter, item, users)
+    approval_version_id = item.draft_version_id or item.published_version_id
+    approvals = await load_approval_summaries(
+        session,
+        adapter.subject_attr,
+        {approval_version_id} if approval_version_id is not None else set(),
+    )
+    summary = _item_summary(
+        adapter, item, users, approvals.get(approval_version_id)
+    )
     return ContentItemDetail(
         **summary.model_dump(),
         draft=(
-            _content_version(adapter, item, draft, users)
+            await _content_version(session, adapter, item, draft, users)
             if draft is not None
             else None
         ),
         published=(
-            _content_version(adapter, item, published, users)
+            await _content_version(session, adapter, item, published, users)
             if published is not None
             else None
         ),
@@ -248,6 +314,7 @@ async def list_content(
     status: StatusFilter | None,
     q: str | None,
     category_id: UUID | None = None,
+    kind: str | None = None,
     cursor: str | None,
     limit: int,
 ) -> ContentItemList:
@@ -259,6 +326,8 @@ async def list_content(
         query = adapter.apply_search(query, q)
     if category_id is not None:
         query = adapter.apply_category(query, category_id)
+    if kind is not None:
+        query = adapter.apply_kind(query, kind)
     query = query.order_by(*adapter.list_order())
 
     offset = decode_offset_cursor(cursor) if cursor is not None else 0
@@ -267,21 +336,13 @@ async def list_content(
     )
     has_more = len(rows) > limit
     rows = rows[:limit]
-    users = await _user_map(
-        session,
-        {
-            row.updated_by_user_id
-            for row in rows
-            if row.updated_by_user_id is not None
-        },
-    )
     next_cursor = (
         encode_offset_cursor(offset + len(rows))
         if has_more and rows
         else None
     )
     return ContentItemList(
-        items=[_item_summary(adapter, row, users) for row in rows],
+        items=await _item_summaries(session, adapter, rows),
         next_cursor=next_cursor,
     )
 
@@ -314,7 +375,7 @@ async def create_content(
     prepared = adapter.prepare_payload(None, data)
     await adapter.validate_draft(session, None, prepared)
 
-    identity = adapter.build_identity(payload.slug, actor.id)
+    identity = adapter.build_identity(payload.slug, actor.id, payload.kind)
     identity.created_by_user_id = actor.id
     identity.updated_by_user_id = actor.id
     _touch(identity, actor)
@@ -337,12 +398,7 @@ async def create_content(
         ) from exc
 
     version = adapter.build_version(identity, 1, prepared, actor.id)
-    session.add(version)
-    try:
-        await session.flush()
-    except IntegrityError as exc:
-        await session.rollback()
-        raise APIError(409, "version_conflict") from exc
+    await _store_version(session, adapter, identity, version, prepared)
 
     identity.draft_version_id = version.id
     identity.draft_state = "draft"
@@ -388,12 +444,7 @@ async def save_draft(
         payload,
         actor.id,
     )
-    session.add(version)
-    try:
-        await session.flush()
-    except IntegrityError as exc:
-        await session.rollback()
-        raise APIError(409, "version_conflict") from exc
+    await _store_version(session, adapter, item, version, payload)
 
     item.draft_version_id = version.id
     item.draft_state = "draft"
@@ -416,7 +467,7 @@ async def save_draft(
     await session.refresh(version)
 
     users = {actor.id: UserSummary(id=actor.id, name=actor.name)}
-    return _content_version(adapter, item, version, users)
+    return await _content_version(session, adapter, item, version, users)
 
 
 async def submit_review(
@@ -433,7 +484,7 @@ async def submit_review(
     version = await _load_version(
         session, adapter, item, item.draft_version_id
     )
-    adapter.validate_version(item, version)
+    await adapter.validate_version(session, item, version)
 
     item.draft_state = "in_review"
     _touch(item, actor)
@@ -470,7 +521,7 @@ async def publish_content(
     target = await _load_version(session, adapter, item, target_id)
     if target.id == item.published_version_id:
         raise APIError(409, "invalid_state")
-    adapter.validate_version(item, target)
+    await adapter.validate_version(session, item, target)
     await adapter.validate_publish(session, item, target)
 
     previous_version_id = item.published_version_id
@@ -532,7 +583,7 @@ async def approve_legal_version(
             message="The approver must differ from the author.",
         )
 
-    payload = adapter.validate_version(item, version)
+    payload = await adapter.validate_version(session, item, version)
     approved = adapter.build_approved_version(
         item,
         await _next_version_number(session, adapter, item.id),
@@ -540,12 +591,9 @@ async def approve_legal_version(
         actor.id,
         version,
     )
-    session.add(approved)
-    try:
-        await session.flush()
-    except IntegrityError as exc:
-        await session.rollback()
-        raise APIError(409, "version_conflict") from exc
+    await _store_version(
+        session, adapter, item, approved, payload.model_dump(mode="json")
+    )
 
     item.draft_version_id = approved.id
     item.draft_state = "draft"
@@ -583,7 +631,7 @@ async def unpublish_content(
     live = await _load_version(
         session, adapter, item, item.published_version_id
     )
-    payload = adapter.validate_version(item, live)
+    payload = await adapter.validate_version(session, item, live)
     await adapter.check_unpublish(session, item)
 
     draft = adapter.build_version(
@@ -592,12 +640,9 @@ async def unpublish_content(
         payload.model_dump(mode="json"),
         actor.id,
     )
-    session.add(draft)
-    try:
-        await session.flush()
-    except IntegrityError as exc:
-        await session.rollback()
-        raise APIError(409, "version_conflict") from exc
+    await _store_version(
+        session, adapter, item, draft, payload.model_dump(mode="json")
+    )
 
     former_version_id = item.published_version_id
     item.published_version_id = None
@@ -649,7 +694,7 @@ async def rollback_content(
     target = await _load_version(session, adapter, item, version_id)
     if target.version_number >= published.version_number:
         raise APIError(409, "invalid_state")
-    adapter.validate_version(item, target)
+    await adapter.validate_version(session, item, target)
     await adapter.validate_publish(session, item, target)
 
     item.published_version_id = target.id
@@ -744,16 +789,8 @@ async def order_content(
             .order_by(*adapter.list_order())
         )
     )
-    users = await _user_map(
-        session,
-        {
-            row.updated_by_user_id
-            for row in ordered
-            if row.updated_by_user_id is not None
-        },
-    )
     return ContentItemList(
-        items=[_item_summary(adapter, row, users) for row in ordered],
+        items=await _item_summaries(session, adapter, ordered),
         next_cursor=None,
     )
 
@@ -842,8 +879,8 @@ async def get_content_version(
     users = set()
     if version.created_by_user_id is not None:
         users.add(version.created_by_user_id)
-    return _content_version(
-        adapter, item, version, await _user_map(session, users)
+    return await _content_version(
+        session, adapter, item, version, await _user_map(session, users)
     )
 
 
