@@ -18,9 +18,9 @@ Legend: `[x]` done and proven; `[ ]` not done. A ticket marked **in progress** h
 
 ## Current position
 
-- **Done:** schema and guards, API contract, application design, development Supabase project and migration, environment and keys, first Admin, liveness and readiness, error envelope and request IDs, structured logging, CI, BFF handoff, auth foundation (`P1.1`–`P1.4`), admin staff lifecycle (`P1.5`–`P1.7`), public content read API (`P2`).
+- **Done:** schema and guards, API contract, application design, development Supabase project and migration, environment and keys, first Admin, liveness and readiness, error envelope and request IDs, structured logging, CI, BFF handoff, auth foundation (`P1.1`–`P1.4`), admin staff lifecycle (`P1.5`–`P1.7`), public content read API (`P2`), enquiry path (`P3`).
 - **In progress:** none.
-- **Next:** the public enquiry path (`P3`).
+- **Next:** the admin content core (`P4`).
 - **Resolved:** D-3 (PRD p.26) is closed as placeholder-only — the capability stays because SV-2 is a Must, but nothing is published without management approval and approved content.
 - **Open decisions:** brand and content inputs; production Supabase project in London; BFF implementation and frontend handoff.
 
@@ -72,12 +72,15 @@ Public reads return published content only. These slices can use seeded publishe
 
 ## P3 — Enquiries
 
-- [ ] **P3.1 Enquiry submission** — `POST /public/enquiries`: validation, consent notice version, honeypot, Turnstile server verification and rate limiting; `503` with the direct-email fallback when a dependency is unavailable.
-- [ ] **P3.2 Persist before email** — commit the enquiry and its outbox row in one transaction; never send before the commit; no enquiry contents or raw email in logs.
-- [ ] **P3.3 Email worker** — Resend adapter, `FOR UPDATE SKIP LOCKED`, exponential backoff, recorded attempts and failure state; Sentry alert on repeated failure.
-- [ ] **P3.4 Visitor and internal messages** — visitor confirmation and internal alert; the internal alert omits the full message; no marketing opt-in.
-- [ ] **P3.5 Admin enquiry list and detail** — `GET /admin/enquiries`, `GET/PATCH /admin/enquiries/{id}`, notes: filters, status, first reply, Admin-only.
-- [ ] **P3.6 Export, hard delete and retention** — CSV export, hard delete with cascade to notes/outbox, 24-month deletion job.
+- [x] **P3.1 Enquiry submission** — `POST /public/enquiries`: validation, consent notice version, honeypot, Turnstile server verification and rate limiting; `503` with the direct-email fallback when a dependency is unavailable. Proof: `e7c3b91`.
+  - Known gap: the limiter is in-process, per FastAPI worker, and cleared on restart. Cloudflare edge limiting and a durable store are still required; D-RATE-LIMIT remains open.
+- [x] **P3.2 Persist before email** — commit the enquiry and its outbox rows in one transaction; never send before the commit; no enquiry contents or raw email in logs. Proof: `e7c3b91`.
+- [x] **P3.3 Email worker** — Resend adapter, `FOR UPDATE SKIP LOCKED`, exponential backoff, recorded attempts and failure state. Proof: `e7c3b91`.
+  - Sentry capture is deferred to P7; the permanent-failure path emits a safe structured log with the outbox id, kind and exception type only.
+- [x] **P3.4 Visitor and internal messages** — visitor confirmation and internal alert; the internal alert omits the full message; no marketing opt-in. Proof: `e7c3b91`.
+- [x] **P3.5 Admin enquiry list and detail** — `GET /admin/enquiries`, `GET/PATCH /admin/enquiries/{id}`, notes: filters, status, first reply, Admin-only. Proof: `e7c3b91`.
+- [x] **P3.6 Export, hard delete and retention** — CSV export, hard delete with cascade to notes/outbox, 24-month deletion job. Proof: `e7c3b91`.
+  - Audit 12-month retention and outbox link purging remain P6.2.
 
 ## P4 — Admin content core
 
@@ -135,3 +138,4 @@ Public reads return published content only. These slices can use seeded publishe
 | 28 Nov 2026 | P1.5–P1.7 | Commit `0b5990a`, 174 tests, 24 contract tests, Alembic clean, OpenAPI OK |
 | 28 Nov 2026 | P0.10–P0.12, P1.8 | Commit `ee10265`, 180 tests, mypy 38 files clean, Ruff clean, gitleaks no leaks, Alembic clean, OpenAPI OK |
 | 28 Nov 2026 | P2.1–P2.5 | Commit `8f8f2e1`, 200 tests, 42 mypy files clean, Ruff clean, Alembic clean, OpenAPI OK |
+| 28 Nov 2026 | P3.1–P3.6 | Commit `e7c3b91`, 238 tests, 53 mypy files clean, Ruff clean, Alembic clean, OpenAPI OK |
