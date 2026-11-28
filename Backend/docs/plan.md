@@ -21,7 +21,8 @@ Legend: `[x]` done and proven; `[ ]` not done. A ticket marked **in progress** h
 - **Done:** schema and guards, API contract, application design, development Supabase project and migration, environment and keys, first Admin, liveness.
 - **In progress:** the auth foundation child session (`P1.1`–`P1.4`): JWT/JWKS, session, audit and invites.
 - **Next after auth:** public content read API, then the public enquiry path.
-- **Open decisions:** D-3 products in Phase 1; brand and content inputs; production Supabase project in London; BFF implementation and frontend handoff.
+- **Resolved:** D-3 products are placeholder-only — the minimal entity and API stay, but nothing is published without approved content.
+- **Open decisions:** brand and content inputs; production Supabase project in London; BFF implementation and frontend handoff.
 
 ---
 
@@ -87,7 +88,7 @@ Public reads return published content only. These slices can use seeded publishe
 - [ ] **P5.2 Proof items** — one `proof_items` table with `kind`, typed common columns and validated JSONB; version-scoped approval; expired approval hides the item; evidence stays private.
 - [ ] **P5.3 Media** — presigned upload, metadata, alt text, visibility, signed URLs; public site images and private proof evidence in separate buckets; type and size checks.
 - [ ] **P5.4 Category dependency enforcement** — cannot unpublish a category referenced by a published service/project; cannot delete one referenced by any version. Service-layer tests plus database guards.
-- [ ] **P5.5 Products** — minimal product entity with a UK approval gate and unpublished default. Build only if D-3 keeps products in Phase 1.
+- [ ] **P5.5 Products (placeholder-only)** — build the minimal product entity and admin API with the UK approval gate and unpublished default. A clearly marked placeholder may be created for layout and testing; no real product name, price, claim or certification is published without approved content, and the public site shows nothing until one is approved.
 
 ## P6 — Audit and operations
 
@@ -112,7 +113,7 @@ Public reads return published content only. These slices can use seeded publishe
 2. P4 before real P2 content: P2 can start against seeded published rows, but real content needs the admin path.
 3. P3 after P1: the public enquiry path is anonymous; the admin enquiry read needs P1.
 4. P6 after the core slices; P7 last.
-5. D-3 must be decided before P5.5; content and legal inputs before P7.2.
+5. D-3 is closed as placeholder-only; P5.5 proceeds with an unpublished placeholder. Content and legal inputs before P7.2.
 
 ## Done log
 

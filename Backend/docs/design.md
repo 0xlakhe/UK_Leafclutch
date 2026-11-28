@@ -249,13 +249,13 @@ Closed decisions:
 | D-APP-STRUCTURE | One Next.js app or separate public/admin apps | Closed: one app in `Frontend/` with `/admin`; `Admin/` stays a placeholder. |
 | D-AUTH-PROVIDER | Identity provider | Closed by ADR 0007: Supabase Auth owns passwords, email confirmation, TOTP factors and sessions; FastAPI is a Bearer consumer. |
 | D-AUTH-TRANSPORT | Cookie vs bearer | Closed: the BFF owns its HttpOnly session cookie; Supabase tokens stay server-side; FastAPI accepts only Bearer JWTs and has no CSRF token endpoint. |
+| D-3 | Products in Phase 1 | Closed: placeholder-only. The minimal products table and admin API stay, but no real product name, price, claim or certification is published without approved content; the public site shows nothing until an approved product exists. |
 
 Open decisions:
 
 | ID | Decision | Recommendation | Needed before |
 |---|---|---|---|
 | D-BRAND | Brand tokens, logo and fonts | Frontend team; source from the Leafclutch brand guide, do not invent | Frontend gate (external) |
-| D-3 | Products in Phase 1 | The schema already has a minimal products table; decide whether any product is published | Content/API |
 | D-HEADER | Header logo/CTA fixed or editable | Frontend team; fixed brand chrome, with a small migration if it becomes editable | Frontend gate (external) |
 | D-EMAIL | Email provider | Resend, per the PRD; Postmark as fallback | Enquiry slice |
 | D-ANALYTICS | Analytics | Plausible cookieless; GA4 only with consent | Launch |
