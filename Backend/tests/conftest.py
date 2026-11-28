@@ -1,13 +1,55 @@
+import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+from urllib.parse import urlparse
 
 import pytest
 import pytest_asyncio
+from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
-from sqlalchemy.ext.asyncio import AsyncConnection, create_async_engine
+from sqlalchemy.ext.asyncio import (
+    AsyncConnection,
+    AsyncSession,
+    create_async_engine,
+)
 
-from app.core.config import get_settings
+# Tests run against the local Docker database and roll their data back. The
+# repository's `.env` may point at a Supabase project, so select the test
+# database explicitly and fail closed if it is not local. Never point the
+# suite at Supabase, staging or production.
+TEST_DATABASE_URL = os.environ.get(
+    "LEAFCLUTCH_TEST_DATABASE_URL",
+    "postgresql+asyncpg://leafclutch:leafclutch@localhost:5432/leafclutch",
+)
+if urlparse(TEST_DATABASE_URL).hostname not in {"localhost", "127.0.0.1", "::1"}:
+    raise RuntimeError(
+        "Tests must use a local PostgreSQL database; set "
+        "LEAFCLUTCH_TEST_DATABASE_URL to the local Docker instance."
+    )
+os.environ["DATABASE_URL"] = TEST_DATABASE_URL
+
+# Supabase values are inert placeholders. Tests inject a locally generated
+# JWKS and a mocked Admin API; nothing here can reach a real project.
+os.environ["SUPABASE_URL"] = "https://test-project.supabase.co"
+os.environ["SUPABASE_SECRET_KEY"] = "sb_secret_test"
+os.environ["SUPABASE_JWKS_URL"] = (
+    "https://test-project.supabase.co/auth/v1/.well-known/jwks.json"
+)
+os.environ["SUPABASE_JWT_ISSUER"] = "https://test-project.supabase.co/auth/v1"
+os.environ["SUPABASE_JWT_AUDIENCE"] = "authenticated"
+os.environ["BFF_SHARED_SECRET"] = "test-bff-secret"
+
+from app.core.config import get_settings  # noqa: E402
+
+if TYPE_CHECKING:
+    from tests.auth_helpers import FakeSupabaseAdmin
+
+TEST_ISSUER = os.environ["SUPABASE_JWT_ISSUER"]
+TEST_AUDIENCE = os.environ["SUPABASE_JWT_AUDIENCE"]
+TEST_BFF_SECRET = os.environ["BFF_SHARED_SECRET"]
 
 
 @pytest_asyncio.fixture
@@ -160,3 +202,73 @@ async def create_enquiry(connection: AsyncConnection):
         {"id": enquiry_id, "email": f"{enquiry_id.hex}@example.test", "version": privacy_version_id},
     )
     return enquiry_id
+
+
+@pytest.fixture(scope="session")
+def keypair():
+    from tests.auth_helpers import generate_keypair
+
+    return generate_keypair()
+
+
+@pytest.fixture
+def verifier(keypair):
+    from app.core.security import StaticJwksProvider, SupabaseTokenVerifier
+    from tests.auth_helpers import KID, public_key
+
+    _, jwk = keypair
+    return SupabaseTokenVerifier(
+        issuer=TEST_ISSUER,
+        audience=TEST_AUDIENCE,
+        jwks=StaticJwksProvider({KID: public_key(jwk)}),
+    )
+
+
+@pytest_asyncio.fixture
+async def db_session(db: AsyncConnection) -> AsyncIterator[AsyncSession]:
+    """A session joined to the test transaction so commits become savepoints."""
+    async with AsyncSession(
+        bind=db,
+        expire_on_commit=False,
+        join_transaction_mode="create_savepoint",
+    ) as session:
+        yield session
+
+
+@dataclass
+class ApiHarness:
+    client: AsyncClient
+    admin: "FakeSupabaseAdmin"
+    session: AsyncSession
+
+
+@pytest_asyncio.fixture
+async def api(db_session: AsyncSession, verifier) -> AsyncIterator[ApiHarness]:
+    from app.api.deps import get_supabase_admin_client, get_token_verifier
+    from app.db.session import get_session
+    from app.main import app
+    from tests.auth_helpers import FakeSupabaseAdmin
+
+    admin = FakeSupabaseAdmin()
+
+    async def create_auth_stub(email: str, user_id) -> None:
+        await db_session.execute(
+            text("INSERT INTO auth.users (id, email) VALUES (:id, :email)"),
+            {"id": user_id, "email": email},
+        )
+
+    admin.on_create = create_auth_stub
+
+    async def override_session() -> AsyncIterator[AsyncSession]:
+        yield db_session
+
+    app.dependency_overrides[get_session] = override_session
+    app.dependency_overrides[get_token_verifier] = lambda: verifier
+    app.dependency_overrides[get_supabase_admin_client] = lambda: admin
+    try:
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            yield ApiHarness(client=client, admin=admin, session=db_session)
+    finally:
+        app.dependency_overrides.clear()

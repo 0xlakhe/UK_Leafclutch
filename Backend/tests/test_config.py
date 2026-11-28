@@ -19,3 +19,14 @@ def test_admin_headers_send_secret_key_on_apikey_only() -> None:
         "apikey": "sb_secret_test",
         "Content-Type": "application/json",
     }
+
+
+def test_tests_use_the_local_docker_database_and_inert_supabase() -> None:
+    from urllib.parse import urlparse
+
+    from app.core.config import get_settings
+
+    settings = get_settings()
+    assert urlparse(settings.database_url).hostname == "localhost"
+    assert settings.supabase_url == "https://test-project.supabase.co"
+    assert settings.bff_shared_secret == "test-bff-secret"

@@ -67,7 +67,9 @@ paths:
             type: string
       responses:
         '200':
-          description: Invite is valid.
+          description: |
+            Invite is valid. An already accepted invite is returned with
+            `accepted_at` set; it cannot be accepted again.
           content:
             application/json:
               schema:
@@ -98,10 +100,14 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '410':
+          $ref: '#/components/responses/Gone'
         '422':
           $ref: '#/components/responses/Validation'
         '429':
           $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
   /api/v1/auth/session:
     post:
       tags: [Auth]
@@ -154,6 +160,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
   /api/v1/auth/audit:
     post:
       tags: [Auth]
@@ -181,6 +189,8 @@ paths:
           $ref: '#/components/responses/Validation'
         '429':
           $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
   /api/v1/public/site:
     get:
       tags: [Public]
@@ -1827,6 +1837,9 @@ components:
           description: Known profile id, when the BFF already has one.
         ip:
           type: [string, 'null']
+          description: |
+            Optional IPv4 or IPv6 address. An invalid value is rejected with
+            `422 validation_error` rather than stored.
         user_agent:
           type: [string, 'null']
           maxLength: 512

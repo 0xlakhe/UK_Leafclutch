@@ -1,0 +1,81 @@
+"""FastAPI dependencies for bearer verification and server-side secrets."""
+
+from __future__ import annotations
+
+import secrets
+from functools import lru_cache
+
+from fastapi import Depends, Header
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+
+from app.core.config import Settings, get_settings
+from app.core.errors import APIError
+from app.core.security import (
+    JwksUnavailableError,
+    RemoteJwksProvider,
+    SupabaseTokenVerifier,
+    TokenVerificationError,
+    VerifiedToken,
+)
+from app.services.supabase_admin import HttpSupabaseAdminClient
+
+bearer_scheme = HTTPBearer(auto_error=False)
+
+
+@lru_cache(maxsize=8)
+def _remote_jwks(url: str) -> RemoteJwksProvider:
+    return RemoteJwksProvider(url)
+
+
+def get_token_verifier(
+    settings: Settings = Depends(get_settings),
+) -> SupabaseTokenVerifier:
+    issuer = settings.supabase_jwt_issuer
+    jwks_url = settings.supabase_jwks_url
+    if not issuer or not jwks_url:
+        raise APIError(503, "dependency_unavailable")
+    return SupabaseTokenVerifier(
+        issuer=issuer,
+        audience=settings.supabase_jwt_audience,
+        jwks=_remote_jwks(jwks_url),
+    )
+
+
+def get_supabase_admin_client(
+    settings: Settings = Depends(get_settings),
+) -> HttpSupabaseAdminClient:
+    if not settings.supabase_url or not settings.supabase_secret_key:
+        raise APIError(503, "dependency_unavailable")
+    return HttpSupabaseAdminClient(
+        base_url=settings.supabase_url,
+        secret_key=settings.supabase_secret_key,
+    )
+
+
+async def get_verified_token(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    verifier: SupabaseTokenVerifier = Depends(get_token_verifier),
+) -> VerifiedToken:
+    if (
+        credentials is None
+        or credentials.scheme.lower() != "bearer"
+        or not credentials.credentials
+    ):
+        raise APIError(401, "invalid_token")
+    try:
+        return await verifier.verify(credentials.credentials)
+    except TokenVerificationError as exc:
+        raise APIError(401, "invalid_token") from exc
+    except JwksUnavailableError as exc:
+        raise APIError(503, "dependency_unavailable") from exc
+
+
+async def require_bff_secret(
+    x_bff_secret: str | None = Header(default=None, alias="X-BFF-Secret"),
+    settings: Settings = Depends(get_settings),
+) -> None:
+    expected = settings.bff_shared_secret
+    if not expected:
+        raise APIError(503, "dependency_unavailable")
+    if not x_bff_secret or not secrets.compare_digest(x_bff_secret, expected):
+        raise APIError(401, "unauthorized")

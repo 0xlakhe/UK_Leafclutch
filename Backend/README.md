@@ -1,6 +1,6 @@
 # Leafclutch UK backend — Phase 1 foundation
 
-FastAPI, SQLAlchemy 2.0 async, Alembic and Pydantic v2. The only implemented HTTP route is `GET /health`; the Phase 1 contract for auth, content, enquiries and admin is in [`docs/api.md`](docs/api.md) and [`docs/openapi.yaml`](docs/openapi.yaml). Supabase Auth is the staff identity provider; the Next.js BFF owns sign-in, TOTP, reset and its own HttpOnly session cookie, and FastAPI verifies Bearer JWTs. See [`docs/schema.md`](docs/schema.md) for the schema contract and [`docs/deployment.md`](docs/deployment.md) for the self-hosted FastAPI and Supabase setup.
+FastAPI, SQLAlchemy 2.0 async, Alembic and Pydantic v2. The auth foundation is implemented: Supabase ES256/JWKS bearer verification, `POST /api/v1/auth/session`, `GET /api/v1/auth/me`, `POST /api/v1/auth/audit` and the two app-managed invite endpoints. `GET /health` remains the liveness route; the rest of the Phase 1 contract for content, enquiries and admin is in [`docs/api.md`](docs/api.md) and [`docs/openapi.yaml`](docs/openapi.yaml). Supabase Auth is the staff identity provider; the Next.js BFF owns sign-in, TOTP, reset and its own HttpOnly session cookie, and FastAPI verifies Bearer JWTs. See [`docs/schema.md`](docs/schema.md) for the schema contract and [`docs/deployment.md`](docs/deployment.md) for the self-hosted FastAPI and Supabase setup.
 
 Approved stack deviation: FastAPI with SQLAlchemy and Alembic replaces PRD §9's Next.js route handlers and Prisma. No other stack change is approved; Next.js remains the frontend and Supabase remains Postgres, Storage and Auth.
 
@@ -19,7 +19,7 @@ uv run pytest -q
 uv run uvicorn app.main:app --reload
 ```
 
-The default local URL is `postgresql+asyncpg://leafclutch:leafclutch@localhost:5432/leafclutch`; override `DATABASE_URL` in `.env` for another database. PostgreSQL 15+ is required and the Compose file uses PostgreSQL 16. Tests require a migrated database and roll back their data after each test; do not point them at staging or production.
+The default local URL is `postgresql+asyncpg://leafclutch:leafclutch@localhost:5432/leafclutch`; override `DATABASE_URL` in `.env` for another database. PostgreSQL 15+ is required and the Compose file uses PostgreSQL 16. Tests override the database and Supabase settings: they use `LEAFCLUTCH_TEST_DATABASE_URL` when set and otherwise `localhost:5432`, refuse any non-local host, inject a locally generated ES256 keypair and a fake Supabase Admin API, and roll their data back after each test. Never point them at Supabase, staging or production.
 
 Local Docker creates a minimal `auth.users` stub because Supabase owns that table in deployed environments. A new volume loads [`docker/init/01-supabase-auth-stub.sql`](docker/init/01-supabase-auth-stub.sql) automatically. On an existing volume run:
 
@@ -61,6 +61,6 @@ Staff invites are app-managed for seven days: an Admin creates the invite, FastA
 - `app/schemas/content.py`: strict section/proof JSONB unions and settings JSON models.
 - `app/db/public_reads.py`: canonical approval-aware public project/proof SQL.
 - `migrations/versions/`: schema/guards, structural identity seeds and the Supabase Auth profile rewrite.
-- `tests/`: health, payload validation and real-Postgres invariant proofs.
+- `tests/`: health, payload validation, auth (JWKS verifier, session, audit, invites) and real-Postgres invariant proofs.
 
 This backend is tracked in the `UK_Leafclutch` repository under `Backend/`.

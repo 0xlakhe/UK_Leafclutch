@@ -903,8 +903,8 @@ The FastAPI connection must use a server-only privileged role: either the Supaba
 
 ## Validation
 
-The suite has 50 tests: 23 database invariant tests (including the 27-table count, RLS 27, profile FK and columns, invite expiry, last Admin, audit retention and seeds), 3 payload-schema tests, 1 health test and 23 contract tests. `uv run alembic check` compares metadata with the migrated database while skipping Supabase's `auth` schema. `uv run openapi-spec-validator docs/openapi.yaml` validates the contract.
+The suite has 119 tests: 23 database invariant tests (including the 27-table count, RLS 27, profile FK and columns, invite expiry, last Admin, audit retention and seeds), 3 payload-schema tests, 3 configuration tests, 1 health test, 23 OpenAPI contract tests and 66 auth tests (ES256/JWKS verification, session and idle rules, audit events, invite acceptance and the mocked Admin API client). The auth tests use a locally generated ES256 keypair and force the local Docker database; they never call Supabase. `uv run alembic check` compares metadata with the migrated database while skipping Supabase's `auth` schema. `uv run openapi-spec-validator docs/openapi.yaml` validates the contract.
 
 ## Deferred
 
-All HTTP content/auth/enquiry endpoints, Admin UI, frontend, storage integration, signed URLs, email worker, anti-spam/rate limiting, retention workers and scheduled publishing are later work. No redirects, media variants, blog, careers, team, applications or AI schema is introduced.
+The auth foundation is implemented: Supabase ES256/JWKS Bearer verification, `POST /auth/session`, `GET /auth/me`, `POST /auth/audit`, and the invite lookup/acceptance endpoints with an injectable Admin API client. The remaining HTTP content, enquiry and admin auth endpoints (invite creation/listing, user management, password/factor resets), Admin UI, frontend, storage integration, signed URLs, email worker, anti-spam/rate limiting, retention workers and scheduled publishing are later work. No redirects, media variants, blog, careers, team, applications or AI schema is introduced.
