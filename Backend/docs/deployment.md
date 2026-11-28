@@ -72,7 +72,7 @@ Production data is never copied to development or previews. Each environment has
 2. Open **Project Settings → Database → Connection string** and copy the **session pooler** URI. Prefix the scheme with `postgresql+asyncpg://` for SQLAlchemy.
 3. If using the transaction pooler on port 6543, append `?prepared_statement_cache_size=0`; use the session pooler or direct connection for Alembic DDL.
 4. Put the URI in `DATABASE_URL`. The migration creates `citext`, all 27 application tables, guards, RLS and structural seeds, then adds the `public.users` profile foreign key to Supabase's `auth.users`.
-5. Create Storage buckets: `site-media` (public) and `proof-evidence` (private). Put the project URL and secret key in `SUPABASE_URL` and `SUPABASE_SECRET_KEY`; never expose the secret key to the browser.
+5. Create Storage buckets: `site-media` (public; `file_size_limit` 10 MB; allowed MIME types `image/jpeg`, `image/png`, `image/webp`, `image/avif`) and `proof-evidence` (private; 20 MB; `application/pdf`). These bucket limits are the backstop for the signed upload URL. Put the project URL and secret key in `SUPABASE_URL` and `SUPABASE_SECRET_KEY`; never expose the secret key to the browser.
 6. Disable the Supabase Data API for the application tables: **Integrations → Data API → Enable Data API off**. Auth and Storage keep working. RLS remains enabled deny-by-default; the FastAPI role is privileged.
 7. Enable daily backups and point-in-time recovery if the plan supports it. Copy the media bucket to a second location. Supabase backups include the `auth` schema.
 
@@ -252,6 +252,8 @@ There is no `NEXT_PUBLIC_` Supabase key, browser Supabase client or browser data
 | `BFF_SHARED_SECRET` | Yes | Now | Shared with the Next.js BFF for `POST /auth/audit`. |
 | `SUPABASE_PUBLIC_BUCKET` | No | Media slice | `site-media`. |
 | `SUPABASE_PRIVATE_BUCKET` | No | Media slice | `proof-evidence`. |
+| `MEDIA_PUBLIC_MAX_BYTES` | No | Media slice | `10485760` (10 MB); mirror it on the bucket. |
+| `MEDIA_PRIVATE_MAX_BYTES` | No | Media slice | `20971520` (20 MB); mirror it on the bucket. |
 | `RESEND_API_KEY` | Yes | Enquiry slice | Resend dashboard. A Resend API key is also the Supabase SMTP password; a dedicated sending key is fine. |
 | `EMAIL_FROM` | No | Enquiry slice | Sending-subdomain address. |
 | `EMAIL_REPLY_TO` | No | Enquiry slice | `hello@` mailbox. |

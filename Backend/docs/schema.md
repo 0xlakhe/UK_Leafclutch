@@ -843,7 +843,7 @@ ORDER BY i.published_sort_order, i.id;
 - FAQs, products and categories use the generic pattern above. Products additionally have the database publication gate, so a published product version is UK-approved.
 - Proof items use `PUBLIC_PROOF_ITEMS_SQL`; projects use `PUBLIC_PROJECTS_SQL`. Both exclude deleted identities and revoked, not-yet-approved or expired approvals using Europe/London dates. `kind` selects the fixed figure, testimonial or logo frontend slot; there is no placement field.
 - Legal pages and site settings use their published pointers and exclude deleted identities. The single published `site_settings` row is the only source for repeated company/contact details in the footer, contact section, privacy notice and terms. The service validates working hours, footer links and SEO defaults before pointer publication.
-- Public media requires `visibility = 'public'` and `deleted_at IS NULL`. Evidence and all other private media are available only through future authorised, short-lived signed links.
+- Public media requires `visibility = 'public'` and `deleted_at IS NULL`. Evidence and all other private media are available only through the authorised, short-lived signed URL endpoint.
 
 The query contract, rather than Postgres views, keeps time-sensitive predicates visible in application code and avoids accidentally granting a public table/API surface. Tests execute the actual project/proof SQL.
 
@@ -867,7 +867,7 @@ There are no seed versions or public copy, service categories, services, project
 | Immutable versions | Mutation triggers on every version table and project media | Insert new versions; never attempt updates |
 | Project/proof publication approval | Publish trigger; exclusive arc; one unrevoked approval unique indexes | Validate written permission and ownership of evidence |
 | Expired approval hidden | Dates constrained; canonical SQL tested | Use canonical public query; schedule no denormalised rewrite |
-| Private evidence | Insert/update and media guards | Private Supabase bucket and signed-link authorisation later |
+| Private evidence | Insert/update and media guards | Service uses the private bucket and signed URL; bucket policy and size/MIME caps are operator setup |
 | Legal approval | Author/approver pairing, different-person check and publish trigger | Approver must be an enabled Admin |
 | Product UK gate | Coherent approval columns and publish trigger | Approver must be an enabled Admin; D-3 product policy remains open |
 | Last Admin / user lifetime | Trigger blocks last-Admin disable/demote and every user delete | Pre-check in transaction for useful errors |
@@ -879,7 +879,7 @@ There are no seed versions or public copy, service categories, services, project
 | Audit | Append-only trigger with narrowly scoped 12-month retention exception | Prohibited-content filter, actor capture and retention job later |
 | Enquiry notes/outbox cleanup | `ON DELETE CASCADE` | Admin/UK GDPR deletion and 24-month retention job later |
 | Session caps/invites | Seven-day invite expiry check; profile FK to auth.users | Twelve-hour idle check on `last_seen_at`, Supabase session settings, token generation and MFA |
-| Media accessibility | Public-image alt-text check | MIME/size limits and actual image metadata validation |
+| Media accessibility | Public-image alt-text check | Service enforces MIME/size limits and completion metadata; actual pixel-dimension validation remains open |
 | Anonymous database access | RLS enabled, deny-by-default, no anon/authenticated policies | Server-only privileged credential; application role checks |
 
 ## Supabase and RLS setup
@@ -890,7 +890,7 @@ There are three revisions: `0e53351bd321` (schema and guards), `7231f6607c71` (s
 
 FastAPI needs a privileged database role for profile writes and, when disabling a user, `DELETE` on `auth.sessions`; it does not read `auth.users` beyond the foreign-key check.
 
-The FastAPI connection must use a server-only privileged role: either the Supabase `postgres` role or a dedicated role created by the database owner with `BYPASSRLS`, login, and only the required schema/table/sequence privileges. Store its direct or pooled asyncpg URL in `DATABASE_URL`; use the direct connection for migrations if the pooler does not support DDL. Do not use `anon` or `authenticated` for FastAPI. RLS is a backstop, not the Admin/Editor authorisation model. Storage public/private bucket policy and signed URLs are deferred with storage integration.
+The FastAPI connection must use a server-only privileged role: either the Supabase `postgres` role or a dedicated role created by the database owner with `BYPASSRLS`, login, and only the required schema/table/sequence privileges. Store its direct or pooled asyncpg URL in `DATABASE_URL`; use the direct connection for migrations if the pooler does not support DDL. Do not use `anon` or `authenticated` for FastAPI. RLS is a backstop, not the Admin/Editor authorisation model. The media slice now issues public URLs and short-lived signed URLs; the bucket policies, `file_size_limit` and `allowed_mime_types` remain operator setup.
 
 ## Engineering choices
 
@@ -909,4 +909,4 @@ The suite has 238 tests: 23 database invariant tests (including the 27-table cou
 
 ## Deferred
 
-The auth foundation, admin staff lifecycle, public content reads and the enquiry slice are implemented: Supabase ES256/JWKS Bearer verification, `POST /auth/session`, `GET /auth/me`, `POST /auth/audit`, invite lookup/acceptance, the admin user, invite, password-reset and MFA-reset endpoints with an injectable Admin API client, the public site, landing and legal reads with cache validators, the public enquiry submission with honeypot/Turnstile/in-process rate limiting and a transactional outbox, the Resend worker, the Admin enquiry list/detail/notes/export/delete endpoints and the 24-month retention job. The remaining Admin content endpoints, Admin UI, frontend, storage integration, signed URLs, audit retention, outbox purging and scheduled publishing are later work. No redirects, media variants, blog, careers, team, applications or AI schema is introduced.
+The auth foundation, admin staff lifecycle, public content reads, the enquiry slice and the media upload/visibility/signed-URL slice are implemented: Supabase ES256/JWKS Bearer verification, `POST /auth/session`, `GET /auth/me`, `POST /auth/audit`, invite lookup/acceptance, the admin user, invite, password-reset and MFA-reset endpoints with an injectable Admin API client, the public site, landing and legal reads with cache validators, the public enquiry submission with honeypot/Turnstile/in-process rate limiting and a transactional outbox, the Resend worker, the Admin enquiry list/detail/notes/export/delete endpoints, the 24-month retention job and the presigned media endpoints. The remaining Admin content endpoints, Admin UI, frontend, media list/detail/delete, audit retention, outbox purging and scheduled publishing are later work. No redirects, media variants, blog, careers, team, applications or AI schema is introduced.

@@ -22,6 +22,13 @@ class Settings(BaseSettings):
     supabase_jwt_audience: str = "authenticated"
     bff_shared_secret: str | None = None
 
+    # Supabase Storage. Public site images and private proof evidence live in
+    # separate buckets; the limits are checked on presign and completion.
+    supabase_public_bucket: str = "site-media"
+    supabase_private_bucket: str = "proof-evidence"
+    media_public_max_bytes: int = 10 * 1024 * 1024
+    media_private_max_bytes: int = 20 * 1024 * 1024
+
     # Enquiry anti-spam and email delivery. The fallback address is returned
     # to the visitor when the database or email path is unavailable; it is
     # public by design, unlike the Turnstile and Resend secrets.

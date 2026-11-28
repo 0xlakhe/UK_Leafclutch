@@ -61,6 +61,7 @@ if TYPE_CHECKING:
     from app.core.rate_limit import FixedWindowRateLimiter
     from tests.auth_helpers import FakeSupabaseAdmin
     from tests.enquiry_helpers import FakeTurnstileVerifier
+    from tests.media_helpers import FakeStorage
 
 TEST_ISSUER = os.environ["SUPABASE_JWT_ISSUER"]
 TEST_AUDIENCE = os.environ["SUPABASE_JWT_AUDIENCE"]
@@ -257,12 +258,14 @@ class ApiHarness:
     session: AsyncSession
     turnstile: "FakeTurnstileVerifier"
     rate_limiter: "FixedWindowRateLimiter"
+    storage: "FakeStorage"
 
 
 @pytest_asyncio.fixture
 async def api(db_session: AsyncSession, verifier) -> AsyncIterator[ApiHarness]:
     from app.api.deps import (
         get_rate_limiter,
+        get_storage_adapter,
         get_supabase_admin_client,
         get_token_verifier,
         get_turnstile_verifier,
@@ -272,10 +275,12 @@ async def api(db_session: AsyncSession, verifier) -> AsyncIterator[ApiHarness]:
     from app.main import app
     from tests.auth_helpers import FakeSupabaseAdmin
     from tests.enquiry_helpers import FakeTurnstileVerifier
+    from tests.media_helpers import FakeStorage
 
     admin = FakeSupabaseAdmin()
     turnstile = FakeTurnstileVerifier()
     rate_limiter = FixedWindowRateLimiter()
+    storage = FakeStorage()
 
     async def create_auth_stub(email: str, user_id) -> None:
         await db_session.execute(
@@ -293,6 +298,7 @@ async def api(db_session: AsyncSession, verifier) -> AsyncIterator[ApiHarness]:
     app.dependency_overrides[get_supabase_admin_client] = lambda: admin
     app.dependency_overrides[get_rate_limiter] = lambda: rate_limiter
     app.dependency_overrides[get_turnstile_verifier] = lambda: turnstile
+    app.dependency_overrides[get_storage_adapter] = lambda: storage
     try:
         async with AsyncClient(
             transport=ASGITransport(app=app), base_url="http://test"
@@ -303,6 +309,7 @@ async def api(db_session: AsyncSession, verifier) -> AsyncIterator[ApiHarness]:
                 session=db_session,
                 turnstile=turnstile,
                 rate_limiter=rate_limiter,
+                storage=storage,
             )
     finally:
         app.dependency_overrides.clear()

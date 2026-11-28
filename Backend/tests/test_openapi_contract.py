@@ -694,3 +694,46 @@ def test_public_content_read_contract(spec: dict) -> None:
         "version_number",
         "effective_on",
     }
+
+
+def test_media_contract_covers_upload_visibility_and_signed_urls(spec: dict) -> None:
+    uploads = spec["paths"]["/api/v1/admin/media/uploads"]["post"]
+    complete = spec["paths"]["/api/v1/admin/media"]["post"]
+    patch = spec["paths"]["/api/v1/admin/media/{id}"]["patch"]
+    signed = spec["paths"]["/api/v1/admin/media/{id}/signed-url"]["get"]
+
+    for operation in (uploads, complete, patch, signed):
+        assert operation["x-required-role"] == "Editor/Admin"
+        assert operation["x-requires-mfa"] is True
+
+    assert "503" in uploads["responses"]
+    assert "503" in patch["responses"]
+    assert "503" in signed["responses"]
+
+    schemas = spec["components"]["schemas"]
+    upload_request = schemas["MediaUploadRequest"]
+    assert "alt_text" in upload_request["properties"]
+    assert upload_request["allOf"][0]["then"]["required"] == ["alt_text"]
+    assert upload_request["allOf"][0]["if"]["properties"]["visibility"]["const"] == "public"
+
+    complete_request = schemas["MediaCompleteRequest"]
+    assert complete_request["allOf"][0]["then"]["required"] == ["alt_text"]
+    assert "pattern" in complete_request["properties"]["object_key"]
+
+    assert set(schemas["SignedUrl"]["required"]) == {"url", "expires_at"}
+    assert schemas["SignedUrl"]["properties"]["expires_at"]["type"] == [
+        "string",
+        "null",
+    ]
+
+    expires_in = next(
+        item
+        for item in signed["parameters"]
+        if item.get("name") == "expires_in"
+    )
+    assert expires_in["schema"] == {
+        "type": "integer",
+        "minimum": 30,
+        "maximum": 300,
+        "default": 300,
+    }

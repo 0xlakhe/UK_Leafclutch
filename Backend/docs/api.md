@@ -332,15 +332,20 @@ Request:
 | GET    | `/api/v1/admin/media/{id}`            | Editor/Admin | `200 Media`                                                         | Includes usage summary where cheap.                                 |
 | PATCH  | `/api/v1/admin/media/{id}`            | Editor/Admin | `200 Media`                                                         | Alt text and visibility; private evidence cannot become public.     |
 | DELETE | `/api/v1/admin/media/{id}`            | Admin        | `204`                                                               | Soft delete; `409 media_in_use` when referenced.                  |
-| GET    | `/api/v1/admin/media/{id}/signed-url` | Editor/Admin | `200 {url, expires_at}`                                             | Private media only; short-lived.                                    |
+| GET    | `/api/v1/admin/media/{id}/signed-url` | Editor/Admin | `200 {url, expires_at}`                                             | Private media gets a short-lived signed URL; public media gets its public URL. |
 
-Public media uses its public URL. Private proof evidence is available only through the signed URL endpoint after a session check.
+Upload request: `{filename, mime_type, byte_size, visibility, alt_text?}`. `alt_text` is required when `visibility` is `public`; private evidence may omit it. The server chooses the bucket from the visibility (`site-media` for public, `proof-evidence` for private), generates the object key, and returns only a Storage-issued upload URL and the headers the browser must send. The Supabase secret key is never returned. The upload URL expires in two hours, which is Supabase's fixed signed-upload window.
+
+Completion repeats the type, size and alt-text checks, then requires the bucket and object key issued for that visibility. A duplicate `(bucket, object_key)` returns `409 invalid_state`. Public media uses its public URL. Private proof evidence is available only through the signed URL endpoint after a session check.
+
+PATCH changes `alt_text` and `visibility`. A visibility change also moves the object to the matching bucket, so `bucket` and `visibility` stay consistent. Private media referenced by an approval is never made public: the request returns `409 media_in_use`, and the database trigger remains the final guard. A non-image private object returns `409 invalid_state` if public visibility is requested; a public image must keep non-blank alt text. Signed URLs accept `expires_in` from 30 to 300 seconds (default 300); `expires_at` is `null` for public media because its URL does not expire.
 
 Upload limits (initial, configurable):
 
 - Public images: `image/jpeg`, `image/png`, `image/webp` or `image/avif`, up to 10 MB; alt text required.
 - Private evidence: `application/pdf`, up to 20 MB.
 - SVG, HTML and executable content are rejected. Limits are checked on the upload request and again on completion.
+- Storage failures return `503 dependency_unavailable`. The bucket's own size and MIME limits are the enforcement backstop: the signed upload URL does not carry a size limit, so Supabase Storage must be configured with the same 10 MB and 20 MB caps.
 - Replace means upload a new media object and point the content version at it; there is no in-place overwrite. Delete the old object once nothing references it.
 
 ### 4.9 Admin enquiries

@@ -4,6 +4,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api.routes.admin_content import router as admin_content_router
 from app.api.routes.admin_enquiries import router as admin_enquiries_router
+from app.api.routes.admin_media import router as admin_media_router
 from app.api.routes.admin_users import router as admin_users_router
 from app.api.routes.auth import router as auth_router
 from app.api.routes.enquiries import router as enquiries_router
@@ -29,3 +30,4 @@ app.include_router(auth_router)
 app.include_router(admin_users_router)
 app.include_router(admin_enquiries_router)
 app.include_router(admin_content_router)
+app.include_router(admin_media_router)

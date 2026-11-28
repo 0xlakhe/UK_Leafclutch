@@ -856,6 +856,11 @@ paths:
       x-required-role: Editor/Admin
       x-requires-mfa: true
       summary: Create a short-lived direct upload
+      description: |
+        Chooses the bucket from `visibility`, validates the content type and
+        size, and requires `alt_text` for public images. The response contains
+        a Storage-issued upload URL and the headers to send; the Supabase
+        secret key is never returned. The upload URL expires after two hours.
       security:
         - bearerAuth: []
       requestBody:
@@ -877,6 +882,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '422':
           $ref: '#/components/responses/Validation'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
   /api/v1/admin/media:
     get:
       tags: [Admin media]
@@ -964,6 +971,12 @@ paths:
       x-required-role: Editor/Admin
       x-requires-mfa: true
       summary: Update alt text or visibility
+      description: |
+        A visibility change moves the object to the bucket that matches the new
+        visibility, so `bucket` and `visibility` remain consistent. Private
+        media referenced by an approval cannot become public and returns
+        `409 media_in_use`; a non-image private object returns
+        `409 invalid_state`. A public image must keep non-blank alt text.
       security:
         - bearerAuth: []
       requestBody:
@@ -989,6 +1002,8 @@ paths:
           $ref: '#/components/responses/Conflict'
         '422':
           $ref: '#/components/responses/Validation'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
     delete:
       tags: [Admin media]
       x-required-role: Admin
@@ -1015,6 +1030,10 @@ paths:
       x-required-role: Editor/Admin
       x-requires-mfa: true
       summary: Short-lived signed URL for private evidence
+      description: |
+        Private media receives a signed URL that expires after `expires_in`
+        seconds (30 to 300, default 300). Public media returns its public URL
+        with `expires_at: null`. Nothing here is cached.
       security:
         - bearerAuth: []
       parameters:
@@ -1027,7 +1046,7 @@ paths:
             default: 300
       responses:
         '200':
-          description: Signed URL.
+          description: Signed URL for private media, or the public URL.
           content:
             application/json:
               schema:
@@ -1038,6 +1057,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
   /api/v1/admin/enquiries:
     get:
       tags: [Admin enquiries]
@@ -2715,6 +2736,7 @@ components:
       properties:
         filename:
           type: string
+          maxLength: 255
         mime_type:
           type: string
         byte_size:
@@ -2723,6 +2745,20 @@ components:
         visibility:
           type: string
           enum: [public, private]
+        alt_text:
+          type: [string, 'null']
+          maxLength: 1000
+      allOf:
+        - if:
+            properties:
+              visibility:
+                const: public
+          then:
+            required: [alt_text]
+            properties:
+              alt_text:
+                type: string
+                minLength: 1
     MediaUploadResponse:
       type: object
       required: [bucket, object_key, upload_url, method, headers, expires_at]
@@ -2734,6 +2770,7 @@ components:
         upload_url:
           type: string
           format: uri
+          description: Storage-issued URL; it never contains the project secret.
         method:
           type: string
           const: PUT
@@ -2741,9 +2778,11 @@ components:
           type: object
           additionalProperties:
             type: string
+          description: Headers the browser sends with the PUT; no secret key.
         expires_at:
           type: string
           format: date-time
+          description: Supabase's fixed two-hour signed-upload window.
     MediaCompleteRequest:
       type: object
       required: [bucket, object_key, original_filename, mime_type, byte_size, checksum, visibility]
@@ -2752,8 +2791,10 @@ components:
           type: string
         object_key:
           type: string
+          pattern: '^[0-9a-f]{32}\.(jpg|png|webp|avif|pdf)$'
         original_filename:
           type: string
+          maxLength: 255
         mime_type:
           type: string
         byte_size:
@@ -2761,21 +2802,41 @@ components:
           minimum: 1
         checksum:
           type: string
+          minLength: 1
+          maxLength: 256
         width:
           type: [integer, 'null']
+          minimum: 1
         height:
           type: [integer, 'null']
+          minimum: 1
         alt_text:
           type: [string, 'null']
+          maxLength: 1000
         visibility:
           type: string
           enum: [public, private]
+      allOf:
+        - if:
+            properties:
+              visibility:
+                const: public
+          then:
+            required: [alt_text]
+            properties:
+              alt_text:
+                type: string
+                minLength: 1
     MediaPatch:
       type: object
       minProperties: 1
+      description: |
+        At least one field. Changing visibility moves the object to the bucket
+        that matches the new visibility; proof evidence cannot be made public.
       properties:
         alt_text:
           type: [string, 'null']
+          maxLength: 1000
         visibility:
           type: string
           enum: [public, private]
@@ -2797,8 +2858,9 @@ components:
           type: string
           format: uri
         expires_at:
-          type: string
+          type: [string, 'null']
           format: date-time
+          description: Expiry for private media; null for a public media URL.
     InviteCreate:
       type: object
       required: [email, name, role]

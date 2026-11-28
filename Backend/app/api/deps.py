@@ -23,6 +23,7 @@ from app.db.session import get_session
 from app.models import User
 from app.services.auth import load_profile, touch_session
 from app.services.revalidation import Revalidator, build_revalidator
+from app.services.storage import StorageAdapter, SupabaseStorageAdapter
 from app.services.supabase_admin import HttpSupabaseAdminClient
 from app.services.turnstile import (
     CloudflareTurnstileVerifier,
@@ -84,6 +85,16 @@ def get_supabase_admin_client(
 def get_revalidator(settings: Settings = Depends(get_settings)) -> Revalidator:
     """The private Next.js hook, or a logged no-op when it is unconfigured."""
     return build_revalidator(settings)
+
+
+def get_storage_adapter(settings: Settings = Depends(get_settings)) -> StorageAdapter:
+    """Supabase Storage, or ``503`` when the project settings are missing."""
+    if not settings.supabase_url or not settings.supabase_secret_key:
+        raise APIError(503, "dependency_unavailable")
+    return SupabaseStorageAdapter(
+        base_url=settings.supabase_url,
+        secret_key=settings.supabase_secret_key,
+    )
 
 
 async def get_verified_token(
