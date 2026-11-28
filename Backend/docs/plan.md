@@ -18,9 +18,9 @@ Legend: `[x]` done and proven; `[ ]` not done. A ticket marked **in progress** h
 
 ## Current position
 
-- **Done:** schema and guards, API contract, application design, development Supabase project and migration, environment and keys, first Admin, liveness and readiness, error envelope and request IDs, structured logging, CI, BFF handoff, auth foundation (`P1.1`–`P1.4`), admin staff lifecycle (`P1.5`–`P1.7`), public content read API (`P2`), enquiry path (`P3`), admin content core (`P4`), media (`P5.3`, `P5.3b`), projects, proof and approvals (`P5.1`, `P5.2`, `P5.4`, `P5.4b`), placeholder products (`P5.5`), audit read, retention and observability (`P6.1`–`P6.3`).
+- **Done:** schema and guards, API contract, application design, development Supabase project and migration, environment and keys, first Admin, liveness and readiness, error envelope and request IDs, structured logging, CI, BFF handoff, auth foundation (`P1.1`–`P1.4`), admin staff lifecycle (`P1.5`–`P1.7`), public content read API (`P2`), enquiry path (`P3`), admin content core (`P4`), media (`P5.3`, `P5.3b`), projects, proof and approvals (`P5.1`, `P5.2`, `P5.4`, `P5.4b`), placeholder products (`P5.5`), audit read, retention and observability (`P6.1`–`P6.3`), security review (`P7.1`).
 - **In progress:** none.
-- **Next:** launch runbook, backups/restore and security review (`P6.4`, `P6.5`, `P7.1`); remaining launch items need human, infrastructure or frontend work.
+- **Next:** low-severity hardening (`P7.1a`). `P6.4`/`P6.5` are blocked on production infrastructure; `P7.1b`–`P7.1d` need decisions; `P7.2`–`P7.4` need human content, legal, frontend and production work.
 - **Resolved:** D-3 (PRD p.26) is closed as placeholder-only — the capability stays because SV-2 is a Must, but nothing is published without management approval and approved content.
 - **Open decisions:** brand and content inputs; production Supabase project in London; BFF implementation and frontend handoff.
 
@@ -118,12 +118,16 @@ Public reads return published content only. These slices can use seeded publishe
   - Delivered invite/recovery outbox history is removed after 24 hours; delivery history is not retained beyond that.
 - [x] **P6.3 Observability** — Sentry with no default PII, event scrubbing, request-id tags, permanent outbox failures; no DSN is a no-op. Proof: `c26aea7`.
   - Production Sentry project, DSN, issue alert rule, uptime monitor and alert owner remain human setup actions. Optional JSON log shipping is still not configured.
-- [ ] **P6.4 Backups and restore** — daily Supabase backups, a tested restore to staging, documented owner and frequency.
-- [ ] **P6.5 Deployment** — staging and production in London, secrets in the environment/secret manager, `SUPABASE_URL` set so public media URLs are absolute, worker process, smoke checks and rollback steps.
+- [ ] **P6.4 Backups and restore** — documented in `docs/deployment.md` §8, including the owner and procedure. No Supabase restore has been tested; blocked on the London production project.
+- [ ] **P6.5 Deployment** — runbook complete in `docs/deployment.md` §10, including London staging/production, secrets, workers, smoke checks and rollback. No London deployment exists; blocked on infrastructure.
 
 ## P7 — Launch readiness
 
-- [ ] **P7.1 Security review** — RLS 27/27, anon denial, role and `aal2` checks, last-Admin guard, secret scan, dependency audit and a review of the auth/error paths. Redact invite tokens from access logs and proxies.
+- [x] **P7.1 Security review** — `docs/security-review.md`: 27/27 local RLS, anon denial, role/`aal2`, last-Admin, secret and dependency scans, auth/error paths. No Critical code finding; launch blockers and accepted risks are recorded. Proof: `3149ca4`.
+- [ ] **P7.1a Low-severity hardening** — write-time audit redaction, malformed invite-token log redaction, failed staff outbox link purge, Turnstile non-object JSON, and control characters in display names.
+- [ ] **P7.1b Rate-limit decision** — resolve M-1/D-RATE-LIMIT: implement a durable limiter, or amend the contract to the enforced limits and rely on Cloudflare edge limiting plus one API worker.
+- [ ] **P7.1c Database role decision** — create a dedicated least-privilege `BYPASSRLS` role with only the required grants, or formally accept the `postgres` role with host isolation, secret-manager custody and rotation.
+- [ ] **P7.1d Storage consistency decision** — fix or formally accept the move-before-commit storage risk and the service-level `media_in_use` race.
 - [ ] **P7.2 Content and legal sign-off** — approved landing copy, services, projects, proof permissions, FAQs and the four legal pages; human legal sign-off recorded.
 - [ ] **P7.3 BFF end-to-end** — sign-in, TOTP, invite acceptance, `POST /auth/session`, `GET /auth/me`, one Admin-only mutation and the public enquiry flow against the real BFF.
 - [ ] **P7.4 Production launch** — London project, DNS/TLS, environment secrets, smoke checks, monitoring, backups and the PRD launch checklist.
@@ -156,3 +160,4 @@ Public reads return published content only. These slices can use seeded publishe
 | 28 Nov 2026 | P5.1, P5.2, P5.4 | Commit `9909763`, 337 tests, 63 mypy files clean, Ruff clean, Alembic clean, OpenAPI OK |
 | 28 Nov 2026 | P5.3b, P5.4b, P5.5 | Commit `26b94a1`, 353 tests, 63 mypy files clean, Ruff clean, Alembic clean, OpenAPI OK |
 | 28 Nov 2026 | P6.1–P6.3 | Commits `c26aea7`, `4ad41f7`, 372 tests, 68 mypy files clean, Ruff clean, Alembic clean, OpenAPI OK |
+| 28 Nov 2026 | P7.1 | Commit `3149ca4`, 372 tests, security review with 27/27 local RLS, `uv audit` clean, gitleaks clean |
