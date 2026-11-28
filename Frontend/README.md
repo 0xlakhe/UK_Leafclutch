@@ -1,5 +1,7 @@
 # Leafclutch UK frontend (local test harness)
 
+> **Test harness only.** This frontend exists to verify the backend locally. It is for test purposes only, is not the production frontend and is not part of the deliverable.
+
 Next.js App Router foundation for the public site and the `/admin` panel. Phase 1 is one app, one origin and one design system. This app is a local test harness for verifying the backend; it is not the production frontend and not part of the handover.
 
 Status: F0-F6 are complete in code. The public landing page, four legal pages, enquiry form, metadata, sitemap and robots are built; the admin screens cover content, media, approvals, enquiries, users and audit; and F6 adds a Playwright smoke suite against a stub API, a frontend CI workflow, and production security headers with a conservative CSP. Approved copy, brand assets, the Turnstile site key, legal sign-off, a live backend/Supabase pass and the Vercel/Sentry/Plausible/uptime setup are still human-only. See `docs/plan.md` and `docs/auth.md`.
