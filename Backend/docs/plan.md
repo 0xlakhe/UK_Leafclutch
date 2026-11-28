@@ -18,9 +18,9 @@ Legend: `[x]` done and proven; `[ ]` not done. A ticket marked **in progress** h
 
 ## Current position
 
-- **Done:** schema and guards, API contract, application design, development Supabase project and migration, environment and keys, first Admin, liveness, error envelope and request IDs, auth foundation (`P1.1`–`P1.4`).
+- **Done:** schema and guards, API contract, application design, development Supabase project and migration, environment and keys, first Admin, liveness, error envelope and request IDs, auth foundation (`P1.1`–`P1.4`), admin staff lifecycle (`P1.5`–`P1.7`).
 - **In progress:** none.
-- **Next:** P1.5–P1.7 admin staff lifecycle, then the public content read API.
+- **Next:** P1.8 BFF handoff, then the public content read API (`P2`).
 - **Resolved:** D-3 (PRD p.26) is closed as placeholder-only — the capability stays because SV-2 is a Must, but nothing is published without management approval and approved content.
 - **Open decisions:** brand and content inputs; production Supabase project in London; BFF implementation and frontend handoff.
 
@@ -48,10 +48,13 @@ Legend: `[x]` done and proven; `[ ]` not done. A ticket marked **in progress** h
 - [x] **P1.3 BFF audit** — `POST /auth/audit` with `X-BFF-Secret`: accept only the contract events, SHA-256 email hashes for failures, append-only rows, no raw emails, tokens or message contents. Proof: `cd89bcb`.
   - Known gap: the contract's `429` rate limiting for `/auth/audit` is not implemented. The Phase 1 rate-limit store lands with P3.1 or before P7.1.
 - [x] **P1.4 Invites** — `GET /auth/invites/{token}` and `POST /auth/invites/accept`: seven-day app-managed invites, expiry and state checks, confirmed Supabase user through the Admin API (`apikey` only), matching profile, invite marked accepted, audit row. No Supabase invite email, no password or hash stored. Proof: `cd89bcb`.
-- [ ] **P1.5 Admin user lifecycle** — `GET /admin/users`, `GET/PATCH /admin/users/{id}`: list, role change, disable/enable, last active Admin guard, ban the Supabase user and delete `auth.sessions` on disable, audit every change. Admin-only and `aal2`.
-- [ ] **P1.6 Invite administration** — `GET/POST /admin/users/invites`, resend and revoke: derived status `pending`/`accepted`/`expired`/`revoked`, `q` and cursor pagination, token hash never returned, seven-day expiry enforced.
-- [ ] **P1.7 Credential and MFA reset** — `POST /admin/users/{id}/password-reset` and `/mfa/reset` through the Supabase Admin API; audit the action; no secrets in responses or logs.
-- [ ] **P1.8 BFF handoff** — document the BFF environment (`SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `BFF_SHARED_SECRET`, `API_ORIGIN`), the Bearer pass-through, error codes and redirect routes. No `NEXT_PUBLIC_` Supabase key and no FastAPI login, cookie, CSRF or TOTP endpoints.
+- [x] **P1.5 Admin user lifecycle** — `GET /admin/users`, `GET/PATCH /admin/users/{id}`: list, role change, disable/enable, last active Admin guard, ban the Supabase user and delete `auth.sessions` on disable, audit every change. Admin-only and `aal2`. Proof: `0b5990a`.
+  - Known gap: `auth.sessions` is deleted by direct SQL because Supabase's admin sign-out needs a JWT, not a user id. The dev `postgres` role has `DELETE`; production must confirm the API role's permissions and keep least privilege. Covered by P7.1.
+- [x] **P1.6 Invite administration** — `GET/POST /admin/users/invites`, resend and revoke: derived status `pending`/`accepted`/`expired`/`revoked`, `q` and cursor pagination, token hash never returned, seven-day expiry enforced. Proof: `0b5990a`.
+  - Known gap: concurrent creates can leave two pending invites for one email; add a partial unique guard or advisory lock before P7.1.
+- [x] **P1.7 Credential and MFA reset** — `POST /admin/users/{id}/password-reset` and `/mfa/reset` through the Supabase Admin API; audit the action; no secrets in responses or logs. Proof: `0b5990a`.
+  - Known gap: MFA reset can partially remove factors on a `503`; retry converges. Admin mutation rate limiting is still contract-only.
+- [ ] **P1.8 BFF handoff** — document the BFF environment (`SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `BFF_SHARED_SECRET`, `API_ORIGIN`), the Bearer pass-through, error codes and redirect routes, including `/auth/confirm`, `/admin/reset-password` and `/admin/accept-invite`. Document the invite and recovery link shapes and the requirement to redact invite tokens from access logs and proxies. No `NEXT_PUBLIC_` Supabase key and no FastAPI login, cookie, CSRF or TOTP endpoints.
 
 ## P2 — Public content API
 
@@ -95,7 +98,7 @@ Public reads return published content only. These slices can use seeded publishe
 ## P6 — Audit and operations
 
 - [ ] **P6.1 Audit read** — `GET /admin/audit`: Admin-only, 12-month retention, no PII, no message contents or tokens.
-- [ ] **P6.2 Retention worker** — enquiry hard delete at 24 months, audit rows at 12 months; scheduler or separate worker process.
+- [ ] **P6.2 Retention worker** — enquiry hard delete at 24 months, audit rows at 12 months, and purge sent invite/recovery links from `email_outbox`; scheduler or separate worker process.
 - [ ] **P6.3 Observability** — Sentry, request IDs, uptime checks and alerts; logs and events remain free of PII and secrets.
 - [ ] **P6.4 Backups and restore** — daily Supabase backups, a tested restore to staging, documented owner and frequency.
 - [ ] **P6.5 Deployment** — staging and production in London, secrets in the environment/secret manager, worker process, smoke checks and rollback steps.
@@ -125,3 +128,4 @@ Public reads return published content only. These slices can use seeded publishe
 | 28 Nov 2026 | P0.6 key migration | Commit `ce47677`, 52 tests, Admin API `apikey`-only probe accepted |
 | 28 Nov 2026 | P0.9 | Error envelope, `X-Request-ID`, no-store; tests in `cd89bcb` |
 | 28 Nov 2026 | P1.1–P1.4 | Commit `cd89bcb`, 119 tests, 27 auth contract tests, Alembic clean, OpenAPI OK, Ruff clean |
+| 28 Nov 2026 | P1.5–P1.7 | Commit `0b5990a`, 174 tests, 24 contract tests, Alembic clean, OpenAPI OK |
