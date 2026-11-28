@@ -18,9 +18,9 @@ Legend: `[x]` done and proven; `[ ]` not done. A ticket marked **in progress** h
 
 ## Current position
 
-- **Done:** schema and guards, API contract, application design, development Supabase project and migration, environment and keys, first Admin, liveness and readiness, error envelope and request IDs, structured logging, CI, BFF handoff, auth foundation (`P1.1`–`P1.4`), admin staff lifecycle (`P1.5`–`P1.7`), public content read API (`P2`), enquiry path (`P3`), admin content core (`P4`), media (`P5.3`, `P5.3b`), projects, proof and approvals (`P5.1`, `P5.2`, `P5.4`, `P5.4b`), placeholder products (`P5.5`), audit read, retention and observability (`P6.1`–`P6.3`), security review (`P7.1`).
+- **Done:** schema and guards, API contract, application design, development Supabase project and migration, environment and keys, first Admin, liveness and readiness, error envelope and request IDs, structured logging, CI, BFF handoff, auth foundation (`P1.1`–`P1.4`), admin staff lifecycle (`P1.5`–`P1.7`), public content read API (`P2`), enquiry path (`P3`), admin content core (`P4`), media (`P5.3`, `P5.3b`), projects, proof and approvals (`P5.1`, `P5.2`, `P5.4`, `P5.4b`), placeholder products (`P5.5`), audit read, retention and observability (`P6.1`–`P6.3`), security review and hardening (`P7.1`, `P7.1a`).
 - **In progress:** none.
-- **Next:** low-severity hardening (`P7.1a`). `P6.4`/`P6.5` are blocked on production infrastructure; `P7.1b`–`P7.1d` need decisions; `P7.2`–`P7.4` need human content, legal, frontend and production work.
+- **Next:** `P7.1b`–`P7.1d` decisions. `P6.4`/`P6.5` are blocked on production infrastructure; `P7.2`–`P7.4` need human content, legal, frontend and production work.
 - **Resolved:** D-3 (PRD p.26) is closed as placeholder-only — the capability stays because SV-2 is a Must, but nothing is published without management approval and approved content.
 - **Open decisions:** brand and content inputs; production Supabase project in London; BFF implementation and frontend handoff.
 
@@ -124,7 +124,8 @@ Public reads return published content only. These slices can use seeded publishe
 ## P7 — Launch readiness
 
 - [x] **P7.1 Security review** — `docs/security-review.md`: 27/27 local RLS, anon denial, role/`aal2`, last-Admin, secret and dependency scans, auth/error paths. No Critical code finding; launch blockers and accepted risks are recorded. Proof: `3149ca4`.
-- [ ] **P7.1a Low-severity hardening** — write-time audit redaction, malformed invite-token log redaction, failed staff outbox link purge, Turnstile non-object JSON, and control characters in display names.
+- [x] **P7.1a Low-severity hardening** — write-time audit redaction (preserving the structured `email_hash`), malformed invite-token log redaction, failed staff outbox link purge, Turnstile non-object JSON, and control characters in display names. Proof: `d3b3f7a`, `fe0ce3c`.
+  - Residual: proxy/uvicorn log redaction is still an operator setting; failed staff links can remain up to seven days plus one retention interval; the audit filter is pattern-based, not full DLP.
 - [ ] **P7.1b Rate-limit decision** — resolve M-1/D-RATE-LIMIT: implement a durable limiter, or amend the contract to the enforced limits and rely on Cloudflare edge limiting plus one API worker.
 - [ ] **P7.1c Database role decision** — create a dedicated least-privilege `BYPASSRLS` role with only the required grants, or formally accept the `postgres` role with host isolation, secret-manager custody and rotation.
 - [ ] **P7.1d Storage consistency decision** — fix or formally accept the move-before-commit storage risk and the service-level `media_in_use` race.
@@ -161,3 +162,4 @@ Public reads return published content only. These slices can use seeded publishe
 | 28 Nov 2026 | P5.3b, P5.4b, P5.5 | Commit `26b94a1`, 353 tests, 63 mypy files clean, Ruff clean, Alembic clean, OpenAPI OK |
 | 28 Nov 2026 | P6.1–P6.3 | Commits `c26aea7`, `4ad41f7`, 372 tests, 68 mypy files clean, Ruff clean, Alembic clean, OpenAPI OK |
 | 28 Nov 2026 | P7.1 | Commit `3149ca4`, 372 tests, security review with 27/27 local RLS, `uv audit` clean, gitleaks clean |
+| 28 Nov 2026 | P7.1a | Commits `d3b3f7a`, `fe0ce3c`, 384 tests, 69 mypy files clean, Ruff clean, Alembic clean, OpenAPI OK |
