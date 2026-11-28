@@ -104,8 +104,6 @@ paths:
           $ref: '#/components/responses/Gone'
         '422':
           $ref: '#/components/responses/Validation'
-        '429':
-          $ref: '#/components/responses/RateLimited'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
   /api/v1/auth/session:
@@ -187,8 +185,6 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '422':
           $ref: '#/components/responses/Validation'
-        '429':
-          $ref: '#/components/responses/RateLimited'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
   /api/v1/public/site:
@@ -295,7 +291,12 @@ paths:
         `privacy_notice_changed` with `details.current_version_id`; a
         dependency failure returns `dependency_unavailable` with
         `details.fallback_email`. The internal alert never contains the full
-        message. There is no marketing opt-in.
+        message. There is no marketing opt-in. The public enquiry limiter is an
+        in-process fixed window enforced by FastAPI: 3 submissions per 10
+        minutes per IP and 10 per day per hashed email. Exceeding either returns
+        `429 rate_limited` with `Retry-After` and the `RateLimit-*` headers. The
+        Phase 1 boundary is Cloudflare edge limiting plus exactly one API
+        worker; counters are per process and are not durable.
       requestBody:
         required: true
         content:
@@ -1760,7 +1761,11 @@ components:
           schema:
             $ref: '#/components/schemas/ErrorResponse'
     RateLimited:
-      description: Rate limit hit.
+      description: |
+        The public enquiry limiter is exhausted. FastAPI returns this only from
+        `POST /api/v1/public/enquiries`; auth and admin operations have no
+        FastAPI rate limit. Cloudflare edge rules may return their own `429`
+        before a request reaches FastAPI, outside this origin contract.
       headers:
         Retry-After:
           schema:

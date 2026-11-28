@@ -82,10 +82,26 @@ Production data is never copied to development or previews. A staging restore ma
 1. Create the project in London (`eu-west-2`) and store the database password.
 2. Open **Project Settings → Database → Connection string** and copy the **session pooler** URI. Prefix the scheme with `postgresql+asyncpg://` for SQLAlchemy.
 3. If using the transaction pooler on port 6543, append `?prepared_statement_cache_size=0`; use the session pooler or direct connection for Alembic DDL.
-4. Put the URI in `DATABASE_URL`. The migration creates `citext`, all 27 application tables, guards, RLS and structural seeds, then adds the `public.users` profile foreign key to Supabase's `auth.users`.
-5. Create Storage buckets: `site-media` (public; `file_size_limit` 10 MB; allowed MIME types `image/jpeg`, `image/png`, `image/webp`, `image/avif`) and `proof-evidence` (private; 20 MB; `application/pdf`). These bucket limits are the backstop for the signed upload URL. Confirm the private bucket has no anon/authenticated read or list policy and that both buckets restrict the allowed MIME types; a public bucket is readable by anyone who knows the object URL. Add a CORS rule for the site origin on `PUT` with `content-type` and `x-upsert` so the browser can use the signed upload URL. Put the project URL and secret key in `SUPABASE_URL` and `SUPABASE_SECRET_KEY`; `SUPABASE_URL` must be the `https://<ref>.supabase.co` project URL so public media URLs are absolute. Never expose the secret key to the browser.
-6. Disable the Supabase Data API for the application tables: **Integrations → Data API → Enable Data API off**. Auth and Storage keep working. RLS remains enabled deny-by-default; the FastAPI role is privileged. Verify with the publishable key that the Data API is unreachable; RLS is the backstop, not the only control.
-7. Enable the backup policy in §8.1: daily backups on a paid plan, or PITR instead of daily backups; copy both media buckets to a second location; record the settings and owner. Supabase database backups include the `auth` schema but not Storage objects.
+4. Put the **admin/owner** URI in `MIGRATION_DATABASE_URL`. Alembic uses it for DDL; the running API never does. The migration creates `citext`, all 27 application tables, guards, RLS and structural seeds, then adds the `public.users` profile foreign key to Supabase's `auth.users`.
+5. After the first `alembic upgrade head`, create the runtime role and put its pooler URI in `DATABASE_URL`. The API, email worker and retention job use `DATABASE_URL`; only migrations use `MIGRATION_DATABASE_URL`. If `MIGRATION_DATABASE_URL` is unset, Alembic falls back to `DATABASE_URL`; use that fallback for local Docker, not for a deployed environment. Create or rotate the role as the migration role:
+
+   ```bash
+   ADMIN_PSQL_URL="${MIGRATION_DATABASE_URL/postgresql+asyncpg/postgresql}"
+   read -rsp 'Runtime database password: ' RUNTIME_DB_PASSWORD; echo
+   psql "$ADMIN_PSQL_URL" --set=ON_ERROR_STOP=1 \
+     --set=runtime_password="$RUNTIME_DB_PASSWORD" \
+     --file=scripts/create_runtime_role.sql
+   unset RUNTIME_DB_PASSWORD ADMIN_PSQL_URL
+   ```
+
+   The runtime role is `leafclutch_api`: `LOGIN`, `BYPASSRLS`, no superuser/CREATEDB/CREATEROLE/REPLICATION, `CONNECT`, `USAGE` on `public` and `auth`, `SELECT`/`INSERT`/`UPDATE`/`DELETE` on `public` tables, `USAGE`/`SELECT` on `public` sequences, and `DELETE` plus column-level `SELECT (user_id)` on `auth.sessions`. It cannot run persistent DDL and cannot read `auth.users` or any other `auth` table. Exact grants and the verification queries are in `docs/schema.md` "Supabase and RLS setup". Never commit the runtime password.
+
+   `psql` needs a libpq URI: strip `+asyncpg` (and `?prepared_statement_cache_size=0` if present) from the SQLAlchemy URL.
+
+   **Hosted Supabase:** the `auth` schema is owned by `supabase_admin`; `postgres` has `USAGE` without grant option, so the `auth` grant is a no-op and the script fails its final check. Do not run the API role without a working session-delete path. Resolve it with a `SECURITY DEFINER` function (needs a migration and a service change), `supabase_admin` if available, or a recorded acceptance of JWT-expiry-only revocation. `docs/schema.md` records the options.
+6. Create Storage buckets: `site-media` (public; `file_size_limit` 10 MB; allowed MIME types `image/jpeg`, `image/png`, `image/webp`, `image/avif`) and `proof-evidence` (private; 20 MB; `application/pdf`). These bucket limits are the backstop for the signed upload URL. Confirm the private bucket has no anon/authenticated read or list policy and that both buckets restrict the allowed MIME types; a public bucket is readable by anyone who knows the object URL. Add a CORS rule for the site origin on `PUT` with `content-type` and `x-upsert` so the browser can use the signed upload URL. Put the project URL and secret key in `SUPABASE_URL` and `SUPABASE_SECRET_KEY`; `SUPABASE_URL` must be the `https://<ref>.supabase.co` project URL so public media URLs are absolute. Never expose the secret key to the browser.
+7. Disable the Supabase Data API for the application tables: **Integrations → Data API → Enable Data API off**. Auth and Storage keep working. RLS remains enabled deny-by-default; the runtime role has `BYPASSRLS` but no DDL. Verify with the publishable key that the Data API is unreachable; RLS is the backstop, not the only control.
+8. Enable the backup policy in §8.1: daily backups on a paid plan, or PITR instead of daily backups; copy both media buckets to a second location; record the settings and owner. Supabase database backups include the `auth` schema but not Storage objects.
 
 Do not run the local `auth.users` stub against Supabase. Supabase already owns that schema; Alembic only adds the `users.id → auth.users.id` foreign key. On a fresh local Docker volume the stub is loaded from `docker/init/01-supabase-auth-stub.sql`. On an existing volume, run:
 
@@ -116,7 +132,7 @@ Use **Authentication** in the Supabase dashboard:
 6. **Signing keys**: use asymmetric signing, ES256. Record the JWKS URL `https://<ref>.supabase.co/auth/v1/.well-known/jwks.json`, issuer `https://<ref>.supabase.co/auth/v1` and audience `authenticated`. Cache JWKS only within the documented rotation window.
 7. **URL Configuration**: Site URL is `APP_BASE_URL`. Add exact redirect allow-list entries for the BFF routes `https://<site>/auth/confirm`, `https://<site>/admin/reset-password` and `https://<site>/admin/accept-invite`. An unlisted redirect falls back to Site URL; do not rely on wildcards in production. The route contract is in §4.4.
 8. **SMTP**: use Resend as custom SMTP. Keep the auth sender and the transactional enquiry sender on the verified sending subdomain, with distinct local parts and suppression lists. Do not enable Supabase's own invite email.
-9. **Rate limits**: review the built-in auth limits for sign-in, verification and email sending. The BFF adds its own throttling; FastAPI records failed attempts through `POST /auth/audit`.
+9. **Rate limits**: review the built-in auth limits for sign-in, verification and email sending. The BFF adds its own throttling; FastAPI records failed attempts through `POST /auth/audit` and does not rate-limit that endpoint or admin mutations itself. The Phase 1 edge rules are in §9 and §10.7.
 
 ### 4.3 First Admin, invites and auth events
 
@@ -252,7 +268,8 @@ There is no `NEXT_PUBLIC_` Supabase key, browser Supabase client or browser data
 | ---------------------------- | ------ | ------------- | ------------------------------------------------------------------------------------------------------- |
 | `APP_ENV`                  | No     | Now           | `development`, `staging` or `production`.                                                         |
 | `APP_BASE_URL`             | No     | Now           | Public site origin, e.g. `https://leafclutch.co.uk`.                                                  |
-| `DATABASE_URL`             | Yes    | Now           | Supabase session-pooler URI, `postgresql+asyncpg://...`.                                              |
+| `DATABASE_URL`             | Yes    | Now           | Runtime role URI (`leafclutch_api`), `postgresql+asyncpg://...`. Used by the API, worker and retention job. |
+| `MIGRATION_DATABASE_URL`   | Yes    | Migration/CI  | Admin/owner URI (`postgres`), `postgresql+asyncpg://...`. Alembic only; falls back to `DATABASE_URL` when unset. |
 | `SUPABASE_URL`             | No     | Now           | Supabase project URL.                                                                                   |
 | `SUPABASE_SECRET_KEY`      | Yes    | Now           | Admin API and server-only operations; never in the browser.                                             |
 | `SUPABASE_JWKS_URL`        | No     | Now           | `https://<ref>.supabase.co/auth/v1/.well-known/jwks.json`.                                            |
@@ -278,6 +295,8 @@ There is no `NEXT_PUBLIC_` Supabase key, browser Supabase client or browser data
 
 The frontend BFF uses server-only `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`; the browser never receives a Supabase key or client. These values are not added to the backend runtime environment and there is no `NEXT_PUBLIC_` Supabase key. The backend stores no password hashes, TOTP secrets or encryption keys.
 
+There are two database URLs. `MIGRATION_DATABASE_URL` is the admin/owner URI used by Alembic and CI; it has DDL and is not present in the API process environment when migrations run from CI. `DATABASE_URL` is the `leafclutch_api` runtime role used by the API, email worker and retention job; it has no DDL and only the grants in `docs/schema.md`. Supabase's pooler uses `<role>.<project-ref>` as the username for a custom role, so the runtime URL is `postgresql+asyncpg://leafclutch_api.<project-ref>:<password>@...:5432/postgres`. Never point `DATABASE_URL` at the `postgres` role.
+
 ## 6. Release and rollback
 
 The release sequence is §10.8–§10.11. In summary:
@@ -285,12 +304,12 @@ The release sequence is §10.8–§10.11. In summary:
 1. **[CODE]** Run CI: lint, type-check, pytest, `alembic check`, OpenAPI validator and contract test.
 2. **[HUMAN]/[VERIFY]** Confirm a recent backup before a production migration (§8.1).
 3. **[HUMAN]** Confirm every `public.users` row has a matching `auth.users` row before applying `9b7d2e4a6c1f`.
-4. **[CODE]** Run `uv run alembic upgrade head` against the target environment.
+4. **[CODE]** Run `uv run alembic upgrade head` with `MIGRATION_DATABASE_URL`; the deployed API keeps using `DATABASE_URL` (the runtime role).
 5. **[INFRA]** Deploy the new API process; wait for `/health` and `/health/ready` before sending traffic.
 6. **[VERIFY]** Run the smoke checks in §10.10.
 7. **[INFRA]** Keep the previous release available for an application rollback. Migrations are forward-only in Phase 1; a bad migration is fixed forward or restored from backup (§10.11).
 
-Migrations are committed revisions. Never edit an applied migration; add a new revision. Do not downgrade a production database to recreate the removed custom-auth tables.
+Migrations are committed revisions. Never edit an applied migration; add a new revision. Do not downgrade a production database to recreate the removed custom-auth tables. If an in-place restore brings back the roles, reset the runtime role password with `scripts/create_runtime_role.sql`; database backups do not store passwords for custom login roles.
 
 ## 7. Worker and email retries
 
@@ -298,7 +317,7 @@ The worker polls `email_outbox` with `FOR UPDATE SKIP LOCKED`, sends through Res
 
 The worker must run as a separate process, not inside a web request. If the host cannot run a second process, use a scheduled container/job that exits after one drain. The deployment is incomplete until the worker runs.
 
-Enquiry rate limiting is an in-process fixed window in Phase 1. It is per API process and is not durable, so a multi-worker API needs Cloudflare edge limiting plus a durable store before launch; D-RATE-LIMIT remains open. The limiter never persists the visitor IP.
+The Phase 1 rate-limit boundary is Cloudflare edge rules plus exactly one API worker (D-RATE-LIMIT is closed). FastAPI keeps the public enquiry limiter as an in-process fixed window behind that boundary; it is per API process, so a second worker would double the limits and split the counters. Run one worker. FastAPI does not rate-limit `POST /auth/audit` or admin mutations. The limiter never persists the visitor IP.
 
 Staff invites are outbox rows like enquiry mail. A failed invite send is retried; the Admin can inspect or resend an unexpired invite. Permanently failed staff rows are purged after seven days, when the invite has expired. The worker never writes the raw invite token to logs.
 
@@ -320,7 +339,7 @@ Required production settings:
 | Encryption key | None in Phase 1 | If Vault or pgsodium is ever used, copy the project root key separately. Daily backups do not contain it. |
 | RPO / RTO target | 24 hours / 4 hours with daily backups | PITR reduces the RPO to minutes; the 4-hour RTO still assumes an operator is available. |
 
-A production database backup contains the `public` schema (27 tables, guards, RLS and seeds), the `auth` schema (staff users, hashed passwords, factors and sessions) and database roles. It does **not** contain Storage objects, Auth settings, API keys, project settings, Edge Functions or integrations; those are reconfigured from §10 after a restore. Daily backups do not store passwords for custom login roles; reset them after an in-place restore.
+A production database backup contains the `public` schema (27 tables, guards, RLS and seeds), the `auth` schema (staff users, hashed passwords, factors and sessions) and database roles. It does **not** contain Storage objects, Auth settings, API keys, project settings, Edge Functions or integrations; those are reconfigured from §10 after a restore. Daily backups do not store passwords for custom login roles; after an in-place restore, reset the `leafclutch_api` password with `scripts/create_runtime_role.sql` and update `DATABASE_URL`.
 
 Owner and cadence:
 
@@ -459,6 +478,7 @@ The production Sentry project, DSN in the secret manager, issue alert rule and n
 - Cloudflare DNS and DNSSEC for the approved domain. `api.<domain>` points at the FastAPI origin; the public site and BFF stay on the Next.js/Vercel host. **[INFRA]**
 - TLS: Cloudflare proxy in **Full (strict)** mode with a valid origin certificate (Caddy/Let's Encrypt or the host's certificate). No "Flexible" mode; no plain HTTP origin. HSTS at the edge after every subdomain is HTTPS. **[INFRA]**
 - Security headers at the edge or reverse proxy: HSTS, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY` (or CSP `frame-ancestors 'none'`). FastAPI returns JSON and relies on the proxy for these. **[INFRA]**
+- Cloudflare rate-limit rules are the Phase 1 volumetric and per-IP boundary (D-RATE-LIMIT is closed). Add a rule on `POST /api/v1/public/enquiries` that mirrors the documented 3-per-10-minute per-IP window, a broader rule for the API host, and BFF sign-in/reset rules owned by the frontend team. The in-process enquiry limiter is the backstop inside the single API worker; the edge returns its own `429` before the request reaches FastAPI. Record the rule ids, thresholds and action in §10.12. **[INFRA]**
 - Lock the origin firewall to Cloudflare's published IP ranges and require the proxy to set `CF-Connecting-IP`. If the origin is reachable directly, a caller can forge that header and evade the enquiry limiter (§10.7). **[INFRA]**
 - Access logs: run uvicorn with `--no-access-log`. If Caddy/Nginx access logging is enabled for the API host, it must not record the path of `/api/v1/auth/invites/*` (the token is in the path). Caddy does not log by default; Nginx must use a redacted log format or `access_log off` for that location. The FastAPI completion line is the source of truth and redacts the token. **[INFRA]**
 - The Next.js/BFF token routes (`/admin/accept-invite`, `/admin/reset-password`, `/auth/confirm`) must log the pathname only and never query strings, fragments, `Referer` or request bodies. This is the frontend team's responsibility under §4.4.6. **[HUMAN]**
@@ -484,13 +504,52 @@ Legend: **[CODE]**, **[HUMAN]**, **[INFRA]**, **[VERIFY]**.
 ### 10.2 Production Supabase project
 
 - [ ] **[HUMAN]** Create the production project in London (`eu-west-2`). Store the database password in the secret manager; never in the repository, chat or a ticket.
-- [ ] **[HUMAN]** Copy the **session pooler** URI and prefix the scheme with `postgresql+asyncpg://`. Use the direct connection for Alembic DDL if the pooler refuses DDL. If using the transaction pooler on 6543, append `?prepared_statement_cache_size=0`.
-- [ ] **[HUMAN]** Set `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `SUPABASE_JWKS_URL`, `SUPABASE_JWT_ISSUER`, `SUPABASE_JWT_AUDIENCE=authenticated` and `DATABASE_URL` in the production secret store (§10.6).
-- [ ] **[CODE]** Apply migrations from the release commit: `uv sync --frozen && uv run alembic upgrade head`. On a fresh project this creates the 27 tables, guards, RLS and seeds and adds the `auth.users` foreign key.
+- [ ] **[HUMAN]** Copy the **session pooler** admin URI and prefix the scheme with `postgresql+asyncpg://` as `MIGRATION_DATABASE_URL`. Use the direct connection for Alembic DDL if the pooler refuses DDL. If using the transaction pooler on 6543, append `?prepared_statement_cache_size=0`.
+- [ ] **[HUMAN]** Set `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `SUPABASE_JWKS_URL`, `SUPABASE_JWT_ISSUER`, `SUPABASE_JWT_AUDIENCE=authenticated` and `MIGRATION_DATABASE_URL` in the production secret store (§10.6). Do not put the `postgres` URI in `DATABASE_URL`.
+- [ ] **[CODE]** Apply migrations from the release commit with `MIGRATION_DATABASE_URL`: `uv sync --frozen && uv run alembic upgrade head`. On a fresh project this creates the 27 tables, guards, RLS and seeds and adds the `auth.users` foreign key.
 - [ ] **[CODE]** Run `uv run alembic current` (expect `5f1c8a2d7b64`) and `uv run alembic check` (expect no new operations).
+- [ ] **[CODE]** Create the runtime role with `scripts/create_runtime_role.sql` as the migration role, using a password from the secret manager (§4.1 step 5). Copy the `leafclutch_api` session-pooler URI (username `leafclutch_api.<project-ref>`) into `DATABASE_URL`. Never commit or log the password.
+- [ ] **[VERIFY]** Verify the runtime role with the queries in §10.2.1. Expect 28/28 `public` tables with DML, sequence use, `DELETE` on `auth.sessions`, and permission denied for persistent DDL and for row reads of `auth.users`/`auth.sessions`. Record the output in §10.12.
 - [ ] **[HUMAN]** Disable the Data API for the application tables: **Integrations → Data API → Enable Data API off**. Auth and Storage keep working. Verify the publishable key cannot query a table.
 - [ ] **[VERIFY]** Run the RLS and anon checks in §10.9 and record the result.
 - [ ] **[HUMAN]** Configure backups in §8.1 and record the policy, retention and owner. Do not continue to launch without a recent backup.
+
+**Hosted Supabase:** the `auth` grant in §4.1 fails closed because `postgres` cannot grant `USAGE` on the `auth` schema. Resolve it before the runtime-role step with the `SECURITY DEFINER` function in `docs/schema.md`; do not continue to launch with a role that cannot disable a staff user.
+
+#### 10.2.1 Runtime-role verification
+
+Run as `leafclutch_api` (the `DATABASE_URL` role), not as `postgres`. The full local proof and the exact grant list are in `docs/security-review.md` §2 M-2 and `docs/schema.md` "Supabase and RLS setup".
+
+```bash
+RUNTIME_PSQL_URL="${DATABASE_URL/postgresql+asyncpg/postgresql}"
+# Remove ?prepared_statement_cache_size=0 if present; it is asyncpg-only.
+psql "$RUNTIME_PSQL_URL" --set=ON_ERROR_STOP=off
+```
+
+```sql
+SELECT current_user;
+SELECT has_schema_privilege('public', 'USAGE') AS public_usage,
+       has_schema_privilege('public', 'CREATE') AS public_create;
+SELECT count(*) AS public_tables,
+       count(*) FILTER (WHERE has_table_privilege(c.oid, 'SELECT')) AS can_select,
+       count(*) FILTER (WHERE has_table_privilege(c.oid, 'INSERT')) AS can_insert,
+       count(*) FILTER (WHERE has_table_privilege(c.oid, 'UPDATE')) AS can_update,
+       count(*) FILTER (WHERE has_table_privilege(c.oid, 'DELETE')) AS can_delete
+FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+WHERE n.nspname = 'public' AND c.relkind = 'r';
+SELECT has_table_privilege('auth.sessions', 'DELETE') AS sessions_delete,
+       has_column_privilege('auth.sessions', 'user_id', 'SELECT') AS user_id_select,
+       has_column_privilege('auth.sessions', 'id', 'SELECT') AS session_id_select;
+SELECT count(*) FROM public.enquiries;
+BEGIN;
+DELETE FROM auth.sessions WHERE user_id = '00000000-0000-0000-0000-000000000000';
+ROLLBACK;
+CREATE TABLE public.runtime_role_must_fail (id int);   -- expect permission denied
+SELECT * FROM auth.users LIMIT 1;                       -- expect permission denied
+SELECT * FROM auth.sessions LIMIT 1;                    -- expect permission denied
+```
+
+Expected: 28/28 for each public-table DML count, `public_usage = t`, `public_create = f`, `sessions_delete = t`, `user_id_select = t`, `session_id_select = f`, and the last three statements fail with `permission denied`. `DROP OWNED BY` is not needed on the production project; the role is permanent.
 
 ### 10.3 Auth, SMTP and redirects
 
@@ -521,7 +580,7 @@ Use **Authentication** in the production dashboard. The full contract is §4.2 a
 - [ ] **[INFRA]** Provision a Linux host with a non-root `leafclutch` user, a firewall allowing only 22 and 443, and outbound HTTPS. Choose Docker **or** Python 3.13+ with `uv`; do not mix deployment descriptions.
 - [ ] **[INFRA]** Place the release under `/srv/leafclutch/Backend` (or the image equivalent). Run `uv sync --frozen` as the service user; never as root.
 - [ ] **[INFRA]** Write `/etc/leafclutch/backend.env` from `.env.example`, owned `root:leafclutch`, mode `600`. In production prefer the secret manager's injected environment over a file; the file must never be in the repository, image or backup.
-- [ ] **[INFRA]** Run the API behind Caddy/Nginx on `127.0.0.1:8000`. Run **one API worker** in Phase 1: the enquiry limiter is in-process and a second worker doubles the counters and splits state (D-RATE-LIMIT remains open). Scale only after Cloudflare edge limiting and a durable store are in place.
+- [ ] **[INFRA]** Run the API behind Caddy/Nginx on `127.0.0.1:8000`. Run **exactly one API worker** in Phase 1: D-RATE-LIMIT is closed on Cloudflare edge rules plus one worker, and the enquiry limiter is in-process, so a second worker doubles the counters and splits state. Scale only with a durable store and a contract change.
 - [ ] **[INFRA]** Run the email worker as a separate service and the retention job as a daily timer. Neither runs inside a web request.
 
 Example API unit (values are placeholders):
@@ -606,15 +665,17 @@ WantedBy=timers.target
 
 ### 10.6 Secrets
 
-- [ ] **[HUMAN]** Store production values in the team secret manager: `DATABASE_URL`, `SUPABASE_SECRET_KEY`, `BFF_SHARED_SECRET`, `RESEND_API_KEY`, `TURNSTILE_SECRET_KEY`, `REVALIDATE_SECRET`, `SENTRY_DSN`. Non-secret values (`APP_ENV`, `APP_BASE_URL`, `SUPABASE_URL`, JWKS/issuer/audience, bucket names, size caps, email addresses, `SENTRY_ENVIRONMENT`) may live in the same store for review.
-- [ ] **[HUMAN]** Give the BFF only `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `BFF_SHARED_SECRET` and `API_ORIGIN`. Never give the BFF or browser `SUPABASE_SECRET_KEY`, `DATABASE_URL`, `RESEND_API_KEY` or `TURNSTILE_SECRET_KEY`.
+- [ ] **[HUMAN]** Store production values in the team secret manager: `DATABASE_URL` (runtime role), `MIGRATION_DATABASE_URL` (admin role, migration/CI only), `SUPABASE_SECRET_KEY`, `BFF_SHARED_SECRET`, `RESEND_API_KEY`, `TURNSTILE_SECRET_KEY`, `REVALIDATE_SECRET`, `SENTRY_DSN`. Non-secret values (`APP_ENV`, `APP_BASE_URL`, `SUPABASE_URL`, JWKS/issuer/audience, bucket names, size caps, email addresses, `SENTRY_ENVIRONMENT`) may live in the same store for review.
+- [ ] **[HUMAN]** Give the API, worker and retention processes only `DATABASE_URL` (the `leafclutch_api` role), not `MIGRATION_DATABASE_URL`. Give migrations and CI the admin URL; remove it from the API host environment.
+- [ ] **[HUMAN]** Give the BFF only `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `BFF_SHARED_SECRET` and `API_ORIGIN`. Never give the BFF or browser `SUPABASE_SECRET_KEY`, `DATABASE_URL`, `MIGRATION_DATABASE_URL`, `RESEND_API_KEY` or `TURNSTILE_SECRET_KEY`.
 - [ ] **[HUMAN]** Set `APP_ENV=production`, `SENTRY_ENVIRONMENT=production` and `APP_BASE_URL=https://<site>`. A mismatch sends production errors to the staging Sentry environment or produces wrong invite links.
-- [ ] **[HUMAN]** Rotate a secret immediately if it appears in a log, ticket, screenshot or chat. Rotating `BFF_SHARED_SECRET` requires a coordinated BFF restart; rotating `SUPABASE_SECRET_KEY` requires a FastAPI restart and a Storage/Admin API smoke test.
+- [ ] **[HUMAN]** Rotate a secret immediately if it appears in a log, ticket, screenshot or chat. Rotating `BFF_SHARED_SECRET` requires a coordinated BFF restart; rotating `SUPABASE_SECRET_KEY` requires a FastAPI restart and a Storage/Admin API smoke test. To rotate the runtime database password, rerun `scripts/create_runtime_role.sql`, update `DATABASE_URL` in the secret manager and restart the API, worker and retention timer together.
 - [ ] **[VERIFY]** Run `ps` and a log search; no secret appears in process arguments, completion lines or error events. `.env` is absent from the image and from git.
 
 ### 10.7 DNS, TLS and edge
 
 - [ ] **[INFRA]** Create the `api` record in Cloudflare, proxied, and a valid origin certificate. Set SSL/TLS to **Full (strict)**.
+- [ ] **[INFRA]** Add the Cloudflare rate-limit rules from §9: the enquiry rule mirroring 3 per 10 minutes per IP, a broader API-host rule, and the BFF sign-in/reset rules. Record the rule ids, thresholds and action in §10.12.
 - [ ] **[INFRA]** Add HSTS only after every subdomain has HTTPS. Add `X-Content-Type-Options`, `Referrer-Policy` and frame denial at the proxy (§9).
 - [ ] **[INFRA]** Firewall the origin to Cloudflare IP ranges. Confirm a direct request to the origin IP is refused or cannot reach the app; otherwise `CF-Connecting-IP` is forgeable.
 - [ ] **[INFRA]** Set a request-body limit at the proxy. 1 MB is enough for JSON; media uploads go directly to Supabase Storage, not through FastAPI.
@@ -624,8 +685,8 @@ WantedBy=timers.target
 ### 10.8 Database migration and first Admin
 
 - [ ] **[HUMAN]** Confirm the production backup is recent and record its timestamp. For a fresh project the migration creates the schema; for an existing project this is the pre-migration backup.
-- [ ] **[CODE]** Run `uv run alembic upgrade head` with the production `DATABASE_URL`; then `uv run alembic current` and `uv run alembic check`.
-- [ ] **[HUMAN]** Create the first Admin: `uv run python -m scripts.create_admin --email <admin> --name "<name>"`. The script prompts for the password, creates a confirmed Supabase user and inserts the `Admin` profile; it never handles TOTP.
+- [ ] **[CODE]** Run `uv run alembic upgrade head` with `MIGRATION_DATABASE_URL`; then `uv run alembic current` and `uv run alembic check`. The API still uses `DATABASE_URL` (the `leafclutch_api` role) and never runs DDL.
+- [ ] **[HUMAN]** Create the first Admin as the runtime role: `uv run python -m scripts.create_admin --email <admin> --name "<name>"` with `DATABASE_URL` loaded. The script prompts for the password, creates a confirmed Supabase user and inserts the `Admin` profile; it never handles TOTP.
 - [ ] **[HUMAN]** Sign in through the BFF, enrol TOTP and reach `aal2`; call `POST /api/v1/auth/session` via the BFF and `GET /api/v1/auth/me`. Confirm role `Admin` and a 12-hour `idle_expires_at`.
 - [ ] **[HUMAN]** Invite a test Editor, accept the invite, enrol TOTP, confirm the Editor can save a draft but gets `403 forbidden` on publish.
 - [ ] **[HUMAN]** Disable the test Editor; confirm the Supabase ban and the `public.users.disabled_at` change. Do not delete staff.
@@ -707,7 +768,7 @@ Database rollback:
 
 - Migrations are forward-only. Never run a downgrade on production.
 - A bad migration is fixed forward with a new revision, or the database is restored from the pre-migration backup (§8.4). A restore loses writes after the backup; the launch owner and privacy owner decide.
-- After a restore, rerun §10.9 and §10.10 and record the data-loss window.
+- After a restore, reset the `leafclutch_api` password with `scripts/create_runtime_role.sql`, update `DATABASE_URL`, restart the API/worker/retention timer, rerun §10.2.1 to confirm the grants, then rerun §10.9 and §10.10 and record the data-loss window.
 
 Worker/email rollback:
 
@@ -733,6 +794,8 @@ Fill this in during the launch. A blank row is an open step.
 | Auth settings and redirects | screenshots/values, no secrets | |
 | Storage buckets and limits | names, size/MIME, private policy | |
 | RLS 27/27 and anon denial | §10.9 output | |
+| Runtime role `leafclutch_api` | attributes, 28/28 DML, denied DDL and auth reads (§10.2.1) | |
+| Cloudflare rate-limit rules | rule ids, thresholds, action | |
 | Secrets in secret manager | names only, no values | |
 | DNS/TLS/HSTS | headers and certificate check | |
 | API, worker and retention timer | `systemctl status`, first worker pass | |
@@ -757,8 +820,8 @@ Fill this in during the launch. A blank row is an open step.
 | Sentry project, DSN, issue alert rule, uptime monitor and named alert owner | Backend lead | Staging deploy |
 | CI runner and deploy secrets | Team | First deploy |
 | Backup policy, Storage copy and a production-derived restore to staging | Backend lead | Launch; restore not yet run (§8.3) |
-| Cloudflare edge rate limiting and a durable limiter store (D-RATE-LIMIT) | Team | Launch |
-| Least-privilege database role decision and production verification | Backend lead | Launch |
+| Cloudflare edge rate-limit rules; no durable limiter store in Phase 1 (D-RATE-LIMIT closed) | Team | Launch |
+| Create and verify the `leafclutch_api` runtime role in staging/production (decision closed; script and local proof in P7.1c) | Backend lead | Launch |
 | BFF end-to-end sign-in, TOTP, invite, admin mutation and enquiry (P7.3) | Frontend team | Launch |
 | Approved content and legal sign-off (P7.2) | Management | Launch |
 | Named owners for launch, backups, alerts, content, enquiries and privacy | Management | Launch |

@@ -577,6 +577,20 @@ def test_enquiry_contract_covers_public_and_admin_operations(spec: dict) -> None
         "RateLimit-Reset",
     }
 
+    # FastAPI returns 429 only from the public enquiry limiter. Cloudflare edge
+    # rules may return their own 429 before the request reaches FastAPI; that is
+    # an infrastructure control, not part of this origin contract.
+    for path, path_item in spec["paths"].items():
+        for method, operation in path_item.items():
+            if method not in {"get", "post", "put", "patch", "delete"}:
+                continue
+            if (path, method) == ("/api/v1/public/enquiries", "post"):
+                continue
+            assert "429" not in operation["responses"], (
+                f"{method.upper()} {path} advertises a FastAPI rate limit "
+                "that is not enforced"
+            )
+
     create = spec["components"]["schemas"]["EnquiryCreate"]
     assert set(create["required"]) == {
         "name",

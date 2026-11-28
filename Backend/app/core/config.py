@@ -13,6 +13,9 @@ class Settings(BaseSettings):
     database_url: str = (
         "postgresql+asyncpg://leafclutch:leafclutch@localhost:5432/leafclutch"
     )
+    # Alembic DDL uses the admin/owner URL; the runtime role in DATABASE_URL has
+    # no DDL. Falls back to DATABASE_URL when unset, for local Docker and tests.
+    migration_database_url: str | None = None
 
     # Supabase Auth. The secret key and BFF shared secret stay server-side.
     supabase_url: str | None = None

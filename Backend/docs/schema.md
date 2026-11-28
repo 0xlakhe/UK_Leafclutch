@@ -840,7 +840,7 @@ Audit entries must record actions and metadata only. The service must never put 
 
 ## Public read rules
 
-No anon/authenticated policies or public database views are exposed. The FastAPI server uses a privileged role and explicit queries. `app/db/public_reads.py` is the canonical project/proof query contract and is covered by the expiry tests.
+No anon/authenticated policies or public database views are exposed. The FastAPI server uses the least-privilege `leafclutch_api` runtime role and explicit queries. `app/db/public_reads.py` is the canonical project/proof query contract and is covered by the expiry tests.
 
 For every other editorial entity, use this shape with the relevant table and version identity column:
 
@@ -901,13 +901,34 @@ There are no seed versions or public copy, service categories, services, project
 
 ## Supabase and RLS setup
 
-Use a Supabase project in London (`eu-west-2`) with Storage in the same region. Keep the Supabase Data API disabled for these tables and do not expose the secret key to a browser. Run Alembic with the Supabase `postgres`/migration role. The migration conditionally creates local `anon` and `authenticated` NOLOGIN roles only when absent, enables RLS on all 27 application tables and creates no policies for them.
+Use a Supabase project in London (`eu-west-2`) with Storage in the same region. Keep the Supabase Data API disabled for these tables and do not expose the secret key to a browser. Run Alembic with the Supabase `postgres`/migration role through `MIGRATION_DATABASE_URL`; the running API, email worker and retention job use the dedicated `leafclutch_api` login role through `DATABASE_URL`. The migration conditionally creates local `anon` and `authenticated` NOLOGIN roles only when absent, enables RLS on all 27 application tables and creates no policies for them.
 
 There are four revisions: `0e53351bd321` (schema and guards), `7231f6607c71` (structural seeds), `9b7d2e4a6c1f` (Supabase Auth profiles) and `5f1c8a2d7b64` (media-reference guard), currently at head. Supabase owns the `auth` schema. Revision `9b7d2e4a6c1f` drops `users.password_hash`, `users.totp_secret` and `users.totp_enabled_at`; adds `users.mfa_enrolled_at` and `users.last_seen_at`; adds `invites.name`; drops `sessions`, `password_reset_tokens`, `recovery_codes` and `login_attempts`; and adds `users.id → auth.users.id` with `ON DELETE RESTRICT`. It never creates or alters `auth.users`. Alembic autogenerate skips every object in the `auth` schema. Local Docker Postgres receives a documented `auth.users` stub from `docker/init/01-supabase-auth-stub.sql` (or `scripts/bootstrap_local_auth_stub.sh` on an existing volume); this stub is never applied to Supabase. The migration fails closed if a `public.users` row has no matching `auth.users` row, so existing custom-auth identities must be recreated in Supabase before upgrading.
 
-FastAPI needs a privileged database role for profile writes and, when disabling a user, `DELETE` on `auth.sessions`; it does not read `auth.users` beyond the foreign-key check.
+FastAPI needs DML for profile, content and enquiry writes, sequence use, and `DELETE` on `auth.sessions` when disabling a user. It does not read `auth.users` or any other `auth` table. The foreign-key check from `public.users` to `auth.users` runs in the database's internal RI triggers and needs no `SELECT` grant on `auth.users`.
 
-The FastAPI connection must use a server-only privileged role: either the Supabase `postgres` role or a dedicated role created by the database owner with `BYPASSRLS`, login, and only the required schema/table/sequence privileges. Store its direct or pooled asyncpg URL in `DATABASE_URL`; use the direct connection for migrations if the pooler does not support DDL. Do not use `anon` or `authenticated` for FastAPI. RLS is a backstop, not the Admin/Editor authorisation model. The media slice now issues public URLs and short-lived signed URLs; the bucket policies, `file_size_limit` and `allowed_mime_types` remain operator setup.
+The runtime role is created and rotated by `scripts/create_runtime_role.sql` as the migration role after `alembic upgrade head`. It is a login role with `BYPASSRLS`, `NOSUPERUSER`, `NOCREATEDB`, `NOCREATEROLE` and `NOREPLICATION`. Its privileges are:
+
+| Scope | Privileges |
+|---|---|
+| Database | `CONNECT` through PostgreSQL's `PUBLIC` grant; no `CREATE` |
+| `public`, `auth` schemas | `USAGE` only; no `CREATE` |
+| `public` tables | `SELECT`, `INSERT`, `UPDATE`, `DELETE` on all current and future tables; no `TRUNCATE`, `REFERENCES` or `TRIGGER` |
+| `public` sequences | `USAGE`, `SELECT` on all current and future sequences |
+| `auth.sessions` | `DELETE`, plus column-level `SELECT (user_id)` required by the `DELETE ... WHERE user_id` predicate; no table-level `SELECT`, `INSERT` or `UPDATE` |
+| Every other `auth` table, including `auth.users` | No privileges |
+
+Future `public` tables and sequences receive grants through `ALTER DEFAULT PRIVILEGES` executed by the migration role; rerun the script if the migration role changes. The role cannot run persistent DDL, has no superuser, and cannot read session tokens or staff identities. `TEMPORARY` remains available through PostgreSQL's `PUBLIC` grant on the database; temporary tables are session-local and cannot alter the application schemas.
+
+**Hosted Supabase limitation:** the `auth` schema is owned by `supabase_admin`, and the `postgres` role has `USAGE` without grant option. On a hosted project, `GRANT USAGE ON SCHEMA auth` is therefore a no-op, and a custom role cannot reach `auth.sessions` even with table privileges. `scripts/create_runtime_role.sql` fails its final check rather than leaving a role that cannot disable a staff user. Resolve this before production with one of:
+
+1. **Preferred:** add a `SECURITY DEFINER` function in `public` that deletes `auth.sessions` for one user id, revoke `EXECUTE` from `PUBLIC`/`anon`/`authenticated`/`service_role`, grant `EXECUTE` only to `leafclutch_api`, and call it from `app/services/admin_users.py`. This needs a new Alembic revision and a service test.
+2. Run the `auth` grants as `supabase_admin` if the project owner can; hosted Supabase normally does not expose that role.
+3. Accept JWT-expiry-only revocation by not deleting `auth.sessions`. That is weaker and needs a recorded security decision.
+
+The direct grants are verified on local/self-hosted PostgreSQL, where the migration role is a superuser. Do not treat P7.1c's production step as complete until one of the options above is implemented and recorded.
+
+The application role bypasses RLS because RLS is the anonymous-access backstop, not the Admin/Editor authorisation model. Store the runtime role's direct or pooled asyncpg URL in `DATABASE_URL`; store the admin/owner URL in `MIGRATION_DATABASE_URL` and use the direct connection for migrations if the pooler does not support DDL. Do not use `anon` or `authenticated` for FastAPI. The media slice now issues public URLs and short-lived signed URLs; the bucket policies, `file_size_limit` and `allowed_mime_types` remain operator setup.
 
 ## Engineering choices
 

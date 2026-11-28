@@ -1,10 +1,10 @@
 # Phase 1 security review
 
-Status: read-only security and launch-readiness review completed 28 November 2026 against commit `8321e73` on branch `prabesh-00`. P7.1a fixed L-1 to L-5 and P7.1d fixed M-3 and M-4 in code with regression tests; the infrastructure findings H-1, M-1, M-2 and L-6/L-7 remain open as recorded. This is a code and database review, not a penetration test. No staging or production environment exists yet, so production RLS, bucket policies, backups and alerting are **unverified** and listed as launch blockers.
+Status: read-only security and launch-readiness review completed 28 November 2026 against commit `8321e73` on branch `prabesh-00`, then updated for P7.1b and P7.1c. P7.1a fixed L-1 to L-5, P7.1b closed M-1 by amending the contract to the enforced limits, P7.1c closed M-2 in design and with a reviewed, locally verified runtime-role script, and P7.1d fixed M-3 and M-4 in code with regression tests. H-1 (production configuration) and L-6/L-7 remain open or accepted as recorded; the runtime role and Cloudflare rules still need production creation and evidence. This is a code and database review, not a penetration test. No staging or production environment exists yet, so production RLS, bucket policies, backups and alerting are **unverified** and listed as launch blockers.
 
-Scope: the FastAPI backend (`app/`), Alembic migrations and guards (`migrations/`), the database contract (`docs/schema.md`), deployment and operations (`docs/deployment.md`), the API contract (`docs/api.md`, `docs/openapi.yaml`), tests and configuration. The Next.js BFF is a placeholder and was reviewed only through its documented handoff. Supabase, Cloudflare, Resend, Turnstile and Sentry dashboards were not accessed. Tests never call Supabase. During P7.1d, one additive migration (the media-reference function and six triggers) was applied to the development Supabase database because the repository `.env` points at its pooler; no application data was read or written. Keep local Alembic commands on the Docker database URL.
+Scope: the FastAPI backend (`app/`), Alembic migrations and guards (`migrations/`), the database contract (`docs/schema.md`), deployment and operations (`docs/deployment.md`), the API contract (`docs/api.md`, `docs/openapi.yaml`), the runtime-role script (`scripts/create_runtime_role.sql`), tests and configuration. The Next.js BFF is a placeholder and was reviewed only through its documented handoff. Supabase, Cloudflare, Resend, Turnstile and Sentry dashboards were not accessed. Tests never call Supabase. During P7.1d, one additive migration (the media-reference function and six triggers) was applied to the development Supabase database because the repository `.env` points at its pooler; no application data was read or written. Keep local Alembic commands on the Docker database URL.
 
-Method: code reading against the Phase 1 bar in `docs/design.md` §7 and `AGENTS.md`; the full test suite; read-only SQL on the local PostgreSQL 16 database; a local logical dump/restore rehearsal; `gitleaks` over the full history; and `uv audit` over the lockfile. No production data or secrets were used.
+Method: code reading against the Phase 1 bar in `docs/design.md` §7 and `AGENTS.md`; the full test suite; read-only SQL on the local PostgreSQL 16 database; a local logical dump/restore rehearsal; `gitleaks` over the full history; and `uv audit` over the lockfile. P7.1c created an ephemeral local `leafclutch_api` role, ran the grant and deny smoke queries as that role over a real password login, and dropped it; no password is recorded. No production data or secrets were used.
 
 ## 1. Summary
 
@@ -16,21 +16,22 @@ Method: code reading against the Phase 1 bar in `docs/design.md` §7 and `AGENTS
 | Invite-token handling and log redaction | **Pass**: only the SHA-256 hash is stored; every invite path except the exact `/accept` route is redacted in logs; proxy access-log configuration remains operator setup. |
 | Audit redaction and append-only | **Pass**: append-only trigger, write-time sanitisation with the structured failed-sign-in hash preserved, and the admin read hides it. |
 | Secret handling | **Pass in the repository**: `.env` gitignored, mode 600, no leaks in the full history. Production secret-manager placement is an open infrastructure step. |
-| Rate limiting | **Gap**: the enquiry limiter is in-process; `POST /auth/audit` and admin mutations are documented as rate-limited but are not. This is a contract and defence-in-depth gap. |
-| Storage consistency | **Gap**: object move happens before the database commit, completion trusts client metadata, and bucket policies/CORS are human setup. |
+| Database role | **Closed in design and script (P7.1c)**: the API uses a dedicated `leafclutch_api` `BYPASSRLS` login role with `public` DML, sequence use and only `DELETE`/`user_id` `SELECT` on `auth.sessions`; no DDL and no other `auth` access. Local proof passes. Hosted Supabase cannot grant the `auth` schema usage from `postgres`, so production needs the recorded security-definer workaround or an accepted alternative. |
+| Rate limiting | **Closed in contract (P7.1b)**: FastAPI returns `429` only from the public enquiry limiter; `POST /auth/audit` and admin mutations are no longer described as rate-limited. Cloudflare edge rules plus exactly one API worker are the Phase 1 boundary; the enquiry limiter remains per-process. |
+| Storage consistency | **Fixed in P7.1d**: copy/commit/delete compensation and the media-reference guard close the local consistency gaps; bucket policies/CORS are human setup. |
 | Dependency vulnerabilities | **Pass**: `uv audit` found no known vulnerabilities in 61 packages. |
 | Auth and error paths | **Pass**: ES256/JWKS checks, issuer/audience/expiry/required claims, anonymous rejection, generic error envelope and request ids are covered by tests. |
 | Backups and deployment | **Not verified**: no production project, no Supabase backup restore, no London deployment. Documentation is ready; evidence is not. |
 
-No **Critical** finding was identified. The highest-risk items are the unprovisioned production controls and the rate-limit contract drift.
+No **Critical** finding was identified. The highest-risk items are the unprovisioned production controls; the rate-limit contract drift and the application database role are now closed in design and local proof.
 
 ## 2. Findings
 
 | ID | Severity | Finding | Status |
 |---|---|---|---|
 | H-1 | High (launch blocker) | Production security configuration does not exist and cannot be verified: no London project, no bucket policies, no Data API-off proof, no backup policy, no alerting. | Open: human/infrastructure |
-| M-1 | Medium (launch blocker for the contract) | `docs/api.md` promises rate limits that the code does not implement: `POST /auth/audit` and admin mutations. | Open |
-| M-2 | Medium | The application database role is planned as Supabase `postgres` (BYPASSRLS/superuser-equivalent), not a dedicated least-privilege role. | Open: decision + infrastructure |
+| M-1 | Medium (launch blocker for the contract) | `docs/api.md` promised rate limits that the code does not implement: `POST /auth/audit` and admin mutations. | Fixed: P7.1b contract amendment |
+| M-2 | Medium | The application database role is planned as Supabase `postgres` (BYPASSRLS/superuser-equivalent), not a dedicated least-privilege role. | Fixed: P7.1c decision + script + local verification; production creation remains |
 | M-3 | Medium | Storage move is committed after the object move; a failed commit can leave the object and row in different buckets with no repair path. Completion also trusts client-supplied MIME/size metadata. | Fixed: P7.1d; residual crash window with a repair script |
 | M-4 | Medium | The non-approval `media_in_use` checks are service-level; a concurrent version creation can reference media between the check and the soft delete. | Fixed: P7.1d database guard |
 | L-1 | Low | Audit redaction runs on read, not on write; a future caller could persist PII for 12 months. | Fixed: P7.1a |
@@ -51,19 +52,27 @@ No **Critical** finding was identified. The highest-risk items are the unprovisi
 
 ### M-1 Rate-limit contract drift
 
-**Evidence:** `docs/api.md` line 438 states "`POST /auth/audit` is rate-limited per BFF secret" and "Admin mutations: 120 per minute per profile". `app/api/routes/auth.py` and the admin routers have no limiter dependency; `get_rate_limiter` is used only by `app/api/routes/enquiries.py`. `docs/openapi.yaml` advertises `429` for `/auth/audit` and `/auth/invites/accept`, but neither route can return it. The in-process limiter is documented as per-process in `app/core/rate_limit.py` and `docs/deployment.md` §7.
+**Evidence at review time:** `docs/api.md` line 438 stated "`POST /auth/audit` is rate-limited per BFF secret" and "Admin mutations: 120 per minute per profile". `app/api/routes/auth.py` and the admin routers have no limiter dependency; `get_rate_limiter` is used only by `app/api/routes/enquiries.py`. `docs/openapi.yaml` advertised `429` for `/auth/audit` and `/auth/invites/accept`, but neither route can return it.
 
-**Impact:** A caller holding the BFF secret, or a compromised BFF, can write audit rows without a FastAPI throttle. A multi-worker API multiplies the enquiry limit and splits counters. The contract gives false assurance to the frontend and to reviewers.
+**Fixed in P7.1b:** `docs/api.md` §5 and §7 now state that the public enquiry limiter is the only FastAPI source of `429`; `POST /auth/audit` and admin mutations are explicitly not FastAPI-rate-limited, and the BFF/Supabase controls are named. `docs/openapi.yaml` no longer advertises `429` for `/auth/audit` or `/auth/invites/accept`; the enquiry `429` and `RateLimited` component remain. `tests/test_openapi_contract.py` asserts that no other operation advertises `429`. `docs/design.md` §10 closes D-RATE-LIMIT as Cloudflare edge rules plus exactly one API worker.
 
-**Recommendation:** Before launch, either implement the documented limits (durable store or a reviewed in-process limit with an explicit per-process note) or amend `docs/api.md` and the OpenAPI `429` entries to match what is actually enforced. Keep Cloudflare edge limiting as the production boundary and run one API worker until D-RATE-LIMIT is closed.
+**Impact after fix:** The contract matches the implementation. The edge owns volumetric and per-IP limits, and the in-process enquiry limiter is a per-process backstop inside the single worker. A caller holding the BFF secret can still write audit rows at request rate if it bypasses Cloudflare; the BFF is server-only, and the origin firewall plus edge rules are the compensating controls.
+
+**Remaining:** Create and record the Cloudflare rate-limit rules (`docs/deployment.md` §9 and §10.7) and keep the API at one worker. Both are launch steps, not code changes.
 
 ### M-2 Application database role is not least privilege
 
-**Evidence:** `docs/schema.md` §"Supabase and RLS setup" says the FastAPI connection must use Supabase `postgres` or a dedicated `BYPASSRLS` role; `.env.example` uses `postgres.<project-ref>`; `app/services/admin_users.py` deletes `auth.sessions` with direct SQL. RLS is enabled but not forced; the table owner bypasses it. The local `leafclutch` role is a superuser.
+**Evidence at review time:** `docs/schema.md` §"Supabase and RLS setup" allowed Supabase `postgres` or a dedicated `BYPASSRLS` role; `.env.example` used `postgres.<project-ref>`; `app/services/admin_users.py` deletes `auth.sessions` with direct SQL. RLS is enabled but not forced; the local `leafclutch` role is a superuser.
 
-**Impact:** A leaked `DATABASE_URL` gives full schema and `auth` schema access, including password hashes and all personal data. RLS does not constrain the application role by design, so this is blast-radius reduction rather than an authorisation bypass.
+**Fixed in P7.1c:** the design decision is recorded in `docs/design.md` §10 (D-DB-ROLE) and the reviewed script is `scripts/create_runtime_role.sql`. The running API, email worker and retention job use `leafclutch_api` through `DATABASE_URL`; Alembic uses the `postgres`/owner role through `MIGRATION_DATABASE_URL` and falls back to `DATABASE_URL` only for local Docker. The role is `LOGIN`, `BYPASSRLS`, `NOSUPERUSER`, `NOCREATEDB`, `NOCREATEROLE`, `NOREPLICATION`; it has `CONNECT` through PostgreSQL's `PUBLIC` grant, `USAGE` on `public`/`auth`, DML on all `public` tables, `USAGE`/`SELECT` on all `public` sequences, `DELETE` plus column-level `SELECT (user_id)` on `auth.sessions`, and default privileges for future `public` tables/sequences. It has no `CREATE` on the database or either schema, no persistent DDL, and no access to `auth.users` or any other `auth` table.
 
-**Recommendation:** Decide and record one of: (a) create a dedicated login role with `BYPASSRLS`, only the required `public` table/sequence privileges and `DELETE` on `auth.sessions`, then verify migrations and smoke tests with it; or (b) formally accept the `postgres` role with host isolation, a secret-manager-only credential and an incident rotation procedure. Either way, do not use `anon` or `authenticated` for FastAPI.
+**Local verification (28 November 2026, PostgreSQL 16 in Docker):** the role was created with an ephemeral password, used over a real password login, and dropped. All 28 `public` tables (27 application + `alembic_version`) allowed `SELECT`/`INSERT`/`UPDATE`/`DELETE` (28/28); a scratch table created after the grants also allowed the same DML, proving the default privileges, and no table allowed `TRUNCATE`. A scratch sequence allowed `nextval` through the default privileges. `public.faqs` insert/delete and a rolled-back `public.users` insert referencing `auth.users` succeeded, so the profile FK needs no `auth.users` `SELECT`. `DELETE FROM auth.sessions WHERE user_id = ...` returned 0 for a false predicate and 1 for a real session, both rolled back; `SELECT user_id` was allowed, while `SELECT *`, `SELECT id`, `INSERT`, `UPDATE` and a delete filtered by `id` were denied. `SELECT`/`INSERT`/`UPDATE`/`DELETE` on `auth.users` were denied. `CREATE TABLE` in `public` and `auth`, `ALTER TABLE`, `DROP TABLE` and `TRUNCATE` were denied. `CREATE TEMP TABLE` succeeded through PostgreSQL's `PUBLIC` `TEMPORARY` grant; temporary tables are session-local. The test role, default ACLs, scratch objects and auth rows were removed afterwards; no password is recorded.
+
+**Impact after fix:** A leaked runtime URL can read and write the application's public data by design and can delete session rows for a disable, but it cannot run persistent DDL, read password hashes or staff identities, or read session tokens. `BYPASSRLS` remains because RLS is the anonymous-access backstop, not the Admin/Editor authorisation model.
+
+**Hosted Supabase caveat:** the local proof uses a superuser migration role. On a hosted Supabase project the `auth` schema is owned by `supabase_admin`, and `postgres` has `USAGE` without grant option, so `GRANT USAGE ON SCHEMA auth` is a no-op. The script fails its final check there instead of leaving a role that cannot delete `auth.sessions`. Before production, resolve it with (a) a `SECURITY DEFINER` function in `public` that deletes a user's sessions, with `EXECUTE` granted only to `leafclutch_api` (preferred; needs a migration and a service change), (b) `supabase_admin` if the project owner can run the grant, or (c) a recorded decision to accept JWT-expiry-only revocation. This is recorded in `docs/schema.md` "Supabase and RLS setup". Do not mark the production step complete until one option is implemented and verified.
+
+**Remaining:** create and verify the role in London staging and production (`docs/deployment.md` §10.2 and §10.2.1), resolve the hosted-Supabase auth grant as above, keep `MIGRATION_DATABASE_URL` out of the API process, and reset the runtime password after an in-place restore.
 
 ### M-3 Storage move and completion metadata
 
@@ -115,7 +124,7 @@ No **Critical** finding was identified. The highest-risk items are the unprovisi
 
 **Impact:** Brute force is infeasible at 256 bits. A valid token holder can generate database writes at request rate, but the BFF and Supabase limits apply. Low.
 
-**Recommendation:** Leave as accepted, or add the edge limit to the invite route. Do not add a FastAPI lock table without the D-RATE-LIMIT decision.
+**Recommendation:** Leave as accepted, or cover the invite route with the Cloudflare edge rule. Do not add a FastAPI lock table in Phase 1; D-RATE-LIMIT is closed on the edge plus one worker.
 
 ## 3. RLS and anonymous-access proof
 
@@ -167,12 +176,13 @@ Residual: the last-Admin trigger locks another Admin row, so two simultaneous cr
 
 Implemented: the public enquiry path has a 3-per-10-minute IP window and a 10-per-24-hour hashed-email window, after Turnstile; a filled honeypot returns the success shape without writing. Turnstile fails closed when unconfigured, unreachable, returning invalid JSON or returning a non-object payload, and the enquiry route returns `503` with the direct-email fallback. Display names reject ASCII control characters before an email subject or body is built. CSV export neutralises formula-like cells.
 
-Not implemented or not durable:
+Phase 1 boundary (D-RATE-LIMIT closed): Cloudflare edge rate-limit rules plus exactly one API worker. FastAPI returns `429` only from the public enquiry limiter; `POST /auth/audit` and admin mutations have no FastAPI limiter and the contract says so (M-1 fixed). The enquiry limiter is an in-process `FixedWindowRateLimiter`: it is per worker and cleared on restart, and it is a backstop inside the single worker rather than a durable store. Do not run a second API worker without a durable store and a contract change.
 
-- `POST /auth/audit` and admin mutations have no FastAPI limiter (M-1).
-- The enquiry limiter is an in-process `FixedWindowRateLimiter`; it is per worker and cleared on restart. A multi-worker deployment needs the Cloudflare edge limit and a durable store (D-RATE-LIMIT).
+Residual controls and limits:
+
 - `client_ip` trusts `CF-Connecting-IP` up to 64 characters. If the origin is reachable directly, a caller can rotate the header and bypass the IP window; the origin firewall and Cloudflare proxy are required (§10.7).
 - Supabase's built-in auth limits and the BFF failed-login throttle are external controls; this repository cannot verify them.
+- The Cloudflare rules and the one-worker setting are infrastructure steps and remain part of H-1 until recorded in `docs/deployment.md` §10.12.
 
 ## 7. Storage consistency
 
@@ -194,6 +204,7 @@ Not implemented or not durable:
 | `uv run mypy app` | Success: no issues found in 69 source files |
 | `uv audit` | 61 packages, no known vulnerabilities and no adverse project statuses (experimental command) |
 | `gitleaks detect` v8.28.0 | Full branch history, more than 3 MB, no leaks |
+| Local runtime-role verification | Ephemeral `leafclutch_api` role: 28/28 public-table DML, scratch-table/sequence default privileges, `auth.sessions` DELETE, persistent DDL and `auth.users` reads denied; role dropped |
 | Local dump/restore rehearsal | Alembic head, 27/27 RLS, `auth.users` present; not a Supabase backup test |
 
 Python target is `>=3.13`; the local run used 3.14.6 and CI pins 3.13. Dependency versions are locked in `uv.lock`; deploy with `uv sync --frozen`. No `pip-audit` was installed; `uv audit` is the dependency audit used here.
@@ -214,8 +225,8 @@ These are accepted for Phase 1 only with the compensating controls shown. Each n
 | Risk | Compensating control | Owner |
 |---|---|---|
 | Development Supabase is in Singapore | Test data only; no production data; staging and production are London | Backend lead |
-| In-process enquiry limiter (D-RATE-LIMIT open) | Turnstile, honeypot, email hash window, one API worker, Cloudflare edge limit and origin firewall before launch | Team |
-| `postgres` database role if M-2 is accepted rather than fixed | Server-only credential, secret manager, origin/firewall isolation, rotation plan | Backend lead |
+| In-process enquiry limiter and a single API worker | Turnstile, honeypot, hashed-email window, Cloudflare edge rules and origin firewall before launch; D-RATE-LIMIT closed on these controls | Team |
+| Runtime role keeps `BYPASSRLS` | No persistent DDL, no `auth.users`/other `auth` reads, only `auth.sessions` delete plus `user_id` select, public data only by design, secret manager and rotation plan | Backend lead |
 | No WAF or third-party penetration test in Phase 1 | Cloudflare managed rules, rate limits and the controls in this review | Team |
 | No recovery beyond the daily backup if PITR is not bought | Documented 24-hour RPO and 4-hour RTO; owner accepts | Backend lead |
 
@@ -227,8 +238,8 @@ These are accepted for Phase 1 only with the compensating controls shown. Each n
 4. Configure Auth (sign-ups off, OTP 3600, password 12, sessions 43200/604800, JWT 3600, ES256, exact redirects, SMTP) and test password reset, confirmation and invite acceptance.
 5. Configure daily backups or PITR, copy both buckets, run a production-derived restore to staging and fill §8.3. **No Supabase restore has been tested.**
 6. Configure Sentry, the uptime monitor and the alert owner; send a test event and trigger an alert.
-7. Decide and implement the least-privilege database role (M-2), or record the acceptance.
-8. Resolve the rate-limit contract drift (M-1) and add the Cloudflare edge rule.
+7. Create and verify the `leafclutch_api` runtime role in London staging and production with `scripts/create_runtime_role.sql` and §10.2.1, and record the output. Hosted Supabase needs the `auth` grant workaround in `docs/schema.md` first (M-2 is closed in design and local proof; production creation remains).
+8. Create and record the Cloudflare edge rate-limit rules and keep the API at one worker (M-1 contract drift is fixed; the edge rule and single-worker setting are infrastructure steps).
 9. Verify HEAD/copy/delete and `scripts/reconcile_media_storage.py` against staging Storage once the buckets exist; M-3/M-4 are fixed and locally tested, but the real Storage API shape is unverified here.
 10. Complete the BFF end-to-end flow (P7.3) and legal/content sign-off (P7.2).
 
@@ -237,3 +248,5 @@ These are accepted for Phase 1 only with the compensating controls shown. Each n
 - **P6.4 Backups and restore:** documentation is complete in `docs/deployment.md` §8, but the restore has **not** been tested against a Supabase backup. Do not tick P6.4 until §8.3 has a production-derived row.
 - **P6.5 Deployment:** the production runbook is complete in `docs/deployment.md` §10, but no London staging or production deployment exists. Do not tick P6.5 until §10.12 is filled for staging and production.
 - **P7.1 Security review:** the review is complete with this document and the proof in §8. It can be ticked once committed; the launch blockers above remain open and are the gates for P7.4.
+- **P7.1b Rate-limit contract:** complete. `docs/api.md`, `docs/openapi.yaml` and `docs/design.md` state the enforced limits and close D-RATE-LIMIT; `tests/test_openapi_contract.py` guards the `429` scope. The Cloudflare rule and one-worker setting remain launch steps.
+- **P7.1c Database role:** complete locally. The decision is recorded, `scripts/create_runtime_role.sql` is reviewed, and the grants were verified against Docker PostgreSQL 16 with an ephemeral role. Creating the role on hosted Supabase is blocked until the `auth` schema workaround in `docs/schema.md` is chosen and implemented; that is a launch step, not a local defect.

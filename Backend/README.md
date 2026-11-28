@@ -19,7 +19,7 @@ uv run pytest -q
 uv run uvicorn app.main:app --reload
 ```
 
-The default local URL is `postgresql+asyncpg://leafclutch:leafclutch@localhost:5432/leafclutch`; override `DATABASE_URL` in `.env` for another database. PostgreSQL 15+ is required and the Compose file uses PostgreSQL 16. Tests override the database and Supabase settings: they use `LEAFCLUTCH_TEST_DATABASE_URL` when set and otherwise `localhost:5432`, refuse any non-local host, inject a locally generated ES256 keypair and a fake Supabase Admin API, and roll their data back after each test. Never point them at Supabase, staging or production.
+The default local URL is `postgresql+asyncpg://leafclutch:leafclutch@localhost:5432/leafclutch`; override `DATABASE_URL` in `.env` for another database. In deployed environments `DATABASE_URL` is the least-privilege `leafclutch_api` runtime role and `MIGRATION_DATABASE_URL` is the `postgres`/owner role used only by Alembic; see `docs/schema.md` and `docs/deployment.md` §4.1. PostgreSQL 15+ is required and the Compose file uses PostgreSQL 16. Tests override the database and Supabase settings: they use `LEAFCLUTCH_TEST_DATABASE_URL` when set and otherwise `localhost:5432`, refuse any non-local host, inject a locally generated ES256 keypair and a fake Supabase Admin API, and roll their data back after each test. Never point them at Supabase, staging or production.
 
 Local Docker creates a minimal `auth.users` stub because Supabase owns that table in deployed environments. A new volume loads [`docker/init/01-supabase-auth-stub.sql`](docker/init/01-supabase-auth-stub.sql) automatically. On an existing volume run:
 
@@ -65,7 +65,7 @@ The daily retention job hard-deletes enquiries older than 24 months, audit rows 
 uv run python -m app.workers.retention --once
 ```
 
-The API, email worker and retention job use `DATABASE_URL`. The email worker also needs `RESEND_API_KEY` and `EMAIL_FROM`. `SENTRY_DSN` is optional: when it is empty, error tracking is a safe no-op; when set, `SENTRY_ENVIRONMENT` labels the environment. Tests inject fake senders and never call Resend, Turnstile, Sentry or Supabase. The enquiry rate limiter is in-process in Phase 1 and therefore per worker process; Cloudflare edge limiting plus a durable store are required in production.
+The API, email worker and retention job use `DATABASE_URL` (the `leafclutch_api` runtime role); migrations use `MIGRATION_DATABASE_URL` (the admin/owner role), falling back to `DATABASE_URL` when it is unset. The email worker also needs `RESEND_API_KEY` and `EMAIL_FROM`. `SENTRY_DSN` is optional: when it is empty, error tracking is a safe no-op; when set, `SENTRY_ENVIRONMENT` labels the environment. Tests inject fake senders and never call Resend, Turnstile, Sentry or Supabase. Phase 1 rate limiting is Cloudflare edge rules plus exactly one API worker; the enquiry limiter is in-process and therefore per worker, so do not scale the API out without a durable store and a contract change.
 
 ## Layout
 

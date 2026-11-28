@@ -98,7 +98,7 @@ Decision **D-AUTH-PROVIDER** is closed: Supabase Auth, not custom credential han
 
 The email outbox and retention jobs are not run inside a request. A worker polls `email_outbox` with `FOR UPDATE SKIP LOCKED`, sends through Resend with exponential backoff, and records failures for Sentry. Phase 1 exposes two entry points: `app.workers.email_worker` for the outbox and `app.workers.retention` for the 24-month enquiry hard delete, 12-month audit deletion under the transaction-local retention exception, and delivered staff invite/recovery link purging. The self-hosted host must run them as separate processes or scheduled jobs. No email is sent before the enquiry commit.
 
-The enquiry rate limiter is an in-process fixed window behind a `RateLimiter` protocol. It is per FastAPI process and is not durable. Cloudflare edge limiting plus a durable store are required in production; D-RATE-LIMIT remains open, and no rate-limit table is added without approval.
+The Phase 1 rate-limit boundary is Cloudflare edge limiting plus exactly one API worker (D-RATE-LIMIT, closed). The enquiry limiter remains an in-process fixed window behind a `RateLimiter` protocol as a backstop inside that one process; counters are per process and cleared on restart. No durable rate-limit store is added in Phase 1. Running more than one API worker requires a durable store and a contract change.
 
 ## 4. API contract
 
@@ -107,7 +107,7 @@ The API is REST over JSON, versioned under `/api/v1`. FastAPI generates OpenAPI 
 ### 4.1 Contract rules
 
 - **Errors:** `{ "error": { "code": "...", "message": "...", "fields": { ... }, "request_id": "..." } }`. Field errors are safe and user-facing; internal details never leave the server.
-- **Status codes:** 200/201 for success, 204 for empty success, 400 malformed, 401 unauthenticated or idle/invalid token, 403 role, disabled user or missing `aal2`, 404 not found, 409 version/state/email conflict, 422 validation, 429 rate limited, 503 dependency unavailable with a direct email fallback for enquiries.
+- **Status codes:** 200/201 for success, 204 for empty success, 400 malformed, 401 unauthenticated or idle/invalid token, 403 role, disabled user or missing `aal2`, 404 not found, 409 version/state/email conflict, 422 validation, 429 from the public enquiry limiter only (Cloudflare edge rules can also return 429 before FastAPI), 503 dependency unavailable with a direct email fallback for enquiries.
 - **Pagination:** cursor-based `{ items, next_cursor }` for admin lists and enquiries; public arrays are bounded.
 - **Concurrency:** drafts carry a version number; `If-Match` or an explicit version field rejects a stale save with 409.
 - **Idempotency:** publish and approval are guarded by state and unique constraints. Phase 1 has no general idempotency-key store; the enquiry form prevents double-submit and rate limits apply. Add a small key table if duplicate enquiries appear in practice.
@@ -212,7 +212,7 @@ Next.js modules: generated API client, auth/session, admin feature modules, desi
 - Supabase password hashing and TOTP factors; the BFF owns an HttpOnly session cookie; FastAPI verifies JWTs and never sees a password, TOTP secret or refresh token; hard 12-hour idle boundary from `last_seen_at`; last-Admin protection; BFF failed-login throttle and Supabase auth rate limits.
 - Turnstile, honeypot and a server rate limit on enquiries; validation in the browser and again on the server.
 - Uploads checked for type and size; public alt text required; proof evidence private and signed. Completion verifies the stored size and type; visibility moves copy, commit and remove the old copy with compensation, and `scripts/reconcile_media_storage.py` repairs an interrupted move. Editorial media references are guarded in the database against a concurrent soft delete.
-- Server-only database access; no Supabase Data API; RLS deny-by-default; least-privilege API role.
+- Server-only database access; no Supabase Data API; RLS deny-by-default; the API connects as the dedicated `leafclutch_api` login role with `BYPASSRLS` and only the documented `public` DML plus `DELETE` on `auth.sessions`; migrations run as the `postgres`/owner role.
 - Secrets in environment or secret manager; never in the repository, browser code or logs.
 - Audit log append-only, 12 months, no message contents, note bodies, raw email addresses, hashes, tokens or secrets.
 - Enquiries are personal data: 24-month retention, hard delete on request and by the job; export for access requests.
@@ -252,6 +252,8 @@ Closed decisions:
 | D-AUTH-PROVIDER | Identity provider | Closed by ADR 0007: Supabase Auth owns passwords, email confirmation, TOTP factors and sessions; FastAPI is a Bearer consumer. |
 | D-AUTH-TRANSPORT | Cookie vs bearer | Closed: the BFF owns its HttpOnly session cookie; Supabase tokens stay server-side; FastAPI accepts only Bearer JWTs and has no CSRF token endpoint. |
 | D-3 | Products in Phase 1 | Closed: placeholder-only. PRD SV-2 (p.7) is a Must: products show only when management approves them for UK sale or demo, and entries can be switched off in admin. The minimal products table and admin API stay, but no placeholder is published; the launch checklist forbids placeholder text and unapproved claims (p.24). |
+| D-RATE-LIMIT | Rate limiting | Closed: Cloudflare edge rate-limit rules plus exactly one API worker. The public enquiry limiter stays in-process behind the `RateLimiter` protocol as a per-process backstop; no durable store is added in Phase 1. FastAPI does not rate-limit `POST /auth/audit` or admin mutations, and `docs/api.md`/`docs/openapi.yaml` say so. A durable store or a second worker requires a contract change. |
+| D-DB-ROLE | Database role | Closed: the running API connects as the dedicated `leafclutch_api` login role with `BYPASSRLS`, only `public` table DML and sequence use, and `DELETE` plus column-level `SELECT (user_id)` on `auth.sessions`. It has no DDL and no other `auth` access. Migrations run as the `postgres`/owner role. `scripts/create_runtime_role.sql` creates and rotates the role. Hosted Supabase's `postgres` cannot grant `auth` schema usage; the script fails closed and `docs/schema.md` records the `SECURITY DEFINER` workaround that must be chosen before production. |
 
 Open decisions:
 
@@ -261,7 +263,6 @@ Open decisions:
 | D-HEADER | Header logo/CTA fixed or editable | Frontend team; fixed brand chrome, with a small migration if it becomes editable | Frontend gate (external) |
 | D-EMAIL | Email provider | Resend, per the PRD; Postmark as fallback | Enquiry slice |
 | D-ANALYTICS | Analytics | Plausible cookieless; GA4 only with consent | Launch |
-| D-RATE-LIMIT | Enquiry rate-limit store | Interim Phase 1: in-process fixed window behind a `RateLimiter` interface, documented as per-process. Cloudflare edge limiting plus a small Postgres throttle table or managed Redis still required before launch; decision remains open | Launch |
 | D-PUSH | Push branch | Branch stays local until the user says push | Any time |
 
 ## 11. Design approval checkpoint
