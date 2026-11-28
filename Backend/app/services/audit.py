@@ -14,7 +14,7 @@ from datetime import UTC, date, datetime, time
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import delete, select, text, tuple_
+from sqlalchemy import delete, func, select, text, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.pagination import decode_cursor, encode_cursor
@@ -178,6 +178,12 @@ async def purge_expired_audit(
 ) -> int:
     """Delete audit rows older than 12 months under the retention exception."""
     cutoff = audit_cutoff(now)
+    # The database guard compares against the database clock. Never select a
+    # row it may still consider recent, so application clock skew cannot fail
+    # the pass at the boundary.
+    database_now = await session.scalar(select(func.now()))
+    if isinstance(database_now, datetime):
+        cutoff = min(cutoff, months_before(database_now, AUDIT_RETENTION_MONTHS))
     await session.execute(text("SET LOCAL leafclutch.audit_retention = 'on'"))
     try:
         deleted_ids = (
