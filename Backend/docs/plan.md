@@ -18,9 +18,9 @@ Legend: `[x]` done and proven; `[ ]` not done. A ticket marked **in progress** h
 
 ## Current position
 
-- **Done:** schema and guards, API contract, application design, development Supabase project and migration, environment and keys, first Admin, liveness and readiness, error envelope and request IDs, structured logging, CI, BFF handoff, auth foundation (`P1.1`–`P1.4`), admin staff lifecycle (`P1.5`–`P1.7`), public content read API (`P2`), enquiry path (`P3`), admin content core (`P4`), media (`P5.3`), projects, proof and approvals (`P5.1`, `P5.2`, `P5.4`).
+- **Done:** schema and guards, API contract, application design, development Supabase project and migration, environment and keys, first Admin, liveness and readiness, error envelope and request IDs, structured logging, CI, BFF handoff, auth foundation (`P1.1`–`P1.4`), admin staff lifecycle (`P1.5`–`P1.7`), public content read API (`P2`), enquiry path (`P3`), admin content core (`P4`), media (`P5.3`, `P5.3b`), projects, proof and approvals (`P5.1`, `P5.2`, `P5.4`, `P5.4b`), placeholder products (`P5.5`).
 - **In progress:** none.
-- **Next:** media reads/delete, the project category gate and the placeholder product (`P5.3b`, `P5.4b`, `P5.5`), then operations and launch.
+- **Next:** operations — audit read, retention, observability, backups and deployment (`P6`), then launch readiness (`P7`).
 - **Resolved:** D-3 (PRD p.26) is closed as placeholder-only — the capability stays because SV-2 is a Must, but nothing is published without management approval and approved content.
 - **Open decisions:** brand and content inputs; production Supabase project in London; BFF implementation and frontend handoff.
 
@@ -104,10 +104,12 @@ Public reads return published content only. These slices can use seeded publishe
   - Approval record/revoke does not call the Next.js revalidation hook; a cached landing page can lag up to the 60-second TTL.
 - [x] **P5.3 Media** — presigned upload, metadata, alt text, visibility, signed URLs; public site images and private proof evidence in separate buckets; type and size checks. Proof: `13aa083`, `fd4520c`.
   - Launch checks: verify the `apikey`-only signed-upload call against staging; set bucket `file_size_limit` and `allowed_mime_types` (10 MB images, 20 MB PDF); confirm the move endpoint and retry behaviour. A storage move can succeed before a failed DB commit, leaving object and row in different buckets.
-- [ ] **P5.3b Media list, detail and delete** — implement the documented `GET /admin/media`, `GET /admin/media/{id}` and `DELETE /admin/media/{id}` routes, including the `media_in_use` guard for media referenced by an approval and soft delete. The upload, metadata, visibility and signed-URL routes are done in P5.3.
+- [x] **P5.3b Media list, detail and delete** — implemented `GET /admin/media`, `GET /admin/media/{id}` and `DELETE /admin/media/{id}`, with the `media_in_use` guard and soft delete. Proof: `26b94a1`.
+  - Known gap: the non-approval `media_in_use` checks are service-level; a concurrent version creation can reference media between the check and commit. Approval evidence keeps its database trigger.
 - [x] **P5.4 Category dependency enforcement** — cannot unpublish a category referenced by a published service/project; cannot delete one referenced by any version. Service-layer tests plus database guards. Proof: `9909763`.
-- [ ] **P5.4b Project category publish gate** — a project with an optional category cannot be published while that category is unpublished, matching the service rule. Add the check and tests.
-- [ ] **P5.5 Products (placeholder-only)** — PRD SV-2 (p.7) requires products to be shown only when management approves them for UK sale or demo, with product entries switchable off in admin; the admin panel must create, edit, reorder, publish and unpublish them (p.10). Build the minimal entity and admin API with the UK approval gate and unpublished default. An internal placeholder may be used for layout and testing but must never be published; the launch checklist forbids placeholder text and unapproved claims (p.24). No public product appears until one is approved.
+- [x] **P5.4b Project category publish gate** — a project with an optional category cannot be published while that category is unpublished, matching the service rule. Proof: `26b94a1`.
+- [x] **P5.5 Products (placeholder-only)** — PRD SV-2 (p.7) requires products to be shown only when management approves them for UK sale or demo, with product entries switchable off in admin; the admin panel must create, edit, reorder, publish and unpublish them (p.10). The minimal entity and admin API exist with the UK approval gate and unpublished default. Proof: `26b94a1`.
+  - No public product route or payload exists. Product approval has no expiry or revocation in Phase 1; a later draft needs fresh approval. Actual product publication still needs management approval under PRD SV-2, and the launch checklist forbids placeholder text and unapproved claims (p.24).
 
 ## P6 — Audit and operations
 
@@ -150,3 +152,4 @@ Public reads return published content only. These slices can use seeded publishe
 | 28 Nov 2026 | P4.3–P4.6 | Commit `fd9165c`, 283 tests, 57 mypy files clean, Ruff clean, Alembic clean, OpenAPI OK |
 | 28 Nov 2026 | P5.3 | Commits `13aa083`, `fd4520c`, 323 tests, 61 mypy files clean, Ruff clean, Alembic clean, OpenAPI OK |
 | 28 Nov 2026 | P5.1, P5.2, P5.4 | Commit `9909763`, 337 tests, 63 mypy files clean, Ruff clean, Alembic clean, OpenAPI OK |
+| 28 Nov 2026 | P5.3b, P5.4b, P5.5 | Commit `26b94a1`, 353 tests, 63 mypy files clean, Ruff clean, Alembic clean, OpenAPI OK |
