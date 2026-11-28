@@ -82,11 +82,11 @@ All errors use one shape:
 | 404  | `not_found`              | Unknown id, unpublished public content, unknown invite token, or a resource the caller may not know exists.     |
 | 409  | `version_conflict`       | Stale draft write.                                                                                             |
 | 409  | `invalid_state`          | Submit/publish/delete from a state that does not allow it.                                                     |
-| 409  | `approval_required`      | Project or proof publication without an active approval.                                                       |
+| 409  | `approval_required`      | Project, proof or legal publication without an active approval.                                                |
 | 409  | `approval_expired`       | The approval has expired.                                                                                      |
 | 409  | `privacy_unavailable`    | The enquiry form has no published privacy notice to record.                                                    |
 | 409  | `privacy_notice_changed` | The submitted privacy version is no longer current; the form must reload it.                                    |
-| 409  | `category_in_use`        | Category unpublish/delete/order blocked by a service or project.                                               |
+| 409  | `category_in_use`        | Category unpublish or delete blocked by a service or project.                                                  |
 | 409  | `last_admin`             | Disabling or demoting the last active Admin.                                                                   |
 | 409  | `media_in_use`           | Deleting or exposing media that is still referenced.                                                           |
 | 409  | `email_conflict`         | The verified JWT email already belongs to another staff profile.                                               |
@@ -212,8 +212,8 @@ All admin content routes require a session. Editors may read, create/edit drafts
 | POST   | `/api/v1/admin/content/{collection}/{id}/rollback`              | Admin        | `200 ContentItemDetail`    | Republish an older version; validates and revalidates.        |
 | GET    | `/api/v1/admin/content/{collection}/{id}/versions`              | Editor/Admin | `200 {items, next_cursor}` | Version metadata, newest first.                               |
 | GET    | `/api/v1/admin/content/{collection}/{id}/versions/{version_id}` | Editor/Admin | `200 ContentVersion`       | Full immutable version.                                       |
-| DELETE | `/api/v1/admin/content/{collection}/{id}`                       | Admin        | `204`                      | Soft delete; fixed/legal pages refuse.                        |
-| POST   | `/api/v1/admin/content/{collection}/order`                      | Admin        | `200 {items}`              | Collection-level published order; fixed page sections refuse. |
+| DELETE | `/api/v1/admin/content/{collection}/{id}`                       | Admin        | `204`                      | Soft delete; unpublish first; fixed/legal pages refuse.        |
+| POST   | `/api/v1/admin/content/{collection}/order`                      | Admin        | `200 {items}`              | Collection-level published order; fixed collections refuse.   |
 
 Generic item shape:
 
@@ -280,11 +280,15 @@ Collection data fields (the version `data` object):
 | `products`           | `name`, `summary`, `description`, `cover_media_id`; approval fields are read-only and set by the approve action.                                     |
 | `site-settings`      | Company/contact/legal fields, `working_hours`, `footer_links`, `seo_defaults` as in `schema.md`.                                                     |
 
-Fixed collections (`page-sections`, `legal-pages`, `site-settings`) are seeded identities. `POST` is rejected by the create model with `422 validation_error`; `DELETE` and `/order` return `409 invalid_state`. `legal-pages` cannot be deleted because the four keys are legal obligations. The page-section slice registers only `page-sections`; the remaining collection names return `404 not_found` until their adapter lands in a later P4 slice.
+Fixed collections (`page-sections`, `legal-pages`, `site-settings`) are seeded identities. `POST` is rejected by the create model with `422 validation_error`; `DELETE` and `/order` return `409 invalid_state`. `legal-pages` cannot be deleted because the four keys are legal obligations. `page-sections`, `services`, `service-categories`, `faqs`, `legal-pages` and `site-settings` are registered; `projects`, `proof-items` and `products` return `404 not_found` until their P5 slices.
 
-`page-sections` is the first implemented collection. Its version `payload` uses the `SectionPayload` union: the ten fixed keys, strict fields and a payload `section_key` that must match the identity. Saving a draft validates the payload; publishing validates the stored version again, so an out-of-band invalid row cannot reach the published pointer. A payload whose key does not match the section is rejected with `422 validation_error`, and an invalid stored version at publish time returns `409 invalid_state` with the pointer unchanged.
+`page-sections` and the P4.3–P4.6 collections are implemented. A page section's version `payload` uses the `SectionPayload` union: the ten fixed keys, strict fields and a payload `section_key` that must match the identity. Saving a draft validates the payload; publishing validates the stored version again, so an out-of-band invalid row cannot reach the published pointer. A payload whose key does not match the section is rejected with `422 validation_error`, and an invalid stored version at publish time returns `409 invalid_state` with the pointer unchanged.
 
-Every draft, submit, publish, unpublish and rollback mutation writes an audit row with version ids, version numbers and the section key only. Landing copy never reaches `summary` or `changes`.
+`services`, `service-categories` and `faqs` are created with `POST`; the response contains the new identity and its version 1 draft. Their `/order` action sets the collection-level published order in one transaction and returns the collection in the new order. A service version names one category; publishing a service returns `409 invalid_state` until that category is published. A category referenced by a published service or project cannot be unpublished, and a category referenced by any service or project version cannot be deleted; both return `409 category_in_use`. The database guards are the final backstop.
+
+`site-settings` is the seeded singleton with key `site`; it supports draft, publish, unpublish, rollback, versions and preview, but not create, delete or reorder. The public `/site` read reflects the published version only and returns `404` while the singleton is unpublished. `legal-pages` is the four fixed keys; its approval action is described in §4.6.
+
+Every draft, submit, publish, unpublish, rollback, order and delete mutation writes an audit row with version ids, version numbers and the item key or slug only. Editorial copy never reaches `summary` or `changes`.
 
 ### 4.6 Staff approval of legal pages and products
 
@@ -293,7 +297,7 @@ Every draft, submit, publish, unpublish and rollback mutation writes an audit ro
 | POST   | `/api/v1/admin/legal-pages/{id}/approve` | Admin | `200 ContentItemDetail` | Body `{version_id}`. Creates a new version cloned from that draft with `approver_id` and `approved_at`; approver must differ from author. |
 | POST   | `/api/v1/admin/products/{id}/approve`    | Admin | `200 ContentItemDetail` | Body `{version_id}`. Creates a new version with `approved_for_uk`, `approved_by_user_id` and `approved_at`.                             |
 
-Approval never mutates an immutable version. The approve action clones the chosen draft, records the approval fields on the clone, points the draft at the clone, and returns it. Publish then applies the normal gate.
+Approval never mutates an immutable version. The approve action clones the chosen draft, records the approval fields on the clone, points the draft at the clone, and returns it. Publish then applies the normal gate. A legal approval is bound to that clone: a later draft, an unpublish clone or a rollback target without its own approval cannot be published and returns `409 approval_required`. Phase 1 legal approval has no expiry or revocation field; the approver pair on the immutable version is the active approval. An approver who is the version author is rejected with `409 invalid_state`, and only the current draft can be approved.
 
 ### 4.7 Client proof approvals
 

@@ -190,7 +190,7 @@ async def test_unknown_collection_is_rejected_and_unimplemented_collection_is_no
     _, headers = await staff_headers(db_session, private_key, role="Editor")
 
     unknown = await api.client.get("/api/v1/admin/content/not-a-collection", headers=headers)
-    unimplemented = await api.client.get("/api/v1/admin/content/services", headers=headers)
+    unimplemented = await api.client.get("/api/v1/admin/content/projects", headers=headers)
 
     assert unknown.status_code == 422
     assert unknown.json()["error"]["code"] == "validation_error"

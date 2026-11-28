@@ -396,6 +396,11 @@ paths:
       x-required-role: Admin
       x-requires-mfa: true
       summary: Publish the order for a collection
+      description: |
+        Sets the collection-level published order for `services`,
+        `service-categories` and `faqs` in one transaction and returns the
+        collection in the new order. Fixed collections (`page-sections`,
+        `legal-pages`, `site-settings`) return `409 invalid_state`.
       security:
         - bearerAuth: []
       requestBody:
@@ -448,6 +453,11 @@ paths:
       x-required-role: Admin
       x-requires-mfa: true
       summary: Soft-delete an item
+      description: |
+        Soft-deletes an unpublished, non-fixed item. A published item must be
+        unpublished first; fixed collections return `409 invalid_state` and a
+        category still referenced by any service or project version returns
+        `409 category_in_use`.
       security:
         - bearerAuth: []
       responses:
@@ -534,10 +544,12 @@ paths:
       summary: Publish the current draft or a chosen version
       description: |
         Validates the stored version payload, switches the published pointer
-        and writes `content.publish`. Calls the private Next.js revalidation
-        hook when `NEXT_REVALIDATE_URL` and `REVALIDATE_SECRET` are configured;
-        an unconfigured hook is a logged no-op and a hook failure does not undo
-        the publish.
+        and writes `content.publish`. A legal page additionally requires
+        approval by an Admin other than the author on the chosen version and
+        returns `409 approval_required` otherwise. Calls the private Next.js
+        revalidation hook when `NEXT_REVALIDATE_URL` and `REVALIDATE_SECRET`
+        are configured; an unconfigured hook is a logged no-op and a hook
+        failure does not undo the publish.
       security:
         - bearerAuth: []
       requestBody:
@@ -687,6 +699,13 @@ paths:
       x-required-role: Admin
       x-requires-mfa: true
       summary: Approve a legal-page version as a different Admin
+      description: |
+        Clones the current draft, preserves its author, records `approver_id`
+        and `approved_at`, and points the draft at the clone. The approver must
+        differ from the author (`409 invalid_state`) and the version must be the
+        current draft. Approval is bound to the clone; a later draft or an
+        unpublish clone needs fresh approval. There is no separate expiry or
+        revocation field for legal approval in Phase 1.
       security:
         - bearerAuth: []
       requestBody:
@@ -2486,9 +2505,10 @@ components:
     Collection:
       type: string
       description: |
-        `page-sections` is implemented in the P4 page-section slice. The other
-        collection names are reserved for later P4 slices and currently return
-        `404 not_found`.
+        Registered collections are `page-sections`, `services`,
+        `service-categories`, `faqs`, `legal-pages` and `site-settings`.
+        `projects`, `proof-items` and `products` are reserved for the P5 slices
+        and currently return `404 not_found`.
       enum: [page-sections, services, service-categories, projects, proof-items, faqs, legal-pages, products, site-settings]
     ContentStatus:
       type: string
@@ -2504,8 +2524,12 @@ components:
           $ref: '#/components/schemas/Collection'
         slug:
           type: [string, 'null']
+          description: Live slug for slug collections; null otherwise.
         key:
           type: [string, 'null']
+          description: >-
+            Fixed identity key for page sections, legal pages and the site
+            settings singleton; null for slug and FAQ collections.
         kind:
           type: [string, 'null']
           enum: [figure, testimonial, logo, null]

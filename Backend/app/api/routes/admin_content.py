@@ -19,6 +19,7 @@ from app.api.deps import get_revalidator, require_admin, require_staff
 from app.db.session import get_session
 from app.models import User
 from app.schemas.admin_content import (
+    ApproveVersionRequest,
     Collection,
     ContentCreate,
     ContentDraftUpdate,
@@ -58,6 +59,7 @@ async def list_admin_content(
         adapter,
         status=status_filter,
         q=q,
+        category_id=category_id,
         cursor=cursor,
         limit=limit,
     )
@@ -214,6 +216,22 @@ async def rollback_admin_content(
         actor,
         content_id,
         payload.version_id,
+    )
+
+
+@router.post(
+    "/legal-pages/{content_id}/approve",
+    response_model=ContentItemDetail,
+)
+async def approve_legal_page(
+    content_id: Annotated[UUID, Path()],
+    payload: ApproveVersionRequest,
+    actor: User = Depends(require_admin),
+    session: AsyncSession = Depends(get_session),
+) -> ContentItemDetail:
+    adapter = get_collection_adapter("legal-pages")
+    return await content.approve_legal_version(
+        session, adapter, actor, content_id, payload.version_id
     )
 
 

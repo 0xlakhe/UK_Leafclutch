@@ -793,7 +793,7 @@ AND approved_on <= (now() AT TIME ZONE 'Europe/London')::date
 AND (expires_on IS NULL OR expires_on >= (now() AT TIME ZONE 'Europe/London')::date)
 ```
 
-Publishing a project or proof item is blocked by a trigger without that approval. Expiry does not rewrite history or the published pointer: the public query immediately hides the item. Legal versions may be drafted without approval, but publication requires `approver_id` and `approved_at`, with approver different from author. Product publication similarly requires `approved_for_uk`, `approved_by_user_id` and `approved_at`. The service checks that legal/product approvers are enabled Admins; the database checks the values, not staff authorisation.
+Publishing a project or proof item is blocked by a trigger without that approval. Expiry does not rewrite history or the published pointer: the public query immediately hides the item. Legal versions may be drafted without approval, but publication requires `approver_id` and `approved_at`, with approver different from author. The admin approve action clones the current draft, preserves the original author, records the approving Admin and timestamp on the clone, and points the draft at the clone. Approval is bound to that immutable version: a later draft, an unpublish clone or a rollback target without its own approval cannot be published. Phase 1 legal approval has no expiry or revocation column; the approver pair on the version is the active approval. Product publication similarly requires `approved_for_uk`, `approved_by_user_id` and `approved_at`. The service checks that legal/product approvers are enabled Admins; the database checks the values, not staff authorisation.
 
 ### Categories
 
