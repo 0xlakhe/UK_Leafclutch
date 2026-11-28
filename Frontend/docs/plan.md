@@ -1,6 +1,6 @@
 # Frontend delivery plan
 
-Status: F0 and F1 complete on `prabesh-00`. F2 is the next slice. This plan covers the Next.js app in `Frontend/`; it does not change the backend plan or contract.
+Status: F0, F1 and F2 complete on `prabesh-00`; F2 manual Supabase verification is outstanding. This plan covers the Next.js app in `Frontend/`; it does not change the backend plan or contract.
 
 ## Current baseline
 
@@ -42,22 +42,28 @@ Acceptance: the coverage test fails when a contract operation is added or remove
 
 ## F2 - BFF auth
 
-Status: Next. Not started.
+Status: Done in code; real Supabase end-to-end verification and dashboard settings are manual. Details are in `docs/auth.md`.
 
-Goal: Supabase sign-in, TOTP, invite acceptance and reset stay server-side; the browser gets only the BFF's HttpOnly cookie.
+Goal: Supabase sign-in, TOTP, invite acceptance and reset stay server-side; the browser gets only HttpOnly cookies.
 
-- [ ] Server-only Supabase client using `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`; no browser Supabase client.
-- [ ] Password sign-in, TOTP challenge and enrolment, sign-out.
-- [ ] Invite acceptance using `GET /auth/invites/{token}` and `POST /auth/invites/accept`.
-- [ ] Password reset and recovery flow; keep `mailer_otp_exp` at one hour.
-- [ ] HttpOnly, Secure, SameSite=Lax session cookie with no `Domain`; tokens remain server-side.
-- [ ] Call `POST /auth/session` after a successful `aal2` sign-in and `GET /auth/me` for the shell.
-- [ ] Call `POST /auth/audit` with the BFF secret for failed sign-in, sign-out and reset; hash the email with SHA-256.
-- [ ] Five failed attempts per 15 minutes per email + IP, then a 15-minute backoff.
-- [ ] Same-origin CSRF protection on BFF form posts; no FastAPI login, MFA, logout or CSRF endpoint.
-- [ ] Route tests for cookie flags, idle-session handling and the no-token-in-browser boundary.
+- [x] Server-only Supabase client using `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`; no browser Supabase client.
+- [x] Password sign-in, TOTP challenge and enrolment, sign-out.
+- [x] Invite acceptance using `GET /auth/invites/{token}` and `POST /auth/invites/accept`.
+- [x] Password reset and recovery flow; keep `mailer_otp_exp` at one hour.
+- [x] HttpOnly, Secure in production, SameSite=Lax session cookie with no `Domain`; tokens remain unreadable by browser JavaScript (see the wording note in `docs/auth.md`).
+- [x] Call `POST /auth/session` after a successful `aal2` sign-in and `GET /auth/me` for the shell.
+- [x] Call `POST /auth/audit` with the BFF secret for failed sign-in, sign-out and reset; hash the email with SHA-256.
+- [x] Five failed attempts per 15 minutes per email + IP, then a 15-minute backoff. In-memory and per instance.
+- [x] Same-origin CSRF protection on BFF form posts; no FastAPI login, MFA, logout or CSRF endpoint.
+- [x] Route tests for cookie flags, aal routing, idle-session handling and the no-token-in-browser boundary.
 
 Acceptance: a staff member can sign in, enrol or verify TOTP, accept an invite, reset a password and sign out without any token, Supabase key or shared secret reaching browser code. Requires Supabase project values and redirect URLs.
+
+Manual verification outstanding:
+
+- [ ] Set Site URL `http://localhost:3000` and the exact redirect URLs `/auth/confirm`, `/admin/reset-password`, `/admin/accept-invite` in the development Supabase project.
+- [ ] Run the real sign-in, TOTP, invite and recovery flows with a staff test account and an authenticator app.
+- [ ] Confirm the cookie wording difference with the lead; `Backend/docs/deployment.md` §4.4.2 still says the BFF cookie is an opaque identifier with no Supabase token, while F2 also stores the Supabase session in an HttpOnly cookie.
 
 ## F3 - Public site
 

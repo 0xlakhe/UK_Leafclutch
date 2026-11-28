@@ -2,7 +2,7 @@
 
 Next.js App Router foundation for the public site and the `/admin` panel. Phase 1 is one app, one origin and one design system.
 
-Status: foundation and typed API service layer complete. Public and admin UI are not built yet; see `docs/plan.md`.
+Status: foundation, typed API service layer and the F2 server-side auth flow are complete. Public content and the full admin UI are not built yet; see `docs/plan.md` and `docs/auth.md`.
 
 ## Setup
 
@@ -16,6 +16,20 @@ pnpm dev
 
 The app runs at `http://localhost:3000`. `GET /status` checks the FastAPI liveness endpoint on each request and shows a reachable or unreachable state.
 
+The BFF auth pages need Supabase Auth dashboard settings before a real sign-in works. See [docs/auth.md](docs/auth.md#manual-supabase-auth-settings): Site URL `http://localhost:3000`, exact redirect URLs for `/auth/confirm`, `/admin/reset-password` and `/admin/accept-invite`, TOTP enabled and password minimum 12.
+
+## Routes
+
+| Route | Access | Purpose |
+| --- | --- | --- |
+| `/admin/login` | Public | Password sign-in; redirects `aal2` to `/admin`, `aal1` to TOTP. |
+| `/admin/mfa` | Supabase `aal1` | TOTP challenge, forced enrolment, or finish-session. |
+| `/admin/accept-invite` | Public with token | Validate an invite, set a password and force TOTP. |
+| `/admin/reset-password` | Public / recovery session | Request a reset email or set a new password. |
+| `/auth/confirm` | Public | Server-side code/token exchange, then redirect. |
+| `/auth/session-expired` | Session holder | Clear cookies after an idle/invalid backend 401. |
+| `/admin` | Signed admin session + `aal2` | Protected shell with profile and sign-out. |
+
 ## Environment
 
 | Variable | Scope | Purpose |
@@ -23,7 +37,7 @@ The app runs at `http://localhost:3000`. `GET /status` checks the FastAPI livene
 | `API_ORIGIN` | Server-only | FastAPI base URL, for example `http://127.0.0.1:8000`. |
 | `SUPABASE_URL` | Server-only | Supabase project URL for the BFF. |
 | `SUPABASE_PUBLISHABLE_KEY` | Server-only | Supabase publishable key used only by the BFF. |
-| `BFF_SHARED_SECRET` | Server-only | Shared secret for `POST /auth/audit`; matches the backend value. |
+| `BFF_SHARED_SECRET` | Server-only | Shared secret for `POST /auth/audit`; matches the backend value. It also derives the admin-cookie signing key, so a rotation invalidates admin sessions. |
 | `NEXT_PUBLIC_APP_URL` | Browser-safe | Canonical app URL for redirects and metadata. |
 | `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | Browser-safe | Cloudflare Turnstile site key for the enquiry form. |
 
@@ -48,8 +62,9 @@ Never expose a server-only value to the browser. Do not add `NEXT_PUBLIC_` Supab
 Browser
   └── Next.js server (App Router)
         ├── /status ────────────── public client ── GET /health
-        ├── public pages ───────── public client ── /api/v1/public/*
-        ├── /admin BFF ─────────── server client ── /api/v1/admin/* + Bearer JWT
+        ├── /admin/login, /admin/mfa ── Supabase Auth (server only)
+        ├── /admin/accept-invite, /admin/reset-password ── Supabase + public client
+        ├── /admin protected shell ── server client ── /api/v1/auth/me + Bearer JWT
         └── /auth/audit ────────── BFF client ───── X-BFF-Secret
 ```
 
@@ -61,21 +76,29 @@ Browser
 - `src/lib/api/errors.ts` normalises the backend `{error:{code,message,fields,details,request_id}}` envelope, plus network and non-envelope 5xx failures, into `ApiError`.
 - Every service function returns `ApiResult<T>`: `{ok:true,data,status,headers}` or `{ok:false,error,status}`. HTTP and network failures are values, not thrown exceptions.
 - `src/lib/api/services/` groups one function per OpenAPI operation: health, auth, public content, public enquiries, admin content, approvals, media, admin enquiries, users, audit and preview. `serviceCoverage` maps all 52 operations and is checked against the YAML contract by `coverage.test.ts`.
+- `src/lib/auth/` owns the server-only Supabase client, cookie flags, sign-in/TOTP/invite/reset flows, CSRF check, failed-login throttle, audit hashing and the protected-shell guard. There is no browser Supabase client.
+- `src/proxy.ts` refreshes the Supabase session on `/admin/:path*` before a server component renders.
+- `src/app/admin/(protected)/` is the guarded area; future admin routes belong there. `src/app/admin/(auth)/` holds the public auth screens.
 
-The browser never calls FastAPI directly and never receives a Supabase key, an access token, `BFF_SHARED_SECRET` or a database credential. The BFF owns its HttpOnly session cookie; FastAPI accepts only Bearer JWTs.
+The browser never calls FastAPI directly and never receives a Supabase key, an access token, `BFF_SHARED_SECRET` or a database credential. The BFF owns two host-only HttpOnly cookie sets: the Supabase session (`lc-sb-auth…`) and a signed admin session with no Supabase token. FastAPI accepts only Bearer JWTs. See `docs/auth.md` for the exact cookie model and the wording difference from the backend handoff.
 
 ## Source layout
 
 ```text
 src/app/                 App Router pages and layout
+src/app/admin/           Auth screens and the protected admin shell
+src/app/auth/            Confirmation and expired-session route handlers
 src/app/status/          Runtime health check page
 src/lib/api/             Generated types, clients, errors, services
 src/lib/api/services/    One function per OpenAPI operation
+src/lib/auth/            Server-only BFF auth, cookies, CSRF, throttle, guard
+src/components/          Small shared form and UI components
 src/test/                Vitest helpers and the server-only stub
 scripts/                 API type drift check
 docs/plan.md             F0-F6 delivery tickets
+docs/auth.md             BFF auth design and manual Supabase steps
 ```
 
 ## Next slice
 
-F2: the server-side BFF auth flow (Supabase password sign-in, TOTP, invite acceptance, reset, HttpOnly cookie and `POST /auth/session`). See `docs/plan.md`.
+F3: the public site, blocked on approved copy, brand assets and legal sign-off. F2 manual verification is listed in `docs/auth.md`.

@@ -21,10 +21,23 @@ Run from `Frontend/`:
 ## Server-only boundary
 
 - Browser code never calls FastAPI. Public and admin data goes through server components, server actions or route handlers, using `API_ORIGIN`.
-- The BFF owns Supabase sign-in, TOTP, reset, invite acceptance and its own HttpOnly session cookie. Never ship a Supabase client, a Supabase key, `SUPABASE_SECRET_KEY`, `BFF_SHARED_SECRET`, a database URL or an access token to the browser.
+- The BFF owns Supabase sign-in, TOTP, reset, invite acceptance and its own HttpOnly session cookies. Never ship a Supabase client, a Supabase key, `SUPABASE_SECRET_KEY`, `BFF_SHARED_SECRET`, a database URL or an access token to the browser.
 - `src/lib/api/server.ts` and `src/lib/api/bff-audit.ts` import `server-only`. Keep it that way; do not move token or secret access into shared or client modules.
 - `createServerClient` requires an injected Bearer token. Never read a token from a module-level variable or `localStorage`.
 - `createBffClient` uses `X-BFF-Secret`, not a Bearer token. Its only use is `POST /auth/audit`.
+- `src/lib/auth/` is server-only except `types.ts`, `form-state.ts` and `supabase-cookie-constants.ts`. Do not import `supabase.ts`, `deps.ts`, `api.ts`, `sign-in.ts`, `mfa.ts`, `invite.ts`, `password-reset.ts`, `guard.ts`, `session.ts`, `admin-session.ts` or `supabase-cookies.ts` from a client component. `boundary.test.ts` enforces this.
+- `src/proxy.ts` refreshes the Supabase session on `/admin/:path*` because a server component cannot write cookies while rendering. Keep its cookie flags in step with `supabase-cookie-constants.ts`.
+
+## Auth routes and cookie model
+
+- `/admin/login`, `/admin/mfa`, `/admin/accept-invite`, `/admin/reset-password` live under `src/app/admin/(auth)/`. `/admin` and future children live under `src/app/admin/(protected)/`, whose layout calls `GET /auth/me` and requires `aal2`.
+- `/auth/confirm` exchanges Supabase `code`/`token_hash`; `/auth/session-expired` clears cookies after a backend `401` because a server component cannot write cookies while rendering.
+- Two host-only cookie sets: `lc-sb-auth…` carries the Supabase session (access and refresh tokens) in HttpOnly form, and `lc_admin_session`/`__Host-lc_admin_session` is an HMAC-signed opaque admin record with no Supabase token. Both are `HttpOnly; SameSite=Lax; Path=/`, `Secure` in production, and have no `Domain`. `docs/auth.md` records the wording difference from `Backend/docs/deployment.md` §4.4.2.
+- The admin cookie is issued only after Supabase reports `aal2` and `POST /auth/session` returns `session.aal === "aal2"`. Never set it for `aal1`.
+- The admin-cookie signing key is derived from `BFF_SHARED_SECRET`; do not add a second secret just for cookies.
+- Every BFF form action calls `assertSameOrigin` before reading form data. Do not remove it because cookies are `SameSite=Lax`.
+- Failed sign-ins: 5 per 15 minutes per email hash + IP, then a 15-minute lock. The counter is in memory and per Next.js instance; document it as such.
+- Failed sign-in, sign-out and password reset call `POST /auth/audit` with `X-BFF-Secret` and a SHA-256 email hash. Never put a raw email, password, TOTP code or token in an audit body, log or URL.
 
 ## API contract and generated client
 
@@ -38,6 +51,7 @@ Run from `Frontend/`:
 
 - Vitest runs against mocked `fetch`; tests never call the real backend or Supabase.
 - Cover error normalisation, auth header injection, public no-token reads, BFF secret handling and endpoint coverage.
+- Auth tests use a fake Supabase client and mocked backend `fetch`: cookie flags, aal1/aal2 routing, throttle, audit email hash, invite error states, reset callback, CSRF rejection, idle-session handling and the no-token-in-client boundary.
 - A new service or error path needs a test. Keep the suite fast and deterministic.
 
 ## UI standards
