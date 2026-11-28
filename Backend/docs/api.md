@@ -207,9 +207,9 @@ All admin content routes require a session. Editors may read, create/edit drafts
 | GET    | `/api/v1/admin/content/{collection}/{id}`                       | Editor/Admin | `200 ContentItemDetail`    | Includes draft, published and version summary.                |
 | PUT    | `/api/v1/admin/content/{collection}/{id}/draft`                 | Editor/Admin | `200 ContentVersion`       | New immutable version; `If-Match` required.                 |
 | POST   | `/api/v1/admin/content/{collection}/{id}/submit`                | Editor/Admin | `200 ContentItemDetail`    | Sets `in_review`; rejects an empty draft.                   |
-| POST   | `/api/v1/admin/content/{collection}/{id}/publish`               | Admin        | `200 ContentItemDetail`    | Approval/category/legal/product gates apply.                  |
-| POST   | `/api/v1/admin/content/{collection}/{id}/unpublish`             | Admin        | `200 ContentItemDetail`    | Clears published pointer, clones live into a draft.           |
-| POST   | `/api/v1/admin/content/{collection}/{id}/rollback`              | Admin        | `200 ContentItemDetail`    | Republish an older version; gates apply.                      |
+| POST   | `/api/v1/admin/content/{collection}/{id}/publish`               | Admin        | `200 ContentItemDetail`    | Validates the stored payload, swaps the pointer, audits and revalidates. |
+| POST   | `/api/v1/admin/content/{collection}/{id}/unpublish`             | Admin        | `200 ContentItemDetail`    | Clears published pointer, clones live into a draft, audits and revalidates. |
+| POST   | `/api/v1/admin/content/{collection}/{id}/rollback`              | Admin        | `200 ContentItemDetail`    | Republish an older version; validates and revalidates.        |
 | GET    | `/api/v1/admin/content/{collection}/{id}/versions`              | Editor/Admin | `200 {items, next_cursor}` | Version metadata, newest first.                               |
 | GET    | `/api/v1/admin/content/{collection}/{id}/versions/{version_id}` | Editor/Admin | `200 ContentVersion`       | Full immutable version.                                       |
 | DELETE | `/api/v1/admin/content/{collection}/{id}`                       | Admin        | `204`                      | Soft delete; fixed/legal pages refuse.                        |
@@ -280,7 +280,11 @@ Collection data fields (the version `data` object):
 | `products`           | `name`, `summary`, `description`, `cover_media_id`; approval fields are read-only and set by the approve action.                                     |
 | `site-settings`      | Company/contact/legal fields, `working_hours`, `footer_links`, `seo_defaults` as in `schema.md`.                                                     |
 
-Fixed collections (`page-sections`, `legal-pages`, `site-settings`) are seeded identities. `POST` is rejected by the create model with `422 validation_error`; `DELETE` and `/order` return `409 invalid_state`. `legal-pages` cannot be deleted because the four keys are legal obligations.
+Fixed collections (`page-sections`, `legal-pages`, `site-settings`) are seeded identities. `POST` is rejected by the create model with `422 validation_error`; `DELETE` and `/order` return `409 invalid_state`. `legal-pages` cannot be deleted because the four keys are legal obligations. The page-section slice registers only `page-sections`; the remaining collection names return `404 not_found` until their adapter lands in a later P4 slice.
+
+`page-sections` is the first implemented collection. Its version `payload` uses the `SectionPayload` union: the ten fixed keys, strict fields and a payload `section_key` that must match the identity. Saving a draft validates the payload; publishing validates the stored version again, so an out-of-band invalid row cannot reach the published pointer. A payload whose key does not match the section is rejected with `422 validation_error`, and an invalid stored version at publish time returns `409 invalid_state` with the pointer unchanged.
+
+Every draft, submit, publish, unpublish and rollback mutation writes an audit row with version ids, version numbers and the section key only. Landing copy never reaches `summary` or `changes`.
 
 ### 4.6 Staff approval of legal pages and products
 
@@ -409,7 +413,7 @@ Preview is authenticated. There is no public share token in Phase 1.
 
 - Public content: ETag and `Cache-Control: public, s-maxage=60, stale-while-revalidate=300`. The ETag is derived from the exact response body, so identical content keeps the same validator and any published change produces a new one. `If-None-Match` uses weak comparison, accepts a comma-separated list or `*`, and a match returns `304` with the same ETag and cache header and no body. Error responses from the public reads are `no-store`, so a cached `404` cannot delay a newly published page.
 - Admin, auth, enquiries, preview and signed URLs: `Cache-Control: no-store`; admin/preview also `X-Robots-Tag: noindex`.
-- Publishing calls a private Next.js revalidate endpoint with a shared secret. The 60-second TTL is the fallback that keeps the PRD one-minute rule.
+- Publishing calls a private Next.js revalidate endpoint with a shared secret. The request is `POST NEXT_REVALIDATE_URL` with `X-Revalidate-Secret: REVALIDATE_SECRET` and a JSON body `{collection, entity_id, version_id, action}`, sent after the database commit for publish, unpublish and rollback. When either value is unset the call is a logged no-op; a hook failure is logged and never rolls the committed change back. The 60-second TTL is the fallback that keeps the PRD one-minute rule.
 - Rate limits return `429`, `Retry-After`, and `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`. Sign-in: the BFF allows 5 failed attempts per 15 minutes per email+IP, then a 15-minute backoff/lock; Supabase's built-in limits also apply. Password reset is throttled by the BFF and Supabase. `POST /auth/audit` is rate-limited per BFF secret. Admin mutations: 120 per minute per profile. The public enquiry limiter is an in-process fixed window and therefore per FastAPI process; a multi-worker deployment must add Cloudflare edge limiting and a durable store before launch. Tune after launch.
 - CORS is unnecessary because the BFF calls FastAPI server-to-server. If a direct origin is ever used, allow only the app origin; never `*`. FastAPI accepts no cookies, so credentialed CORS is never enabled.
 - Security headers (CSP, HSTS, no framing, no MIME sniffing, strict referrer) belong at the Next.js/Vercel edge and the FastAPI host; the contract assumes both enforce them.

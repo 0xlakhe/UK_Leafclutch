@@ -32,6 +32,12 @@ class Settings(BaseSettings):
     email_from: str | None = None
     email_reply_to: str | None = None
 
+    # Publishing calls the private Next.js revalidation route after the
+    # published pointer moves. Both values are required for the hook; when
+    # either is absent the call is a logged no-op.
+    next_revalidate_url: str | None = None
+    revalidate_secret: str | None = None
+
 
 @lru_cache
 def get_settings() -> Settings:

@@ -39,3 +39,25 @@ def decode_cursor(cursor: str) -> tuple[datetime, UUID]:
             "validation_error",
             fields={"cursor": "Enter a valid cursor."},
         ) from exc
+
+
+def encode_offset_cursor(offset: int) -> str:
+    """An opaque position for bounded, fixed-order collections."""
+    payload = json.dumps({"offset": offset}, separators=(",", ":")).encode()
+    return base64.urlsafe_b64encode(payload).decode().rstrip("=")
+
+
+def decode_offset_cursor(cursor: str) -> int:
+    try:
+        padded = cursor + "=" * (-len(cursor) % 4)
+        payload = json.loads(base64.urlsafe_b64decode(padded))
+        offset = int(payload["offset"])
+        if offset < 0:
+            raise ValueError("cursor offset is negative")
+        return offset
+    except (binascii.Error, KeyError, TypeError, ValueError) as exc:
+        raise APIError(
+            422,
+            "validation_error",
+            fields={"cursor": "Enter a valid cursor."},
+        ) from exc

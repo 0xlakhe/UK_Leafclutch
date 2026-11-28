@@ -78,4 +78,6 @@ async def request_context_middleware(request: Request, call_next):
     response.headers["X-Request-ID"] = request_id
     if request.url.path.startswith(NO_STORE_PREFIXES):
         response.headers["Cache-Control"] = "no-store"
+    if request.url.path.startswith("/api/v1/admin/"):
+        response.headers["X-Robots-Tag"] = "noindex"
     return response

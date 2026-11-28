@@ -22,6 +22,7 @@ from app.core.security import (
 from app.db.session import get_session
 from app.models import User
 from app.services.auth import load_profile, touch_session
+from app.services.revalidation import Revalidator, build_revalidator
 from app.services.supabase_admin import HttpSupabaseAdminClient
 from app.services.turnstile import (
     CloudflareTurnstileVerifier,
@@ -80,6 +81,11 @@ def get_supabase_admin_client(
     )
 
 
+def get_revalidator(settings: Settings = Depends(get_settings)) -> Revalidator:
+    """The private Next.js hook, or a logged no-op when it is unconfigured."""
+    return build_revalidator(settings)
+
+
 async def get_verified_token(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
     verifier: SupabaseTokenVerifier = Depends(get_token_verifier),
@@ -109,21 +115,41 @@ async def require_bff_secret(
         raise APIError(401, "unauthorized")
 
 
-async def require_admin(
+async def _require_staff_profile(
+    token: VerifiedToken, session: AsyncSession
+) -> User:
+    profile = await load_profile(session, token, enforce_idle=True, lock=True)
+    if token.aal != "aal2":
+        raise APIError(403, "mfa_required")
+    if profile.role not in {"Admin", "Editor"}:
+        raise APIError(403, "forbidden")
+    await touch_session(session, profile, token)
+    return profile
+
+
+async def require_staff(
     token: VerifiedToken = Depends(get_verified_token),
     session: AsyncSession = Depends(get_session),
 ) -> User:
-    """Authenticate an Admin with a verified second factor.
+    """Authenticate an Admin or Editor with a verified second factor.
 
     The role comes only from ``public.users``; it is never read from a JWT
     claim or ``user_metadata``. The idle boundary and disabled-profile check
     are the same ones ``GET /auth/me`` uses. Authenticated admin requests
     refresh ``last_seen_at`` and record the first ``aal2`` enrolment.
     """
-    profile = await load_profile(session, token, enforce_idle=True, lock=True)
-    if token.aal != "aal2":
-        raise APIError(403, "mfa_required")
+    return await _require_staff_profile(token, session)
+
+
+async def require_admin(
+    token: VerifiedToken = Depends(get_verified_token),
+    session: AsyncSession = Depends(get_session),
+) -> User:
+    """Authenticate an Admin with a verified second factor.
+
+    Editors pass the staff gate and are then rejected for Admin-only actions.
+    """
+    profile = await _require_staff_profile(token, session)
     if profile.role != "Admin":
         raise APIError(403, "forbidden")
-    await touch_session(session, profile, token)
     return profile

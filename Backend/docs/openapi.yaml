@@ -532,6 +532,12 @@ paths:
       x-required-role: Admin
       x-requires-mfa: true
       summary: Publish the current draft or a chosen version
+      description: |
+        Validates the stored version payload, switches the published pointer
+        and writes `content.publish`. Calls the private Next.js revalidation
+        hook when `NEXT_REVALIDATE_URL` and `REVALIDATE_SECRET` are configured;
+        an unconfigured hook is a logged no-op and a hook failure does not undo
+        the publish.
       security:
         - bearerAuth: []
       requestBody:
@@ -564,6 +570,10 @@ paths:
       x-required-role: Admin
       x-requires-mfa: true
       summary: Unpublish and return the item to Draft
+      description: |
+        Clears the published pointer, clones the formerly live version into a
+        new draft and writes `content.unpublish`. Revalidation follows the same
+        configured-hook rules as publish.
       security:
         - bearerAuth: []
       responses:
@@ -590,6 +600,10 @@ paths:
       x-required-role: Admin
       x-requires-mfa: true
       summary: Republish an older version
+      description: |
+        Republishes an older immutable version of the same item, writes
+        `content.rollback` and calls the configured revalidation hook. The
+        stored payload is validated again before the pointer moves.
       security:
         - bearerAuth: []
       requestBody:
@@ -2471,6 +2485,10 @@ components:
           type: [string, 'null']
     Collection:
       type: string
+      description: |
+        `page-sections` is implemented in the P4 page-section slice. The other
+        collection names are reserved for later P4 slices and currently return
+        `404 not_found`.
       enum: [page-sections, services, service-categories, projects, proof-items, faqs, legal-pages, products, site-settings]
     ContentStatus:
       type: string

@@ -50,6 +50,11 @@ os.environ["ENQUIRY_FALLBACK_EMAIL"] = "hello@example.test"
 os.environ["EMAIL_FROM"] = "Leafclutch <no-reply@example.test>"
 os.environ["EMAIL_REPLY_TO"] = "hello@example.test"
 
+# The private Next.js revalidation hook stays unconfigured in tests; publishing
+# must never reach a real frontend route.
+os.environ["NEXT_REVALIDATE_URL"] = ""
+os.environ["REVALIDATE_SECRET"] = ""
+
 from app.core.config import get_settings  # noqa: E402
 
 if TYPE_CHECKING:

@@ -1,0 +1,666 @@
+"""Admin content workflow over the collection adapter seam.
+
+The router resolves a collection adapter and the service here owns the shared
+lifecycle: draft versions are immutable inserts, the identity owns the draft and
+published pointers, and the published pointer only moves after the stored
+payload has been validated. Every mutation writes an append-only audit row with
+version metadata only; payload copy never reaches ``summary`` or ``changes``.
+
+Publish, unpublish and rollback commit before the private Next.js revalidation
+hook runs. A hook failure is logged and does not undo the committed change.
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from typing import Any, Literal, cast
+from uuid import UUID
+
+from sqlalchemy import func, select, tuple_
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.errors import APIError
+from app.core.pagination import (
+    decode_cursor,
+    decode_offset_cursor,
+    encode_cursor,
+    encode_offset_cursor,
+)
+from app.models import User
+from app.schemas.admin_content import (
+    CollectionData,
+    ContentItemDetail,
+    ContentItemList,
+    ContentItemSummary,
+    ContentStatus,
+    ContentVersion,
+    ContentVersionList,
+    ContentVersionSummary,
+    OrderItem,
+    UserSummary,
+)
+from app.services.audit import record_audit
+from app.services.content_registry import CollectionAdapter
+from app.services.revalidation import Revalidator, revalidate_safely
+
+StatusFilter = Literal["draft", "in_review", "published", "unpublished"]
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+def _parse_if_match(value: str) -> UUID:
+    token = value.strip()
+    if token.startswith("W/"):
+        token = token[2:].strip()
+    token = token.strip('"')
+    try:
+        return UUID(token)
+    except ValueError as exc:
+        raise APIError(
+            422,
+            "validation_error",
+            fields={"If-Match": "Enter the draft version id."},
+        ) from exc
+
+
+def _expected_version(
+    body_expected: UUID | None, if_match: str | None
+) -> UUID | None:
+    header = _parse_if_match(if_match) if if_match is not None else None
+    if (
+        header is not None
+        and body_expected is not None
+        and header != body_expected
+    ):
+        raise APIError(
+            422,
+            "validation_error",
+            fields={
+                "If-Match": "The header and expected_version_id must match."
+            },
+        )
+    return body_expected if body_expected is not None else header
+
+
+async def _user_map(
+    session: AsyncSession, user_ids: set[UUID]
+) -> dict[UUID, UserSummary]:
+    if not user_ids:
+        return {}
+    rows = (
+        await session.execute(
+            select(User.id, User.name).where(User.id.in_(user_ids))
+        )
+    ).all()
+    return {
+        row.id: UserSummary(id=row.id, name=row.name) for row in rows
+    }
+
+
+async def _require_item(
+    session: AsyncSession,
+    adapter: CollectionAdapter,
+    item_id: UUID,
+    *,
+    lock: bool = False,
+) -> Any:
+    model = adapter.identity_model
+    query = select(model).where(
+        model.id == item_id, model.deleted_at.is_(None)
+    )
+    if lock:
+        query = query.with_for_update()
+    item = await session.scalar(query)
+    if item is None:
+        raise APIError(404, "not_found")
+    return item
+
+
+async def _load_version(
+    session: AsyncSession,
+    adapter: CollectionAdapter,
+    item: Any,
+    version_id: UUID,
+) -> Any:
+    model = adapter.version_model
+    identity_column = getattr(model, adapter.version_identity_attr)
+    version = await session.scalar(
+        select(model).where(model.id == version_id, identity_column == item.id)
+    )
+    if version is None:
+        raise APIError(404, "not_found")
+    return version
+
+
+async def _next_version_number(
+    session: AsyncSession, adapter: CollectionAdapter, item_id: UUID
+) -> int:
+    model = adapter.version_model
+    identity_column = getattr(model, adapter.version_identity_attr)
+    current = await session.scalar(
+        select(func.max(model.version_number)).where(
+            identity_column == item_id
+        )
+    )
+    return (current or 0) + 1
+
+
+def _touch(item: Any, actor: User) -> None:
+    item.updated_at = _now()
+    item.updated_by_user_id = actor.id
+
+
+def _version_summary(
+    version: Any, users: dict[UUID, UserSummary]
+) -> ContentVersionSummary:
+    return ContentVersionSummary(
+        id=version.id,
+        version_number=version.version_number,
+        created_at=version.created_at,
+        created_by=users.get(version.created_by_user_id),
+    )
+
+
+def _content_version(
+    adapter: CollectionAdapter,
+    item: Any,
+    version: Any,
+    users: dict[UUID, UserSummary],
+) -> ContentVersion:
+    return ContentVersion(
+        id=version.id,
+        version_number=version.version_number,
+        created_at=version.created_at,
+        created_by=users.get(version.created_by_user_id),
+        data=cast(CollectionData, adapter.version_data(item, version)),
+    )
+
+
+def _item_summary(
+    adapter: CollectionAdapter,
+    item: Any,
+    users: dict[UUID, UserSummary],
+) -> ContentItemSummary:
+    return ContentItemSummary(
+        id=item.id,
+        collection=adapter.name,
+        slug=getattr(item, "slug", None),
+        key=adapter.identity_key(item),
+        kind=getattr(item, "kind", None),
+        draft_state=cast(ContentStatus, item.draft_state),
+        draft_version_id=item.draft_version_id,
+        published_version_id=item.published_version_id,
+        approval=None,
+        updated_at=item.updated_at,
+        updated_by=users.get(item.updated_by_user_id),
+    )
+
+
+async def _build_detail(
+    session: AsyncSession, adapter: CollectionAdapter, item: Any
+) -> ContentItemDetail:
+    draft = (
+        await _load_version(session, adapter, item, item.draft_version_id)
+        if item.draft_version_id is not None
+        else None
+    )
+    published = (
+        await _load_version(
+            session, adapter, item, item.published_version_id
+        )
+        if item.published_version_id is not None
+        else None
+    )
+    user_ids = {
+        value
+        for value in (
+            item.updated_by_user_id,
+            draft.created_by_user_id if draft is not None else None,
+            published.created_by_user_id if published is not None else None,
+        )
+        if value is not None
+    }
+    users = await _user_map(session, user_ids)
+    summary = _item_summary(adapter, item, users)
+    return ContentItemDetail(
+        **summary.model_dump(),
+        draft=(
+            _content_version(adapter, item, draft, users)
+            if draft is not None
+            else None
+        ),
+        published=(
+            _content_version(adapter, item, published, users)
+            if published is not None
+            else None
+        ),
+    )
+
+
+async def list_content(
+    session: AsyncSession,
+    adapter: CollectionAdapter,
+    *,
+    status: StatusFilter | None,
+    q: str | None,
+    cursor: str | None,
+    limit: int,
+) -> ContentItemList:
+    model = adapter.identity_model
+    query = select(model).where(model.deleted_at.is_(None))
+    if status is not None:
+        query = adapter.apply_status(query, status)
+    if q and q.strip():
+        query = adapter.apply_search(query, q)
+    query = query.order_by(*adapter.list_order())
+
+    offset = decode_offset_cursor(cursor) if cursor is not None else 0
+    rows = list(
+        await session.scalars(query.offset(offset).limit(limit + 1))
+    )
+    has_more = len(rows) > limit
+    rows = rows[:limit]
+    users = await _user_map(
+        session,
+        {
+            row.updated_by_user_id
+            for row in rows
+            if row.updated_by_user_id is not None
+        },
+    )
+    next_cursor = (
+        encode_offset_cursor(offset + len(rows))
+        if has_more and rows
+        else None
+    )
+    return ContentItemList(
+        items=[_item_summary(adapter, row, users) for row in rows],
+        next_cursor=next_cursor,
+    )
+
+
+async def get_content_detail(
+    session: AsyncSession, adapter: CollectionAdapter, item_id: UUID
+) -> ContentItemDetail:
+    item = await _require_item(session, adapter, item_id)
+    return await _build_detail(session, adapter, item)
+
+
+async def create_content(
+    session: AsyncSession,
+    adapter: CollectionAdapter,
+    actor: User,
+    payload: Any,
+) -> ContentItemDetail:
+    if adapter.fixed:
+        raise APIError(
+            422,
+            "validation_error",
+            fields={
+                "collection": (
+                    f"{adapter.name} records are fixed and cannot be created."
+                )
+            },
+        )
+    raise APIError(404, "not_found")
+
+
+async def save_draft(
+    session: AsyncSession,
+    adapter: CollectionAdapter,
+    actor: User,
+    item_id: UUID,
+    data: Any,
+    *,
+    expected_version_id: UUID | None,
+    if_match: str | None,
+) -> ContentVersion:
+    expected = _expected_version(expected_version_id, if_match)
+    item = await _require_item(session, adapter, item_id, lock=True)
+    if item.draft_version_id != expected:
+        raise APIError(409, "version_conflict")
+
+    payload = adapter.prepare_payload(item, data)
+    version = adapter.build_version(
+        item,
+        await _next_version_number(session, adapter, item.id),
+        payload,
+        actor.id,
+    )
+    session.add(version)
+    try:
+        await session.flush()
+    except IntegrityError as exc:
+        await session.rollback()
+        raise APIError(409, "version_conflict") from exc
+
+    item.draft_version_id = version.id
+    item.draft_state = "draft"
+    _touch(item, actor)
+    await record_audit(
+        session,
+        action="content.draft",
+        entity_type=adapter.entity_type,
+        entity_id=item.id,
+        actor_user_id=actor.id,
+        summary="Draft version saved.",
+        changes={
+            "version_id": str(version.id),
+            "version_number": version.version_number,
+            "section_key": adapter.identity_key(item),
+        },
+        created_at=item.updated_at,
+    )
+    await _commit(session)
+    await session.refresh(version)
+
+    users = {actor.id: UserSummary(id=actor.id, name=actor.name)}
+    return _content_version(adapter, item, version, users)
+
+
+async def submit_review(
+    session: AsyncSession,
+    adapter: CollectionAdapter,
+    actor: User,
+    item_id: UUID,
+) -> ContentItemDetail:
+    item = await _require_item(session, adapter, item_id, lock=True)
+    if item.draft_version_id is None:
+        raise APIError(409, "invalid_state")
+    if item.draft_state == "in_review":
+        raise APIError(409, "invalid_state")
+    version = await _load_version(
+        session, adapter, item, item.draft_version_id
+    )
+    adapter.validate_version(item, version)
+
+    item.draft_state = "in_review"
+    _touch(item, actor)
+    await record_audit(
+        session,
+        action="content.submit",
+        entity_type=adapter.entity_type,
+        entity_id=item.id,
+        actor_user_id=actor.id,
+        summary="Draft submitted for review.",
+        changes={
+            "version_id": str(version.id),
+            "version_number": version.version_number,
+            "section_key": adapter.identity_key(item),
+        },
+        created_at=item.updated_at,
+    )
+    await _commit(session)
+    return await _build_detail(session, adapter, item)
+
+
+async def publish_content(
+    session: AsyncSession,
+    adapter: CollectionAdapter,
+    revalidator: Revalidator,
+    actor: User,
+    item_id: UUID,
+    version_id: UUID | None,
+) -> ContentItemDetail:
+    item = await _require_item(session, adapter, item_id, lock=True)
+    target_id = version_id or item.draft_version_id
+    if target_id is None:
+        raise APIError(409, "invalid_state")
+    target = await _load_version(session, adapter, item, target_id)
+    if target.id == item.published_version_id:
+        raise APIError(409, "invalid_state")
+    adapter.validate_version(item, target)
+
+    previous_version_id = item.published_version_id
+    item.published_version_id = target.id
+    item.draft_state = "draft"
+    _touch(item, actor)
+    await record_audit(
+        session,
+        action="content.publish",
+        entity_type=adapter.entity_type,
+        entity_id=item.id,
+        actor_user_id=actor.id,
+        summary="Section published.",
+        changes={
+            "version_id": str(target.id),
+            "version_number": target.version_number,
+            "previous_version_id": (
+                str(previous_version_id)
+                if previous_version_id is not None
+                else None
+            ),
+            "section_key": adapter.identity_key(item),
+        },
+        created_at=item.updated_at,
+    )
+    await _commit(session)
+    detail = await _build_detail(session, adapter, item)
+    await revalidate_safely(
+        revalidator,
+        collection=adapter.name,
+        entity_id=item.id,
+        version_id=target.id,
+        action="publish",
+    )
+    return detail
+
+
+async def unpublish_content(
+    session: AsyncSession,
+    adapter: CollectionAdapter,
+    revalidator: Revalidator,
+    actor: User,
+    item_id: UUID,
+) -> ContentItemDetail:
+    item = await _require_item(session, adapter, item_id, lock=True)
+    if item.published_version_id is None:
+        raise APIError(409, "invalid_state")
+    live = await _load_version(
+        session, adapter, item, item.published_version_id
+    )
+    payload = adapter.validate_version(item, live)
+
+    draft = adapter.build_version(
+        item,
+        await _next_version_number(session, adapter, item.id),
+        payload.model_dump(mode="json"),
+        actor.id,
+    )
+    session.add(draft)
+    try:
+        await session.flush()
+    except IntegrityError as exc:
+        await session.rollback()
+        raise APIError(409, "version_conflict") from exc
+
+    former_version_id = item.published_version_id
+    item.published_version_id = None
+    item.draft_version_id = draft.id
+    item.draft_state = "draft"
+    _touch(item, actor)
+    await record_audit(
+        session,
+        action="content.unpublish",
+        entity_type=adapter.entity_type,
+        entity_id=item.id,
+        actor_user_id=actor.id,
+        summary="Section unpublished.",
+        changes={
+            "former_version_id": str(former_version_id),
+            "former_version_number": live.version_number,
+            "draft_version_id": str(draft.id),
+            "draft_version_number": draft.version_number,
+            "section_key": adapter.identity_key(item),
+        },
+        created_at=item.updated_at,
+    )
+    await _commit(session)
+    detail = await _build_detail(session, adapter, item)
+    await revalidate_safely(
+        revalidator,
+        collection=adapter.name,
+        entity_id=item.id,
+        version_id=None,
+        action="unpublish",
+    )
+    return detail
+
+
+async def rollback_content(
+    session: AsyncSession,
+    adapter: CollectionAdapter,
+    revalidator: Revalidator,
+    actor: User,
+    item_id: UUID,
+    version_id: UUID,
+) -> ContentItemDetail:
+    item = await _require_item(session, adapter, item_id, lock=True)
+    if item.published_version_id is None:
+        raise APIError(409, "invalid_state")
+    published = await _load_version(
+        session, adapter, item, item.published_version_id
+    )
+    target = await _load_version(session, adapter, item, version_id)
+    if target.version_number >= published.version_number:
+        raise APIError(409, "invalid_state")
+    adapter.validate_version(item, target)
+
+    item.published_version_id = target.id
+    item.draft_state = "draft"
+    _touch(item, actor)
+    await record_audit(
+        session,
+        action="content.rollback",
+        entity_type=adapter.entity_type,
+        entity_id=item.id,
+        actor_user_id=actor.id,
+        summary="Section rolled back.",
+        changes={
+            "from_version_id": str(published.id),
+            "from_version_number": published.version_number,
+            "to_version_id": str(target.id),
+            "to_version_number": target.version_number,
+            "section_key": adapter.identity_key(item),
+        },
+        created_at=item.updated_at,
+    )
+    await _commit(session)
+    detail = await _build_detail(session, adapter, item)
+    await revalidate_safely(
+        revalidator,
+        collection=adapter.name,
+        entity_id=item.id,
+        version_id=target.id,
+        action="rollback",
+    )
+    return detail
+
+
+async def order_content(
+    session: AsyncSession,
+    adapter: CollectionAdapter,
+    actor: User,
+    items: list[OrderItem],
+) -> ContentItemList:
+    if not adapter.ordered:
+        raise APIError(409, "invalid_state")
+    # Ordered collections add their adapter and service in P4.3/P4.4.
+    raise APIError(404, "not_found")
+
+
+async def delete_content(
+    session: AsyncSession,
+    adapter: CollectionAdapter,
+    actor: User,
+    item_id: UUID,
+) -> None:
+    await _require_item(session, adapter, item_id)
+    if adapter.fixed:
+        raise APIError(409, "invalid_state")
+    raise APIError(404, "not_found")
+
+
+async def list_versions(
+    session: AsyncSession,
+    adapter: CollectionAdapter,
+    item_id: UUID,
+    *,
+    cursor: str | None,
+    limit: int,
+) -> ContentVersionList:
+    item = await _require_item(session, adapter, item_id)
+    model = adapter.version_model
+    identity_column = getattr(model, adapter.version_identity_attr)
+    query = select(model).where(identity_column == item.id)
+    if cursor is not None:
+        created_at, version_row_id = decode_cursor(cursor)
+        query = query.where(
+            tuple_(model.created_at, model.id)
+            < (created_at, version_row_id)
+        )
+    query = query.order_by(model.created_at.desc(), model.id.desc())
+
+    rows = list(await session.scalars(query.limit(limit + 1)))
+    has_more = len(rows) > limit
+    rows = rows[:limit]
+    users = await _user_map(
+        session,
+        {
+            row.created_by_user_id
+            for row in rows
+            if row.created_by_user_id is not None
+        },
+    )
+    next_cursor = (
+        encode_cursor(rows[-1].created_at, rows[-1].id)
+        if has_more and rows
+        else None
+    )
+    return ContentVersionList(
+        items=[_version_summary(row, users) for row in rows],
+        next_cursor=next_cursor,
+    )
+
+
+async def get_content_version(
+    session: AsyncSession,
+    adapter: CollectionAdapter,
+    item_id: UUID,
+    version_id: UUID,
+) -> ContentVersion:
+    item = await _require_item(session, adapter, item_id)
+    version = await _load_version(session, adapter, item, version_id)
+    users = set()
+    if version.created_by_user_id is not None:
+        users.add(version.created_by_user_id)
+    return _content_version(
+        adapter, item, version, await _user_map(session, users)
+    )
+
+
+async def _commit(session: AsyncSession) -> None:
+    try:
+        await session.commit()
+    except IntegrityError as exc:
+        await session.rollback()
+        raise APIError(409, "version_conflict") from exc
+
+
+__all__ = [
+    "create_content",
+    "delete_content",
+    "get_content_detail",
+    "get_content_version",
+    "list_content",
+    "list_versions",
+    "order_content",
+    "publish_content",
+    "rollback_content",
+    "save_draft",
+    "submit_review",
+    "unpublish_content",
+]
