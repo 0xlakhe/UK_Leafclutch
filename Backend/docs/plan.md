@@ -19,8 +19,8 @@ Legend: `[x]` done and proven; `[ ]` not done. A ticket marked **in progress** h
 ## Current position
 
 - **Done:** schema and guards, API contract, application design, development Supabase project and migration, environment and keys, first Admin, liveness and readiness, error envelope and request IDs, structured logging, CI, BFF handoff, auth foundation (`P1.1`–`P1.4`), admin staff lifecycle (`P1.5`–`P1.7`), public content read API (`P2`), enquiry path (`P3`), admin content core (`P4`), media (`P5.3`, `P5.3b`), projects, proof and approvals (`P5.1`, `P5.2`, `P5.4`, `P5.4b`), placeholder products (`P5.5`), audit read, retention and observability (`P6.1`–`P6.3`), security review and hardening (`P7.1`, `P7.1a`).
-- **Decisions:** rate limiting is Cloudflare edge plus one API worker; the database gets a dedicated `BYPASSRLS` role; storage move consistency and the `media_in_use` race are being fixed.
-- **In progress:** P7.1d storage consistency.
+- **Decisions:** rate limiting is Cloudflare edge plus one API worker; the database gets a dedicated `BYPASSRLS` role; storage move consistency and the `media_in_use` race are fixed.
+- **In progress:** none.
 - **Next:** P7.1b rate-limit contract and P7.1c database role runbook. `P6.4`/`P6.5` remain blocked on production; `P7.2`–`P7.4` need human content, legal, frontend and production work.
 - **Resolved:** D-3 (PRD p.26) is closed as placeholder-only — the capability stays because SV-2 is a Must, but nothing is published without management approval and approved content.
 - **Open decisions:** brand and content inputs; production Supabase project in London; BFF implementation and frontend handoff.
@@ -30,10 +30,10 @@ Legend: `[x]` done and proven; `[ ]` not done. A ticket marked **in progress** h
 ## P0 — Foundations
 
 - [x] **P0.1 Repository and project rules** — clone, `AGENTS.md`, `GLOSSARY.md`, ADRs and backend commands. Proof: commits `a7f9a71` and `9b3a230`.
-- [x] **P0.2 Schema contract and database guards** — 27 tables, RLS 27/27, pointer foreign keys, immutable versions, approval gates, append-only audit, 50 schema/contract tests, clean downgrade/upgrade and `alembic check`. Head `9b7d2e4a6c1f`.
+- [x] **P0.2 Schema contract and database guards** — 27 tables, RLS 27/27, pointer foreign keys, immutable versions, approval gates, append-only audit, schema/contract tests, clean downgrade/upgrade and `alembic check`. Current head `5f1c8a2d7b64` (media-reference guard added in P7.1d).
 - [x] **P0.3 API contract** — `docs/api.md` and OpenAPI 3.1 with request, response, error, auth and role rules; `tests/test_openapi_contract.py` (23 tests) and the OpenAPI validator pass.
 - [x] **P0.4 Application design and build order** — `docs/design.md`: architecture, BFF boundary, caching, modules, testing bar and sequence. Open decisions listed in §10.
-- [x] **P0.5 Development Supabase project** — fresh project, migrations `0001 → 0002 → 0003` applied, RLS enabled, head confirmed. Singapore is accepted for the development/test project; staging and production remain London `eu-west-2`.
+- [x] **P0.5 Development Supabase project** — fresh project, migrations through `5f1c8a2d7b64` applied, RLS enabled, head confirmed. The additive media-reference migration was applied to the development project during P7.1d; no application data was read or written. Singapore is accepted for the development/test project; staging and production remain London `eu-west-2`.
 - [x] **P0.6 Environment and secrets** — `.env` uses `postgresql+asyncpg://` on the session pooler, `SUPABASE_SECRET_KEY` (Admin API, `apikey` only), `SUPABASE_PUBLISHABLE_KEY` (BFF only), `SUPABASE_JWKS_URL`, issuer, audience and `BFF_SHARED_SECRET`; `.env` is gitignored and mode `600`; legacy `service_role` naming removed from current code and docs.
 - [x] **P0.7 First Admin** — `prabeshstha24@gmail.com`, display name `test`, confirmed in Supabase Auth, role `Admin` in `public.users`, IDs match, one user only.
 - [x] **P0.8 Liveness** — `GET /health`.
@@ -129,7 +129,8 @@ Public reads return published content only. These slices can use seeded publishe
   - Residual: proxy/uvicorn log redaction is still an operator setting; failed staff links can remain up to seven days plus one retention interval; the audit filter is pattern-based, not full DLP.
 - [ ] **P7.1b Rate limiting** — **decided:** Cloudflare edge limiting plus one API worker; no durable backend store in Phase 1. Amend `docs/api.md`, `docs/openapi.yaml` and `docs/design.md` to the enforced limits and document the operational constraint.
 - [ ] **P7.1c Database role** — **decided:** create a dedicated least-privilege `BYPASSRLS` role with only the required `public` DML grants and `DELETE` on `auth.sessions`. Prepare and verify the grants/runbook; production creation follows deployment.
-- [ ] **P7.1d Storage consistency** — **decided:** fix both. Make the storage move and database commit converge under failure, and close the non-approval `media_in_use` race with a database guard or equivalent locking.
+- [x] **P7.1d Storage consistency** — storage move/commit convergence with copy/delete compensation and the `scripts/reconcile_media_storage.py` repair tool; `guard_media_reference` migration `5f1c8a2d7b64` closes the non-approval reference race. Proof: `eef2340`.
+  - Residual: a public-to-private crash between the public delete and commit shows a broken image but no leak; private-to-public can leave an orphan public copy until reconciliation; client checksum/pixel dimensions remain assertions; real Supabase HEAD/copy shapes need staging verification.
 - [ ] **P7.2 Content and legal sign-off** — approved landing copy, services, projects, proof permissions, FAQs and the four legal pages; human legal sign-off recorded.
 - [ ] **P7.3 BFF end-to-end** — sign-in, TOTP, invite acceptance, `POST /auth/session`, `GET /auth/me`, one Admin-only mutation and the public enquiry flow against the real BFF.
 - [ ] **P7.4 Production launch** — London project, DNS/TLS, environment secrets, smoke checks, monitoring, backups and the PRD launch checklist.
@@ -164,3 +165,4 @@ Public reads return published content only. These slices can use seeded publishe
 | 28 Nov 2026 | P6.1–P6.3 | Commits `c26aea7`, `4ad41f7`, 372 tests, 68 mypy files clean, Ruff clean, Alembic clean, OpenAPI OK |
 | 28 Nov 2026 | P7.1 | Commit `3149ca4`, 372 tests, security review with 27/27 local RLS, `uv audit` clean, gitleaks clean |
 | 28 Nov 2026 | P7.1a | Commits `d3b3f7a`, `fe0ce3c`, 384 tests, 69 mypy files clean, Ruff clean, Alembic clean, OpenAPI OK |
+| 28 Nov 2026 | P7.1d | Commit `eef2340`, 422 tests, migration `5f1c8a2d7b64`, 69 mypy files clean, Ruff clean, Alembic clean, OpenAPI OK |
