@@ -42,10 +42,20 @@ os.environ["SUPABASE_JWT_ISSUER"] = "https://test-project.supabase.co/auth/v1"
 os.environ["SUPABASE_JWT_AUDIENCE"] = "authenticated"
 os.environ["BFF_SHARED_SECRET"] = "test-bff-secret"
 
+# Enquiry settings are inert test values; Turnstile is injected as a fake and
+# the outbox worker is only ever given a fake sender.
+os.environ["TURNSTILE_SECRET_KEY"] = "test-turnstile-secret"
+os.environ["ENQUIRY_NOTIFY_EMAIL"] = "enquiries@example.test"
+os.environ["ENQUIRY_FALLBACK_EMAIL"] = "hello@example.test"
+os.environ["EMAIL_FROM"] = "Leafclutch <no-reply@example.test>"
+os.environ["EMAIL_REPLY_TO"] = "hello@example.test"
+
 from app.core.config import get_settings  # noqa: E402
 
 if TYPE_CHECKING:
+    from app.core.rate_limit import FixedWindowRateLimiter
     from tests.auth_helpers import FakeSupabaseAdmin
+    from tests.enquiry_helpers import FakeTurnstileVerifier
 
 TEST_ISSUER = os.environ["SUPABASE_JWT_ISSUER"]
 TEST_AUDIENCE = os.environ["SUPABASE_JWT_AUDIENCE"]
@@ -240,16 +250,27 @@ class ApiHarness:
     client: AsyncClient
     admin: "FakeSupabaseAdmin"
     session: AsyncSession
+    turnstile: "FakeTurnstileVerifier"
+    rate_limiter: "FixedWindowRateLimiter"
 
 
 @pytest_asyncio.fixture
 async def api(db_session: AsyncSession, verifier) -> AsyncIterator[ApiHarness]:
-    from app.api.deps import get_supabase_admin_client, get_token_verifier
+    from app.api.deps import (
+        get_rate_limiter,
+        get_supabase_admin_client,
+        get_token_verifier,
+        get_turnstile_verifier,
+    )
+    from app.core.rate_limit import FixedWindowRateLimiter
     from app.db.session import get_session
     from app.main import app
     from tests.auth_helpers import FakeSupabaseAdmin
+    from tests.enquiry_helpers import FakeTurnstileVerifier
 
     admin = FakeSupabaseAdmin()
+    turnstile = FakeTurnstileVerifier()
+    rate_limiter = FixedWindowRateLimiter()
 
     async def create_auth_stub(email: str, user_id) -> None:
         await db_session.execute(
@@ -265,10 +286,18 @@ async def api(db_session: AsyncSession, verifier) -> AsyncIterator[ApiHarness]:
     app.dependency_overrides[get_session] = override_session
     app.dependency_overrides[get_token_verifier] = lambda: verifier
     app.dependency_overrides[get_supabase_admin_client] = lambda: admin
+    app.dependency_overrides[get_rate_limiter] = lambda: rate_limiter
+    app.dependency_overrides[get_turnstile_verifier] = lambda: turnstile
     try:
         async with AsyncClient(
             transport=ASGITransport(app=app), base_url="http://test"
         ) as client:
-            yield ApiHarness(client=client, admin=admin, session=db_session)
+            yield ApiHarness(
+                client=client,
+                admin=admin,
+                session=db_session,
+                turnstile=turnstile,
+                rate_limiter=rate_limiter,
+            )
     finally:
         app.dependency_overrides.clear()

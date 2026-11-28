@@ -285,7 +285,15 @@ paths:
       tags: [Enquiries]
       security: []
       summary: Submit an enquiry
-      description: Stores the enquiry before any email is attempted and enqueues the outbox.
+      description: |
+        Stores the enquiry before any email is attempted and enqueues the
+        visitor confirmation and internal alert in the same transaction. A
+        filled honeypot returns the same success without storage. Turnstile is
+        verified server-side. A stale consent version returns
+        `privacy_notice_changed` with `details.current_version_id`; a
+        dependency failure returns `dependency_unavailable` with
+        `details.fallback_email`. The internal alert never contains the full
+        message. There is no marketing opt-in.
       requestBody:
         required: true
         content:
@@ -1044,6 +1052,10 @@ paths:
       x-required-role: Admin
       x-requires-mfa: true
       summary: Export enquiries as CSV
+      description: |
+        One row per matching enquiry, newest first, with UTC RFC 3339
+        timestamps and RFC 4180 quoting. The export is audited with a row
+        count only; the search term is never written to the audit row.
       security:
         - bearerAuth: []
       parameters:
@@ -1069,6 +1081,13 @@ paths:
       responses:
         '200':
           description: CSV export.
+          headers:
+            Content-Disposition:
+              schema:
+                type: string
+            Cache-Control:
+              schema:
+                type: string
           content:
             text/csv:
               schema:
@@ -1631,12 +1650,24 @@ components:
         Retry-After:
           schema:
             type: integer
+        RateLimit-Limit:
+          schema:
+            type: integer
+        RateLimit-Remaining:
+          schema:
+            type: integer
+        RateLimit-Reset:
+          schema:
+            type: integer
       content:
         application/json:
           schema:
             $ref: '#/components/schemas/ErrorResponse'
     ServiceUnavailable:
-      description: A dependency failed or the service is not ready.
+      description: |
+        A dependency failed or the service is not ready. For the public
+        enquiry submission, `error.details.fallback_email` is the direct email
+        address the visitor can use instead.
       headers:
         Retry-After:
           schema:

@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings, get_settings
 from app.core.errors import APIError
+from app.core.rate_limit import FixedWindowRateLimiter, RateLimiter
 from app.core.security import (
     JwksUnavailableError,
     RemoteJwksProvider,
@@ -22,6 +23,11 @@ from app.db.session import get_session
 from app.models import User
 from app.services.auth import load_profile, touch_session
 from app.services.supabase_admin import HttpSupabaseAdminClient
+from app.services.turnstile import (
+    CloudflareTurnstileVerifier,
+    TurnstileVerifier,
+    UnavailableTurnstileVerifier,
+)
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -29,6 +35,24 @@ bearer_scheme = HTTPBearer(auto_error=False)
 @lru_cache(maxsize=8)
 def _remote_jwks(url: str) -> RemoteJwksProvider:
     return RemoteJwksProvider(url)
+
+
+@lru_cache(maxsize=1)
+def _default_rate_limiter() -> FixedWindowRateLimiter:
+    return FixedWindowRateLimiter()
+
+
+def get_rate_limiter() -> RateLimiter:
+    """Process-local Phase 1 limiter; override this dependency in tests."""
+    return _default_rate_limiter()
+
+
+def get_turnstile_verifier(
+    settings: Settings = Depends(get_settings),
+) -> TurnstileVerifier:
+    if not settings.turnstile_secret_key:
+        return UnavailableTurnstileVerifier()
+    return CloudflareTurnstileVerifier(secret_key=settings.turnstile_secret_key)
 
 
 def get_token_verifier(

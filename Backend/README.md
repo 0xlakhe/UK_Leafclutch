@@ -1,6 +1,6 @@
 # Leafclutch UK backend — Phase 1 foundation
 
-FastAPI, SQLAlchemy 2.0 async, Alembic and Pydantic v2. The auth foundation is implemented: Supabase ES256/JWKS bearer verification, `POST /api/v1/auth/session`, `GET /api/v1/auth/me`, `POST /api/v1/auth/audit` and the two app-managed invite endpoints. `GET /health` remains the liveness route; the rest of the Phase 1 contract for content, enquiries and admin is in [`docs/api.md`](docs/api.md) and [`docs/openapi.yaml`](docs/openapi.yaml). Supabase Auth is the staff identity provider; the Next.js BFF owns sign-in, TOTP, reset and its own HttpOnly session cookie, and FastAPI verifies Bearer JWTs. See [`docs/schema.md`](docs/schema.md) for the schema contract and [`docs/deployment.md`](docs/deployment.md) for the self-hosted FastAPI and Supabase setup.
+FastAPI, SQLAlchemy 2.0 async, Alembic and Pydantic v2. The auth foundation, public content reads and the enquiry slice are implemented: Supabase ES256/JWKS bearer verification, the auth and admin user endpoints, published-only public content, `POST /api/v1/public/enquiries`, the Admin enquiry endpoints, the Resend outbox worker and the 24-month enquiry retention job. `GET /health` remains the liveness route; the rest of the Phase 1 contract for admin content is in [`docs/api.md`](docs/api.md) and [`docs/openapi.yaml`](docs/openapi.yaml). Supabase Auth is the staff identity provider; the Next.js BFF owns sign-in, TOTP, reset and its own HttpOnly session cookie, and FastAPI verifies Bearer JWTs. See [`docs/schema.md`](docs/schema.md) for the schema contract and [`docs/deployment.md`](docs/deployment.md) for the self-hosted FastAPI and Supabase setup.
 
 Approved stack deviation: FastAPI with SQLAlchemy and Alembic replaces PRD §9's Next.js route handlers and Prisma. No other stack change is approved; Next.js remains the frontend and Supabase remains Postgres, Storage and Auth.
 
@@ -48,6 +48,24 @@ uv run python -m scripts.create_admin --email admin@example.org --name "Admin na
 The script never handles TOTP secrets. Enrol TOTP through the BFF at first sign-in; FastAPI requires `aal2` for admin operations. The backend never stores password hashes or MFA secrets.
 
 Staff invites are app-managed for seven days: an Admin creates the invite, FastAPI stores a hashed token and queues the email in `email_outbox`, and acceptance calls the Supabase Admin API to create the confirmed user with the invite's name and role. Supabase's own invite email is not used; `mailer_otp_exp` stays at one hour for password reset. Public sign-ups are disabled in Supabase.
+
+## Background workers
+
+The API never sends email inside a request. The enquiry and the two outbox rows commit together; the worker sends afterwards with `FOR UPDATE SKIP LOCKED` and exponential backoff. Run it as a separate process from `Backend/`:
+
+```bash
+uv run python -m app.workers.email_worker --interval 15
+# or one pass from cron:
+uv run python -m app.workers.email_worker --once
+```
+
+The 24-month enquiry hard delete is a separate daily job:
+
+```bash
+uv run python -m app.workers.retention --once
+```
+
+Both use `DATABASE_URL`, `RESEND_API_KEY` and `EMAIL_FROM` from the environment. Tests inject fake senders and never call Resend, Turnstile or Supabase. The enquiry rate limiter is in-process in Phase 1 and therefore per worker process; Cloudflare edge limiting plus a durable store are required in production.
 
 ## Layout
 

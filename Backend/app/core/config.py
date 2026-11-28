@@ -22,6 +22,16 @@ class Settings(BaseSettings):
     supabase_jwt_audience: str = "authenticated"
     bff_shared_secret: str | None = None
 
+    # Enquiry anti-spam and email delivery. The fallback address is returned
+    # to the visitor when the database or email path is unavailable; it is
+    # public by design, unlike the Turnstile and Resend secrets.
+    turnstile_secret_key: str | None = None
+    enquiry_fallback_email: str | None = None
+    enquiry_notify_email: str | None = None
+    resend_api_key: str | None = None
+    email_from: str | None = None
+    email_reply_to: str | None = None
+
 
 @lru_cache
 def get_settings() -> Settings:

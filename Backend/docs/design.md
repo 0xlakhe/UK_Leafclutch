@@ -96,7 +96,9 @@ Decision **D-AUTH-PROVIDER** is closed: Supabase Auth, not custom credential han
 
 ### 3.4 Background work
 
-The email outbox and retention jobs are not run inside a request. A worker polls `email_outbox` with `FOR UPDATE SKIP LOCKED`, sends through Resend with exponential backoff, and records failures for Sentry. The same worker runs the enquiry 24-month deletion and audit 12-month retention. The self-hosted host must run the worker as a separate process or scheduled job. No email is sent before the enquiry commit.
+The email outbox and retention jobs are not run inside a request. A worker polls `email_outbox` with `FOR UPDATE SKIP LOCKED`, sends through Resend with exponential backoff, and records failures for Sentry. Phase 1 exposes two entry points: `app.workers.email_worker` for the outbox and `app.workers.retention` for the 24-month enquiry hard delete. The self-hosted host must run them as separate processes or scheduled jobs. Audit 12-month retention and outbox purging remain P6.2. No email is sent before the enquiry commit.
+
+The enquiry rate limiter is an in-process fixed window behind a `RateLimiter` protocol. It is per FastAPI process and is not durable. Cloudflare edge limiting plus a durable store are required in production; D-RATE-LIMIT remains open, and no rate-limit table is added without approval.
 
 ## 4. API contract
 
@@ -259,7 +261,7 @@ Open decisions:
 | D-HEADER | Header logo/CTA fixed or editable | Frontend team; fixed brand chrome, with a small migration if it becomes editable | Frontend gate (external) |
 | D-EMAIL | Email provider | Resend, per the PRD; Postmark as fallback | Enquiry slice |
 | D-ANALYTICS | Analytics | Plausible cookieless; GA4 only with consent | Launch |
-| D-RATE-LIMIT | Enquiry rate-limit store | Cloudflare edge limit plus a small Postgres throttle table or managed Redis | Enquiry slice |
+| D-RATE-LIMIT | Enquiry rate-limit store | Interim Phase 1: in-process fixed window behind a `RateLimiter` interface, documented as per-process. Cloudflare edge limiting plus a small Postgres throttle table or managed Redis still required before launch; decision remains open | Launch |
 | D-PUSH | Push branch | Branch stays local until the user says push | Any time |
 
 ## 11. Design approval checkpoint

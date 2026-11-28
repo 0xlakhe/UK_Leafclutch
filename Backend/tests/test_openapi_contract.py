@@ -561,6 +561,51 @@ def test_admin_user_lifecycle_contract(spec: dict) -> None:
     assert removed.isdisjoint(spec["paths"])
 
 
+def test_enquiry_contract_covers_public_and_admin_operations(spec: dict) -> None:
+    public = spec["paths"]["/api/v1/public/enquiries"]["post"]
+    assert public["security"] == []
+    assert public["tags"] == ["Enquiries"]
+    assert set(public["responses"]) >= {
+        "201", "400", "409", "422", "429", "503"
+    }
+
+    rate_limited = spec["components"]["responses"]["RateLimited"]
+    assert set(rate_limited["headers"]) == {
+        "Retry-After",
+        "RateLimit-Limit",
+        "RateLimit-Remaining",
+        "RateLimit-Reset",
+    }
+
+    create = spec["components"]["schemas"]["EnquiryCreate"]
+    assert set(create["required"]) == {
+        "name",
+        "email",
+        "message",
+        "consent",
+        "consent_notice_version_id",
+        "turnstile_token",
+        "source_page",
+    }
+    assert create["properties"]["consent"]["const"] is True
+    assert "marketing_opt_in" not in create["properties"]
+    assert spec["components"]["schemas"]["EnquiryCreated"]["properties"][
+        "status"
+    ]["const"] == "received"
+
+    export = spec["paths"]["/api/v1/admin/enquiries/export"]["get"]
+    assert export["x-required-role"] == "Admin"
+    assert export["x-requires-mfa"] is True
+    assert set(export["responses"]["200"]["headers"]) >= {
+        "Content-Disposition",
+        "Cache-Control",
+    }
+
+    patch = spec["components"]["schemas"]["EnquiryPatch"]
+    assert patch["minProperties"] == 1
+    assert set(patch["properties"]) == {"status", "first_replied_at"}
+
+
 def test_public_content_read_contract(spec: dict) -> None:
     operations = {
         "/api/v1/public/site": "NotFound",

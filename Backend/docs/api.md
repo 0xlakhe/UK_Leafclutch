@@ -187,14 +187,14 @@ Request:
 Rules:
 
 - `name`, `email`, `message`, `consent`, `consent_notice_version_id`, `source_page` and `turnstile_token` are required. `company` is optional. `service_id` is nullable so the form can record “Not sure”; when it is null the server stores the label “Not sure”. A published service id is snapshotted as `service_label`.
-- `service_id` must be a published service; the server snapshots `service_label` so later changes do not rewrite the enquiry.
+- `service_id` must be a published service; the server snapshots `service_label` so later changes do not rewrite the enquiry. An unknown, unpublished or soft-deleted id returns `422 validation_error` on the `service_id` field.
 - `consent_notice_version_id` must be the currently published privacy legal-page version. If no privacy notice is published, return `409 privacy_unavailable`; if the submitted version is stale, return `409 privacy_notice_changed` with `details.current_version_id` so the form can reload. The server stores the version label snapshot.
 - The honeypot must be empty. A filled honeypot gets a generic success response without storage; do not reveal the trap.
-- Turnstile is verified server-side. A failed token returns `400 turnstile_failed` with a generic message.
+- Turnstile is verified server-side. A failed token returns `400 turnstile_failed` with a generic message. A Turnstile outage returns `503 dependency_unavailable` with `details.fallback_email`; unverified personal data is never accepted.
 - The enquiry is committed before any email is attempted. The outbox sends a visitor confirmation and an internal alert. The internal alert contains the name, service and an admin link, never the full message.
-- If persistence fails, return `503 dependency_unavailable` with `details.fallback_email`. If the enquiry is stored but email enqueue fails, the outbox retry handles it; the response remains success only when the enquiry and enqueue transaction completed.
+- If persistence or the outbox enqueue fails, return `503 dependency_unavailable` with `details.fallback_email`; the enquiry and its outbox rows roll back together, so no unsent enquiry is left behind. The response remains success only when the enquiry and enqueue transaction completed.
 - No IP address or user agent is stored on the enquiry. Rate limits may use short-lived, non-enquiry counters.
-- Initial limits: 3 submissions per 10 minutes per IP and 10 per day per email. Tune after launch. `429` includes `Retry-After`.
+- Initial limits: 3 submissions per 10 minutes per IP and 10 per day per email. Tune after launch. `429` includes `Retry-After` and `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset`. The Phase 1 limiter is an in-process fixed window: counters are per FastAPI process, are cleared on restart and are not shared between workers. Production requires Cloudflare edge limiting plus a durable store; decision **D-RATE-LIMIT** remains open.
 
 ### 4.5 Admin content
 
@@ -346,7 +346,11 @@ Upload limits (initial, configurable):
 | GET    | `/api/v1/admin/enquiries/export`     | Admin | `200 text/csv`             | Same filters; no cache.                                       |
 | DELETE | `/api/v1/admin/enquiries/{id}`       | Admin | `204`                      | Hard delete; notes and outbox rows cascade; audit entry only. |
 
-Enquiries are personal data. The list and detail responses are never cached. `first_replied_at` is set manually and must not be before `created_at`. Export and delete are audited without copying message contents into the audit row.
+Enquiries are personal data. The list and detail responses are never cached. `q` is a case-insensitive contains match on name, email or company; `from` and `to` are inclusive UTC dates on `created_at`. `first_replied_at` is set manually and must not be before `created_at`. Export and delete are audited without copying message contents into the audit row.
+
+The CSV export has one row per matching enquiry with the columns `id, created_at, name, email, company, service_label, message, source_page, consent_notice_version_label, status, first_replied_at`, newest first. It uses UTF-8, RFC 4180 quoting, `Content-Disposition: attachment` and `Cache-Control: no-store`. Cells beginning with `=`, `+`, `-` or `@` are prefixed with an apostrophe so a spreadsheet cannot execute visitor-supplied formulas. The export writes `enquiry.export` with a row count only; the search term is not audited because it may contain an email address.
+
+Hard delete permanently removes the enquiry and cascades to its notes and outbox rows; it writes `enquiry.delete` with no name, email, message or note body. A separate CLI job hard-deletes enquiries older than 24 months and writes one `enquiry.delete` audit row per pass with `{"reason": "retention", "count": n}`.
 
 ### 4.10 Admin users
 
@@ -387,7 +391,7 @@ Audit `action` vocabulary (append-only; new actions are additive):
 | `approval.record`, `approval.revoke` | Client proof approval changes. |
 | `legal.approve`, `product.approve` | Staff approval of legal pages and products. |
 | `media.upload`, `media.update`, `media.delete` | Media changes. |
-| `enquiry.status`, `enquiry.note`, `enquiry.delete` | Enquiry handling; never the message or note body. |
+| `enquiry.status`, `enquiry.note`, `enquiry.export`, `enquiry.delete` | Enquiry handling; never the message or note body. |
 
 The BFF writes `auth.sign_out` when it clears the Supabase session and self-service `auth.password_reset` when the user requests a reset link, both through `POST /auth/audit` with `X-BFF-Secret`. Successful sign-in is written by `POST /auth/session`; an Admin-initiated password reset is written by the admin reset endpoint.
 
@@ -406,7 +410,7 @@ Preview is authenticated. There is no public share token in Phase 1.
 - Public content: ETag and `Cache-Control: public, s-maxage=60, stale-while-revalidate=300`. The ETag is derived from the exact response body, so identical content keeps the same validator and any published change produces a new one. `If-None-Match` uses weak comparison, accepts a comma-separated list or `*`, and a match returns `304` with the same ETag and cache header and no body. Error responses from the public reads are `no-store`, so a cached `404` cannot delay a newly published page.
 - Admin, auth, enquiries, preview and signed URLs: `Cache-Control: no-store`; admin/preview also `X-Robots-Tag: noindex`.
 - Publishing calls a private Next.js revalidate endpoint with a shared secret. The 60-second TTL is the fallback that keeps the PRD one-minute rule.
-- Rate limits return `429`, `Retry-After`, and `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`. Sign-in: the BFF allows 5 failed attempts per 15 minutes per email+IP, then a 15-minute backoff/lock; Supabase's built-in limits also apply. Password reset is throttled by the BFF and Supabase. `POST /auth/audit` is rate-limited per BFF secret. Admin mutations: 120 per minute per profile. Tune after launch.
+- Rate limits return `429`, `Retry-After`, and `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`. Sign-in: the BFF allows 5 failed attempts per 15 minutes per email+IP, then a 15-minute backoff/lock; Supabase's built-in limits also apply. Password reset is throttled by the BFF and Supabase. `POST /auth/audit` is rate-limited per BFF secret. Admin mutations: 120 per minute per profile. The public enquiry limiter is an in-process fixed window and therefore per FastAPI process; a multi-worker deployment must add Cloudflare edge limiting and a durable store before launch. Tune after launch.
 - CORS is unnecessary because the BFF calls FastAPI server-to-server. If a direct origin is ever used, allow only the app origin; never `*`. FastAPI accepts no cookies, so credentialed CORS is never enabled.
 - Security headers (CSP, HSTS, no framing, no MIME sniffing, strict referrer) belong at the Next.js/Vercel edge and the FastAPI host; the contract assumes both enforce them.
 
@@ -507,7 +511,7 @@ Retry-After: 300
 
 - **D-3:** the `products` entity exists, but no product is published until the decision is confirmed.
 - **Email provider:** Resend is assumed; Postmark is the fallback. The outbox contract is provider-neutral.
-- **Rate-limit store:** the contract defines headers and thresholds; the implementation can use Cloudflare plus a small Postgres throttle table or managed Redis. No enquiry IP is stored.
+- **Rate-limit store:** the contract defines headers and thresholds. The Phase 1 implementation is an in-process fixed-window limiter behind a `RateLimiter` protocol; it is per process, cleared on restart and not shared between workers. Production requires Cloudflare edge limiting plus a durable store (a small Postgres throttle table or managed Redis). No enquiry IP is persisted. Decision D-RATE-LIMIT remains open until the durable store is chosen and approved.
 - **Idempotency:** no general key store in Phase 1. If duplicate enquiries become a real problem, add a small `idempotency_keys` table rather than pretending the API is idempotent.
 - **Google Workspace sign-in:** deferred (PRD Should, if approved); Supabase Auth email/password plus TOTP is the Phase 1 path. An SSO provider can be added in Supabase without changing the FastAPI contract.
 - **Admin content payloads:** the version `data` shapes are the `CollectionData` discriminated union in `openapi.yaml`, mirrored by `app/schemas/admin_content.py`. `tests/test_openapi_contract.py` checks the union, envelopes, discriminators, security, admin annotations, auth/enquiry operations and tags/responses.

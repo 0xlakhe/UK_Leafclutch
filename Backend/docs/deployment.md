@@ -47,11 +47,12 @@ Suggested process layout:
 
 ```text
 api:      uv run uvicorn app.main:app --host 0.0.0.0 --port 8000 --no-access-log
-worker:   uv run python -m app.workers.outbox
+worker:   uv run python -m app.workers.email_worker --interval 15
+retention: uv run python -m app.workers.retention --once   # daily cron
 migrate:  uv run alembic upgrade head   # run before starting the new API version
 ```
 
-The worker module name is reserved for the outbox slice; until it exists, the worker is a deployment TBC.
+The email worker polls continuously or runs `--once` from cron; the retention job is a daily `--once` job. Both are separate from the API process.
 
 ## 3. Environments
 
@@ -254,7 +255,8 @@ There is no `NEXT_PUBLIC_` Supabase key, browser Supabase client or browser data
 | `RESEND_API_KEY` | Yes | Enquiry slice | Resend dashboard. A Resend API key is also the Supabase SMTP password; a dedicated sending key is fine. |
 | `EMAIL_FROM` | No | Enquiry slice | Sending-subdomain address. |
 | `EMAIL_REPLY_TO` | No | Enquiry slice | `hello@` mailbox. |
-| `ENQUIRY_NOTIFY_EMAIL` | No | Enquiry slice | Internal alert mailbox. |
+| `ENQUIRY_NOTIFY_EMAIL` | No | Enquiry slice | Internal alert mailbox; falls back to `EMAIL_REPLY_TO`. |
+| `ENQUIRY_FALLBACK_EMAIL` | No | Enquiry slice | Direct email shown in `503` responses; falls back to `EMAIL_REPLY_TO`. |
 | `TURNSTILE_SECRET_KEY` | Yes | Enquiry slice | Cloudflare Turnstile. |
 | `SENTRY_DSN` | Yes | Integration slice | Sentry project. |
 | `SENTRY_ENVIRONMENT` | No | Integration slice | `staging` or `production`. |
@@ -277,9 +279,11 @@ Migrations are committed revisions. Never edit an applied migration; add a new r
 
 ## 7. Worker and email retries
 
-The worker polls `email_outbox` with `FOR UPDATE SKIP LOCKED`, sends through Resend, records attempts and backs off on failure. The same worker runs the 24-month enquiry deletion and 12-month audit retention. A failed email or backup alerts the named owner.
+The worker polls `email_outbox` with `FOR UPDATE SKIP LOCKED`, sends through Resend, records attempts and backs off on failure. Run it as `uv run python -m app.workers.email_worker --interval 15`, or `--once` from cron. The 24-month enquiry deletion is a separate daily job, `uv run python -m app.workers.retention --once`. Audit 12-month retention and outbox purging remain P6.2. A failed email or backup alerts the named owner.
 
 The worker must run as a separate process, not inside a web request. If the host cannot run a second process, use a scheduled container/job that exits after one drain. The deployment is incomplete until the worker runs.
+
+Enquiry rate limiting is an in-process fixed window in Phase 1. It is per API process and is not durable, so a multi-worker API needs Cloudflare edge limiting plus a durable store before launch; D-RATE-LIMIT remains open. The limiter never persists the visitor IP.
 
 Staff invites are outbox rows like enquiry mail. A failed invite send is retried; the Admin can resend an unexpired invite. The worker never writes the raw invite token to logs.
 
