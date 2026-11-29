@@ -68,10 +68,10 @@ If tool work has already started without the gate, stop, load the skill, then co
 - Work on the current branch. Do not push, merge, rebase or rewrite history without the user's word; never force-push.
 - Run the relevant tests before reporting; backend commands are in `Backend/AGENTS.md`.
 
-## Open decisions
+## Closed decisions
 
-- D-3: are software products included in Phase 1?
-- Confirm that Next.js remains the frontend.
+- D-3 is closed: software products are placeholder-only in Phase 1 and remain unpublished without approval.
+- Next.js is confirmed as the frontend and BFF.
 
 ## Model rule
 
