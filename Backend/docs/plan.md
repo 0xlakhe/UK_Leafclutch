@@ -11,7 +11,7 @@ This is the local ticket list for the Phase 1 FastAPI backend. It turns the buil
 - Contract changes update `docs/api.md` and `docs/openapi.yaml` in the same commit.
 - Schema changes need an Alembic revision, the schema doc or an ADR, and a clean `uv run alembic check`.
 - Every backend slice ends with `uv run pytest -q`, `uv run alembic check` and the OpenAPI contract test.
-- Local commits only on `prabesh-00`; do not push, merge, rebase or force-push.
+- Work on the current branch; do not push, merge, rebase or force-push without the owner's word.
 - No secrets, raw personal data or enquiry contents in the repository, logs or audit rows.
 
 Legend: `[x]` done and proven; `[ ]` not done. A ticket marked **in progress** has a child session working on it but is not yet proven.
@@ -35,7 +35,7 @@ Legend: `[x]` done and proven; `[ ]` not done. A ticket marked **in progress** h
 - [x] **P0.4 Application design and build order** — `docs/design.md`: architecture, BFF boundary, caching, modules, testing bar and sequence. Open decisions listed in §10.
 - [x] **P0.5 Development Supabase project** — fresh project, migrations through `5f1c8a2d7b64` applied, RLS enabled. It is one revision behind the code head `b4e7c2a9d1f5`; apply that revision before testing the disable-user flow there. The additive media-reference migration was applied during P7.1d; no application data was read or written. Singapore is accepted for the development/test project; staging and production remain London `eu-west-2`.
 - [x] **P0.6 Environment and secrets** — `.env` uses `postgresql+asyncpg://` on the session pooler, `SUPABASE_SECRET_KEY` (Admin API, `apikey` only), `SUPABASE_PUBLISHABLE_KEY` (BFF only), `SUPABASE_JWKS_URL`, issuer, audience and `BFF_SHARED_SECRET`; `.env` is gitignored and mode `600`; legacy `service_role` naming removed from current code and docs.
-- [x] **P0.7 First Admin** — `prabeshstha24@gmail.com`, display name `test`, confirmed in Supabase Auth, role `Admin` in `public.users`, IDs match, one user only.
+- [x] **P0.7 First Admin** — first-Admin address held outside this repository (`admin@example.com` as a placeholder), display name `test`, confirmed in Supabase Auth, role `Admin` in `public.users`, IDs match, one user only.
 - [x] **P0.8 Liveness** — `GET /health`.
 - [x] **P0.9 Error envelope and request IDs** — contract error shape, `X-Request-ID` on every response and `Cache-Control: no-store` on auth/admin routes; tests in `cd89bcb`.
 - [x] **P0.10 Structured logging baseline** — one completion line per request with request id, method, safe path, status and duration; invite tokens redacted; no bodies, query strings, headers, PII or secrets. Tests in `tests/test_request_logging.py`. Proof: `ee10265`.
@@ -74,7 +74,7 @@ Public reads return published content only. These slices can use seeded publishe
 ## P3 — Enquiries
 
 - [x] **P3.1 Enquiry submission** — `POST /public/enquiries`: validation, consent notice version, honeypot, Turnstile server verification and rate limiting; `503` with the direct-email fallback when a dependency is unavailable. Proof: `e7c3b91`.
-  - Known gap: the limiter is in-process, per FastAPI worker, and cleared on restart. Cloudflare edge limiting and a durable store are still required; D-RATE-LIMIT remains open.
+  - Known gap: the limiter is in-process, per FastAPI worker, and cleared on restart. Phase 1 uses Cloudflare edge limiting plus exactly one API worker (D-RATE-LIMIT, closed); a durable store or a second worker requires a contract change.
 - [x] **P3.2 Persist before email** — commit the enquiry and its outbox rows in one transaction; never send before the commit; no enquiry contents or raw email in logs. Proof: `e7c3b91`.
 - [x] **P3.3 Email worker** — Resend adapter, `FOR UPDATE SKIP LOCKED`, exponential backoff, recorded attempts and failure state. Proof: `e7c3b91`.
   - Sentry capture is deferred to P7; the permanent-failure path emits a safe structured log with the outbox id, kind and exception type only.

@@ -15,7 +15,7 @@ Status: draft for review, 28 November 2026.
 - Requests from the BFF that record an auth event FastAPI did not observe carry `X-BFF-Secret`. No CSRF header or CSRF endpoint exists on FastAPI; the BFF protects its own same-origin form posts.
 - Every response carries `X-Request-ID`. Logs and Sentry use it; errors return it. FastAPI writes one completion line per request with the request id, method, path without a query string, status code and duration. Bodies, query strings, headers, email addresses, tokens and secrets are never logged; `/api/v1/auth/invites/{token}` is logged as `{token}`. Unhandled errors log only the request id and exception type.
 - Additive changes are preferred. A removed or renamed field, changed type, or changed auth requirement is a breaking change and needs a new version. No `Idempotency-Key` store exists in Phase 1; publish and approval are guarded by state and unique constraints, and the enquiry form disables double-submit. Add an idempotency table if duplicate enquiries appear.
-- Draft writes use optimistic concurrency: send `If-Match: "<draft_version_id>"` or `expected_version_id` in the body. A stale write returns `409 version_conflict`.
+- Draft writes use optimistic concurrency: when a draft exists, send `If-Match: "<draft_version_id>"` or `expected_version_id` in the body; for a first draft, omit both. A stale write returns `409 version_conflict`.
 
 ## 2. Auth and roles
 
@@ -42,7 +42,7 @@ We configure Supabase `password_min_length=12`; Supabase enforces the configured
 | Record or revoke approvals, edit legal/product approvals | No     | No     | Yes   |
 | View/manage enquiries, notes, export, delete             | No     | No     | Yes   |
 | Invite/change/disable users                              | No     | No     | Yes   |
-| Edit site settings                                       | No     | No     | Yes   |
+| Edit site settings drafts                                | No     | Yes    | Yes   |
 | Read audit log                                           | No     | No     | Yes   |
 
 The server checks the role on every request. Hiding a button in the UI is not a permission. The last active Admin cannot be disabled or demoted; the database trigger is the final guard.
@@ -191,7 +191,7 @@ Rules:
 - `consent_notice_version_id` must be the currently published privacy legal-page version. If no privacy notice is published, return `409 privacy_unavailable`; if the submitted version is stale, return `409 privacy_notice_changed` with `details.current_version_id` so the form can reload. The server stores the version label snapshot.
 - The honeypot must be empty. A filled honeypot gets a generic success response without storage; do not reveal the trap.
 - Turnstile is verified server-side. A failed token returns `400 turnstile_failed` with a generic message. A Turnstile outage, invalid JSON or a response that is not a JSON object returns `503 dependency_unavailable` with `details.fallback_email`; unverified personal data is never accepted.
-- The enquiry is committed before any email is attempted. The outbox sends a visitor confirmation and an internal alert. The internal alert contains the name, service and an admin link, never the full message.
+- The enquiry is committed before any email is attempted. The outbox sends a visitor confirmation and an internal alert. The internal alert contains the name, service, reference and admin link, never the full message or the raw email address.
 - If persistence or the outbox enqueue fails, return `503 dependency_unavailable` with `details.fallback_email`; the enquiry and its outbox rows roll back together, so no unsent enquiry is left behind. The response remains success only when the enquiry and enqueue transaction completed.
 - No IP address or user agent is stored on the enquiry. The IP window uses short-lived in-process counters that are never persisted.
 - Enforced limits: 3 submissions per 10 minutes per IP and 10 per day per hashed email. `429` includes `Retry-After` and `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset`. The Phase 1 boundary is Cloudflare edge limiting plus exactly one API worker (decision **D-RATE-LIMIT** is closed; `docs/design.md` §10). FastAPI keeps an in-process fixed-window limiter as a backstop inside that single worker: counters are per process, cleared on restart and not shared. Do not run a second worker; scaling out requires a durable store and a contract change.
@@ -205,7 +205,7 @@ All admin content routes require a session. Editors may read, create/edit drafts
 | GET    | `/api/v1/admin/content/{collection}`                            | Editor/Admin | `200 {items, next_cursor}` | Filters: `status`, `q`, `category_id`, `kind`.        |
 | POST   | `/api/v1/admin/content/{collection}`                            | Editor/Admin | `201 ContentItemDetail`    | Not for fixed collections. Creates identity + draft.          |
 | GET    | `/api/v1/admin/content/{collection}/{id}`                       | Editor/Admin | `200 ContentItemDetail`    | Includes draft, published and version summary.                |
-| PUT    | `/api/v1/admin/content/{collection}/{id}/draft`                 | Editor/Admin | `200 ContentVersion`       | New immutable version; `If-Match` required.                 |
+| PUT    | `/api/v1/admin/content/{collection}/{id}/draft`                 | Editor/Admin | `200 ContentVersion`       | New immutable version; `If-Match` or `expected_version_id` must match an existing draft, and both are omitted for a first draft. |
 | POST   | `/api/v1/admin/content/{collection}/{id}/submit`                | Editor/Admin | `200 ContentItemDetail`    | Sets `in_review`; rejects an empty draft.                   |
 | POST   | `/api/v1/admin/content/{collection}/{id}/publish`               | Admin        | `200 ContentItemDetail`    | Validates the stored payload, swaps the pointer, audits and revalidates. |
 | POST   | `/api/v1/admin/content/{collection}/{id}/unpublish`             | Admin        | `200 ContentItemDetail`    | Clears published pointer, clones live into a draft, audits and revalidates. |

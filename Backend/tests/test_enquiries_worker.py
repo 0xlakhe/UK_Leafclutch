@@ -83,6 +83,8 @@ def test_internal_alert_omits_the_full_message() -> None:
     assert "https://example.test/admin/enquiries/1" in rendered.text
     assert "A confidential project description." not in rendered.text
     assert "A confidential project description." not in (rendered.html or "")
+    assert "alex@example.co.uk" not in rendered.text
+    assert "alex@example.co.uk" not in (rendered.html or "")
 
 
 async def test_worker_sends_and_marks_rows_sent_once(api, db_session) -> None:

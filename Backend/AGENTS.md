@@ -1,10 +1,10 @@
 # Backend rules
 
-Repo-wide rules are in `../AGENTS.md`: read that file first. Its skill gate, routing, shared standards and model rule apply here. This file adds backend specifics only.
+Repo-wide rules are shared with the rest of the workspace and are not committed in this backend-only branch. In short: load the matching skill before a task and name it in one line; write British English; invent no prices, client names, logos, figures, testimonials or certifications; keep secrets in the environment or a secret manager, never in the repository, browser code or logs; commit locally and do not push, merge, rebase or rewrite history without the owner's word. This file adds backend specifics only.
 
 ## Stack and commands
 
-FastAPI, SQLAlchemy 2.0 async, Alembic, Pydantic v2, uv and PostgreSQL 15+ (tested with 16). The only implemented HTTP route is `/health`; `docs/api.md` and `docs/openapi.yaml` define the Phase 1 contract.
+Phase 1 is implemented. FastAPI, SQLAlchemy 2.0 async, Alembic, Pydantic v2, uv and PostgreSQL 15+ (tested with 16). `docs/openapi.yaml` is the machine-readable contract; `docs/api.md` explains it.
 
 Run from this `Backend/` directory:
 
