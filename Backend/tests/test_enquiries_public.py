@@ -261,6 +261,129 @@ async def test_turnstile_non_object_response_uses_the_documented_fallback(
     assert await db_session.scalar(text("SELECT count(*) FROM email_outbox")) == 0
 
 
+async def test_turnstile_test_key_success_stores_the_enquiry(api, db_session) -> None:
+    import httpx
+
+    from app.api.deps import get_turnstile_verifier
+    from app.main import app
+    from app.services.turnstile import CloudflareTurnstileVerifier
+
+    version_id = await publish_privacy(db_session)
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(200, json={"success": True})
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    verifier = CloudflareTurnstileVerifier(
+        secret_key="1x0000000000000000000000000000000AA", client=client
+    )
+    app.dependency_overrides[get_turnstile_verifier] = lambda: verifier
+    try:
+        response = await api.client.post(
+            BASE,
+            json=enquiry_payload(
+                version_id,
+                email="turnstile-test@example.test",
+                turnstile_token="dummy-token",
+            ),
+        )
+    finally:
+        app.dependency_overrides[get_turnstile_verifier] = lambda: api.turnstile
+        await client.aclose()
+
+    assert response.status_code == 201
+    assert response.json() == {"status": "received"}
+    assert await db_session.scalar(
+        text(
+            "SELECT count(*) FROM enquiries "
+            "WHERE email = 'turnstile-test@example.test'"
+        )
+    ) == 1
+    assert await db_session.scalar(text("SELECT count(*) FROM email_outbox")) == 2
+
+    body = requests[0].content.decode()
+    assert "secret=1x0000000000000000000000000000000AA" in body
+    assert "secret=1x00000000000000000000AA" not in body
+    assert "response=dummy-token" in body
+
+
+async def test_turnstile_token_error_in_a_400_response_is_a_client_error(
+    api, db_session
+) -> None:
+    import httpx
+
+    from app.api.deps import get_turnstile_verifier
+    from app.main import app
+    from app.services.turnstile import CloudflareTurnstileVerifier
+
+    version_id = await publish_privacy(db_session)
+    client = httpx.AsyncClient(
+        transport=httpx.MockTransport(
+            lambda request: httpx.Response(
+                400,
+                json={
+                    "success": False,
+                    "error-codes": ["invalid-input-response"],
+                },
+            )
+        )
+    )
+    verifier = CloudflareTurnstileVerifier(
+        secret_key="1x0000000000000000000000000000000AA", client=client
+    )
+    app.dependency_overrides[get_turnstile_verifier] = lambda: verifier
+    try:
+        response = await api.client.post(
+            BASE, json=enquiry_payload(version_id, turnstile_token="stale-token")
+        )
+    finally:
+        app.dependency_overrides[get_turnstile_verifier] = lambda: api.turnstile
+        await client.aclose()
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "turnstile_failed"
+    assert await db_session.scalar(text("SELECT count(*) FROM enquiries")) == 0
+    assert await db_session.scalar(text("SELECT count(*) FROM email_outbox")) == 0
+
+
+async def test_turnstile_internal_error_uses_the_dependency_fallback(
+    api, db_session
+) -> None:
+    import httpx
+
+    from app.api.deps import get_turnstile_verifier
+    from app.main import app
+    from app.services.turnstile import CloudflareTurnstileVerifier
+
+    version_id = await publish_privacy(db_session)
+    client = httpx.AsyncClient(
+        transport=httpx.MockTransport(
+            lambda request: httpx.Response(
+                200,
+                json={"success": False, "error-codes": ["internal-error"]},
+            )
+        )
+    )
+    verifier = CloudflareTurnstileVerifier(
+        secret_key="1x0000000000000000000000000000000AA", client=client
+    )
+    app.dependency_overrides[get_turnstile_verifier] = lambda: verifier
+    try:
+        response = await api.client.post(BASE, json=enquiry_payload(version_id))
+    finally:
+        app.dependency_overrides[get_turnstile_verifier] = lambda: api.turnstile
+        await client.aclose()
+
+    assert response.status_code == 503
+    body = response.json()["error"]
+    assert body["code"] == "dependency_unavailable"
+    assert body["details"]["fallback_email"] == FALLBACK_EMAIL
+    assert await db_session.scalar(text("SELECT count(*) FROM enquiries")) == 0
+    assert await db_session.scalar(text("SELECT count(*) FROM email_outbox")) == 0
+
+
 async def test_rate_limit_returns_429_with_headers(api, db_session) -> None:
     version_id = await publish_privacy(db_session)
 
