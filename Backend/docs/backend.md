@@ -511,7 +511,7 @@ Failed sign-ins carry a SHA-256 email hash, never the raw email. The admin audit
 
 ## 7. Public content and caching
 
-There are three public content reads. All return published content only; drafts, soft-deleted rows, unapproved legal copy and expired approvals never appear.
+There are three public content reads. All return published content only; drafts, soft-deleted rows, unapproved legal copy and expired approvals never appear. The public SEO object adds `default_social_image_url`, an absolute Open Graph URL derived server-side from the published media reference; it is `null` when the media is missing, private or deleted, or when `SUPABASE_URL` is unset. The admin write shape keeps `SEODefaults` with the media id only.
 
 | Endpoint | Returns |
 |---|---|

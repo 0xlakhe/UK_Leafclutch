@@ -727,6 +727,37 @@ def test_public_content_read_contract(spec: dict) -> None:
     }
 
 
+def test_public_seo_contract_adds_the_absolute_social_image_url(spec: dict) -> None:
+    schemas = spec["components"]["schemas"]
+    admin = schemas["SEODefaults"]
+    assert set(admin["properties"]) == {
+        "meta_title",
+        "meta_description",
+        "default_social_image_media_id",
+    }
+    assert "default_social_image_url" not in admin["properties"]
+
+    public = schemas["PublicSEODefaults"]
+    assert public["allOf"][0]["$ref"] == "#/components/schemas/SEODefaults"
+    url = public["allOf"][1]["properties"]["default_social_image_url"]
+    assert url["type"] == ["string", "null"]
+    assert url["format"] == "uri"
+    assert "default_social_image_url" not in public["allOf"][1].get("required", [])
+
+    assert schemas["SiteSettingsPublic"]["properties"]["seo_defaults"]["$ref"] == (
+        "#/components/schemas/PublicSEODefaults"
+    )
+    assert schemas["Landing"]["properties"]["seo"]["$ref"] == (
+        "#/components/schemas/PublicSEODefaults"
+    )
+    assert schemas["LegalPage"]["properties"]["seo"]["$ref"] == (
+        "#/components/schemas/PublicSEODefaults"
+    )
+
+    admin_settings = schemas["SiteSettingsData"]["properties"]["seo_defaults"]
+    assert admin_settings["$ref"] == "#/components/schemas/SEODefaults"
+
+
 def test_media_contract_covers_upload_visibility_and_signed_urls(spec: dict) -> None:
     uploads = spec["paths"]["/api/v1/admin/media/uploads"]["post"]
     complete = spec["paths"]["/api/v1/admin/media"]["post"]

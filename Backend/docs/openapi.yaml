@@ -2097,6 +2097,19 @@ components:
         default_social_image_media_id:
           type: [string, 'null']
           format: uuid
+    PublicSEODefaults:
+      description: |
+        Public SEO defaults. `default_social_image_url` is derived server-side
+        from the referenced public media; it is absolute when `SUPABASE_URL` is
+        configured and `null` otherwise. It is never accepted on an admin write.
+      allOf:
+        - $ref: '#/components/schemas/SEODefaults'
+        - type: object
+          properties:
+            default_social_image_url:
+              type: [string, 'null']
+              format: uri
+              description: Absolute public URL for Open Graph and social cards.
     MediaRef:
       type: object
       required: [id, url, alt]
@@ -2192,7 +2205,7 @@ components:
             - $ref: '#/components/schemas/PrivacyNoticeRef'
             - type: 'null'
         seo_defaults:
-          $ref: '#/components/schemas/SEODefaults'
+          $ref: '#/components/schemas/PublicSEODefaults'
         vat_number:
           type: [string, 'null']
     PageSection:
@@ -2347,7 +2360,7 @@ components:
       required: [seo, sections, services, featured_projects, proof_figures, testimonials, client_logos, faqs]
       properties:
         seo:
-          $ref: '#/components/schemas/SEODefaults'
+          $ref: '#/components/schemas/PublicSEODefaults'
         sections:
           type: array
           items:
@@ -2398,7 +2411,7 @@ components:
           type: string
           format: date
         seo:
-          $ref: '#/components/schemas/SEODefaults'
+          $ref: '#/components/schemas/PublicSEODefaults'
     EnquiryCreate:
       type: object
       required: [name, email, message, consent, consent_notice_version_id, turnstile_token, source_page]

@@ -148,8 +148,9 @@ Sign-in, TOTP verification, sign-out, password reset, cookie handling and CSRF p
 
 `GET /public/legal/{key}` accepts `privacy|cookies|terms|accessibility`, returns the published, approved version, and `404`s for an unknown key, an unpublished key, a soft-deleted page or a published pointer without staff approval. `body` is Markdown (CommonMark).
 
-Public media references use:
+The public SEO object is `PublicSEODefaults`: the admin fields plus `default_social_image_url`, a ready-to-use absolute URL derived server-side from the referenced public media. `meta_title`, `meta_description`, `default_social_image_media_id` and `default_social_image_url` are all present on `/public/site`, `/public/landing` and `/public/legal/{key}`. When the image is missing, private or soft-deleted, both `default_social_image_media_id` and `default_social_image_url` are `null`. When `SUPABASE_URL` is unset the URL is `null` rather than a relative path, because a relative value is not a valid Open Graph URL. The URL is public-only and is never accepted on an admin write; the admin shape stays `SEODefaults` with the media id only.
 
+Public media references use:
 ```json
 {
   "id": "uuid",
@@ -520,7 +521,7 @@ Retry-After: 300
 
 ```json
 {
-  "seo": {"meta_title": "...", "meta_description": "...", "default_social_image_media_id": null},
+  "seo": {"meta_title": "...", "meta_description": "...", "default_social_image_media_id": "uuid-or-null", "default_social_image_url": "https://<project>.supabase.co/storage/v1/object/public/site-media/sample/social.png"},
   "sections": [
     {"key": "hero", "position": 1, "payload": {"section_key": "hero", "headline": "...", "introduction": "..."}}
   ],
@@ -534,6 +535,8 @@ Retry-After: 300
   "faqs": []
 }
 ```
+
+The SEO block on the landing, site and legal reads returns the absolute `default_social_image_url` whenever the referenced media is live and public and `SUPABASE_URL` is configured; it returns `null` otherwise. The frontend can use it directly as `og:image` without rebuilding a Storage path.
 
 ## 7. Open items and limitations
 
