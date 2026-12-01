@@ -84,17 +84,17 @@ erDiagram
 
 #### `approvals`
 
-| Column | Type | NULL | Default | References |
-|---|---|---|---|---|
-| `id` | `UUID` | no | `app uuid7()` | — |
-| `project_version_id` | `UUID` | yes | `—` | project_versions.id |
-| `proof_item_version_id` | `UUID` | yes | `—` | proof_item_versions.id |
-| `evidence_media_id` | `UUID` | no | `—` | media.id |
-| `approved_by` | `TEXT` | no | `—` | — |
-| `approved_on` | `DATE` | no | `—` | — |
-| `expires_on` | `DATE` | yes | `—` | — |
-| `revoked_at` | `TIMESTAMP WITH TIME ZONE` | yes | `—` | — |
-| `created_at` | `TIMESTAMP WITH TIME ZONE` | no | `now()` | — |
+| Column                    | Type                         | NULL | Default         | References             |
+| ------------------------- | ---------------------------- | ---- | --------------- | ---------------------- |
+| `id`                    | `UUID`                     | no   | `app uuid7()` | —                     |
+| `project_version_id`    | `UUID`                     | yes  | `—`          | project_versions.id    |
+| `proof_item_version_id` | `UUID`                     | yes  | `—`          | proof_item_versions.id |
+| `evidence_media_id`     | `UUID`                     | no   | `—`          | media.id               |
+| `approved_by`           | `TEXT`                     | no   | `—`          | —                     |
+| `approved_on`           | `DATE`                     | no   | `—`          | —                     |
+| `expires_on`            | `DATE`                     | yes  | `—`          | —                     |
+| `revoked_at`            | `TIMESTAMP WITH TIME ZONE` | yes  | `—`          | —                     |
+| `created_at`            | `TIMESTAMP WITH TIME ZONE` | no   | `now()`       | —                     |
 
 - FK `auto-named` (project_version_id) → (project_versions.id), ON DELETE RESTRICT.
 - CHECK `ck_approvals_expiry`: `expires_on IS NULL OR expires_on >= approved_on`.
@@ -107,18 +107,18 @@ erDiagram
 
 #### `audit_log`
 
-| Column | Type | NULL | Default | References |
-|---|---|---|---|---|
-| `id` | `UUID` | no | `app uuid7()` | — |
-| `actor_user_id` | `UUID` | yes | `—` | users.id |
-| `action` | `TEXT` | no | `—` | — |
-| `entity_type` | `TEXT` | no | `—` | — |
-| `entity_id` | `UUID` | yes | `—` | — |
-| `summary` | `TEXT` | no | `—` | — |
-| `changes` | `JSONB` | no | `'{}'::jsonb` | — |
-| `ip_address` | `INET` | yes | `—` | — |
-| `user_agent` | `TEXT` | yes | `—` | — |
-| `created_at` | `TIMESTAMP WITH TIME ZONE` | no | `now()` | — |
+| Column            | Type                         | NULL | Default         | References |
+| ----------------- | ---------------------------- | ---- | --------------- | ---------- |
+| `id`            | `UUID`                     | no   | `app uuid7()` | —         |
+| `actor_user_id` | `UUID`                     | yes  | `—`          | users.id   |
+| `action`        | `TEXT`                     | no   | `—`          | —         |
+| `entity_type`   | `TEXT`                     | no   | `—`          | —         |
+| `entity_id`     | `UUID`                     | yes  | `—`          | —         |
+| `summary`       | `TEXT`                     | no   | `—`          | —         |
+| `changes`       | `JSONB`                    | no   | `'{}'::jsonb` | —         |
+| `ip_address`    | `INET`                     | yes  | `—`          | —         |
+| `user_agent`    | `TEXT`                     | yes  | `—`          | —         |
+| `created_at`    | `TIMESTAMP WITH TIME ZONE` | no   | `now()`       | —         |
 
 - PRIMARY KEY (id).
 - FK `auto-named` (actor_user_id) → (users.id), ON DELETE SET NULL.
@@ -129,23 +129,23 @@ erDiagram
 
 #### `email_outbox`
 
-| Column | Type | NULL | Default | References |
-|---|---|---|---|---|
-| `id` | `UUID` | no | `app uuid7()` | — |
-| `kind` | `VARCHAR(60)` | no | `—` | — |
-| `recipient` | `CITEXT` | no | `—` | — |
-| `reply_to` | `CITEXT` | yes | `—` | — |
-| `subject` | `TEXT` | no | `—` | — |
-| `text_body` | `TEXT` | no | `—` | — |
-| `html_body` | `TEXT` | yes | `—` | — |
-| `template_data` | `JSONB` | no | `'{}'::jsonb` | — |
-| `status` | `VARCHAR(20)` | no | `pending` | — |
-| `attempts` | `INTEGER` | no | `0` | — |
-| `next_attempt_at` | `TIMESTAMP WITH TIME ZONE` | yes | `—` | — |
-| `last_error` | `TEXT` | yes | `—` | — |
-| `sent_at` | `TIMESTAMP WITH TIME ZONE` | yes | `—` | — |
-| `created_at` | `TIMESTAMP WITH TIME ZONE` | no | `now()` | — |
-| `enquiry_id` | `UUID` | yes | `—` | enquiries.id |
+| Column              | Type                         | NULL | Default         | References   |
+| ------------------- | ---------------------------- | ---- | --------------- | ------------ |
+| `id`              | `UUID`                     | no   | `app uuid7()` | —           |
+| `kind`            | `VARCHAR(60)`              | no   | `—`          | —           |
+| `recipient`       | `CITEXT`                   | no   | `—`          | —           |
+| `reply_to`        | `CITEXT`                   | yes  | `—`          | —           |
+| `subject`         | `TEXT`                     | no   | `—`          | —           |
+| `text_body`       | `TEXT`                     | no   | `—`          | —           |
+| `html_body`       | `TEXT`                     | yes  | `—`          | —           |
+| `template_data`   | `JSONB`                    | no   | `'{}'::jsonb` | —           |
+| `status`          | `VARCHAR(20)`              | no   | `pending`     | —           |
+| `attempts`        | `INTEGER`                  | no   | `0`           | —           |
+| `next_attempt_at` | `TIMESTAMP WITH TIME ZONE` | yes  | `—`          | —           |
+| `last_error`      | `TEXT`                     | yes  | `—`          | —           |
+| `sent_at`         | `TIMESTAMP WITH TIME ZONE` | yes  | `—`          | —           |
+| `created_at`      | `TIMESTAMP WITH TIME ZONE` | no   | `now()`       | —           |
+| `enquiry_id`      | `UUID`                     | yes  | `—`          | enquiries.id |
 
 - CHECK `ck_email_outbox_status`: `status IN ('pending', 'processing', 'sent', 'failed')`.
 - CHECK `ck_email_outbox_template_object`: `jsonb_typeof(template_data) = 'object'`.
@@ -157,21 +157,21 @@ erDiagram
 
 #### `enquiries`
 
-| Column | Type | NULL | Default | References |
-|---|---|---|---|---|
-| `id` | `UUID` | no | `app uuid7()` | — |
-| `name` | `TEXT` | no | `—` | — |
-| `email` | `CITEXT` | no | `—` | — |
-| `company` | `TEXT` | yes | `—` | — |
-| `service_id` | `UUID` | yes | `—` | services.id |
-| `service_label` | `TEXT` | no | `—` | — |
-| `message` | `TEXT` | no | `—` | — |
-| `source_page` | `TEXT` | no | `—` | — |
-| `consent_notice_version_id` | `UUID` | no | `—` | legal_page_versions.id |
-| `consent_notice_version_label` | `TEXT` | no | `—` | — |
-| `status` | `VARCHAR(20)` | no | `New` | — |
-| `first_replied_at` | `TIMESTAMP WITH TIME ZONE` | yes | `—` | — |
-| `created_at` | `TIMESTAMP WITH TIME ZONE` | no | `now()` | — |
+| Column                           | Type                         | NULL | Default         | References             |
+| -------------------------------- | ---------------------------- | ---- | --------------- | ---------------------- |
+| `id`                           | `UUID`                     | no   | `app uuid7()` | —                     |
+| `name`                         | `TEXT`                     | no   | `—`          | —                     |
+| `email`                        | `CITEXT`                   | no   | `—`          | —                     |
+| `company`                      | `TEXT`                     | yes  | `—`          | —                     |
+| `service_id`                   | `UUID`                     | yes  | `—`          | services.id            |
+| `service_label`                | `TEXT`                     | no   | `—`          | —                     |
+| `message`                      | `TEXT`                     | no   | `—`          | —                     |
+| `source_page`                  | `TEXT`                     | no   | `—`          | —                     |
+| `consent_notice_version_id`    | `UUID`                     | no   | `—`          | legal_page_versions.id |
+| `consent_notice_version_label` | `TEXT`                     | no   | `—`          | —                     |
+| `status`                       | `VARCHAR(20)`              | no   | `New`         | —                     |
+| `first_replied_at`             | `TIMESTAMP WITH TIME ZONE` | yes  | `—`          | —                     |
+| `created_at`                   | `TIMESTAMP WITH TIME ZONE` | no   | `now()`       | —                     |
 
 - FK `auto-named` (consent_notice_version_id) → (legal_page_versions.id), ON DELETE RESTRICT.
 - FK `auto-named` (service_id) → (services.id), ON DELETE SET NULL.
@@ -184,13 +184,13 @@ erDiagram
 
 #### `enquiry_notes`
 
-| Column | Type | NULL | Default | References |
-|---|---|---|---|---|
-| `id` | `UUID` | no | `app uuid7()` | — |
-| `enquiry_id` | `UUID` | no | `—` | enquiries.id |
-| `author_user_id` | `UUID` | yes | `—` | users.id |
-| `body` | `TEXT` | no | `—` | — |
-| `created_at` | `TIMESTAMP WITH TIME ZONE` | no | `now()` | — |
+| Column             | Type                         | NULL | Default         | References   |
+| ------------------ | ---------------------------- | ---- | --------------- | ------------ |
+| `id`             | `UUID`                     | no   | `app uuid7()` | —           |
+| `enquiry_id`     | `UUID`                     | no   | `—`          | enquiries.id |
+| `author_user_id` | `UUID`                     | yes  | `—`          | users.id     |
+| `body`           | `TEXT`                     | no   | `—`          | —           |
+| `created_at`     | `TIMESTAMP WITH TIME ZONE` | no   | `now()`       | —           |
 
 - FK `auto-named` (author_user_id) → (users.id), ON DELETE RESTRICT.
 - FK `auto-named` (enquiry_id) → (enquiries.id), ON DELETE CASCADE.
@@ -199,15 +199,15 @@ erDiagram
 
 #### `faq_versions`
 
-| Column | Type | NULL | Default | References |
-|---|---|---|---|---|
-| `faq_id` | `UUID` | no | `—` | faqs.id |
-| `question` | `TEXT` | no | `—` | — |
-| `answer` | `TEXT` | no | `—` | — |
-| `id` | `UUID` | no | `app uuid7()` | — |
-| `version_number` | `INTEGER` | no | `—` | — |
-| `created_at` | `TIMESTAMP WITH TIME ZONE` | no | `now()` | — |
-| `created_by_user_id` | `UUID` | yes | `—` | users.id |
+| Column                 | Type                         | NULL | Default         | References |
+| ---------------------- | ---------------------------- | ---- | --------------- | ---------- |
+| `faq_id`             | `UUID`                     | no   | `—`          | faqs.id    |
+| `question`           | `TEXT`                     | no   | `—`          | —         |
+| `answer`             | `TEXT`                     | no   | `—`          | —         |
+| `id`                 | `UUID`                     | no   | `app uuid7()` | —         |
+| `version_number`     | `INTEGER`                  | no   | `—`          | —         |
+| `created_at`         | `TIMESTAMP WITH TIME ZONE` | no   | `now()`       | —         |
+| `created_by_user_id` | `UUID`                     | yes  | `—`          | users.id   |
 
 - CHECK `ck_faq_versions_number_positive`: `version_number > 0`.
 - UNIQUE `uq_faq_versions_identity_id` (faq_id, id).
@@ -218,19 +218,19 @@ erDiagram
 
 #### `faqs`
 
-| Column | Type | NULL | Default | References |
-|---|---|---|---|---|
-| `draft_sort_order` | `INTEGER` | no | `0` | — |
-| `published_sort_order` | `INTEGER` | no | `0` | — |
-| `id` | `UUID` | no | `app uuid7()` | faq_versions.faq_id, faq_versions.faq_id |
-| `draft_version_id` | `UUID` | yes | `—` | faq_versions.id |
-| `published_version_id` | `UUID` | yes | `—` | faq_versions.id |
-| `draft_state` | `VARCHAR(20)` | no | `draft` | — |
-| `created_at` | `TIMESTAMP WITH TIME ZONE` | no | `now()` | — |
-| `updated_at` | `TIMESTAMP WITH TIME ZONE` | no | `now()` | — |
-| `created_by_user_id` | `UUID` | yes | `—` | users.id |
-| `updated_by_user_id` | `UUID` | yes | `—` | users.id |
-| `deleted_at` | `TIMESTAMP WITH TIME ZONE` | yes | `—` | — |
+| Column                   | Type                         | NULL | Default         | References                               |
+| ------------------------ | ---------------------------- | ---- | --------------- | ---------------------------------------- |
+| `draft_sort_order`     | `INTEGER`                  | no   | `0`           | —                                       |
+| `published_sort_order` | `INTEGER`                  | no   | `0`           | —                                       |
+| `id`                   | `UUID`                     | no   | `app uuid7()` | faq_versions.faq_id, faq_versions.faq_id |
+| `draft_version_id`     | `UUID`                     | yes  | `—`          | faq_versions.id                          |
+| `published_version_id` | `UUID`                     | yes  | `—`          | faq_versions.id                          |
+| `draft_state`          | `VARCHAR(20)`              | no   | `draft`       | —                                       |
+| `created_at`           | `TIMESTAMP WITH TIME ZONE` | no   | `now()`       | —                                       |
+| `updated_at`           | `TIMESTAMP WITH TIME ZONE` | no   | `now()`       | —                                       |
+| `created_by_user_id`   | `UUID`                     | yes  | `—`          | users.id                                 |
+| `updated_by_user_id`   | `UUID`                     | yes  | `—`          | users.id                                 |
+| `deleted_at`           | `TIMESTAMP WITH TIME ZONE` | yes  | `—`          | —                                       |
 
 - FK `auto-named` (created_by_user_id) → (users.id), ON DELETE RESTRICT.
 - CHECK `ck_faqs_sort_orders`: `draft_sort_order >= 0 AND published_sort_order >= 0`.
@@ -245,19 +245,19 @@ erDiagram
 
 #### `invites`
 
-| Column | Type | NULL | Default | References |
-|---|---|---|---|---|
-| `id` | `UUID` | no | `app uuid7()` | — |
-| `name` | `TEXT` | no | `—` | — |
-| `email` | `CITEXT` | no | `—` | — |
-| `role` | `VARCHAR(20)` | no | `—` | — |
-| `token_hash` | `VARCHAR(64)` | no | `—` | — |
-| `invited_by_user_id` | `UUID` | yes | `—` | users.id |
-| `accepted_by_user_id` | `UUID` | yes | `—` | users.id |
-| `created_at` | `TIMESTAMP WITH TIME ZONE` | no | `now()` | — |
-| `expires_at` | `TIMESTAMP WITH TIME ZONE` | no | `—` | — |
-| `accepted_at` | `TIMESTAMP WITH TIME ZONE` | yes | `—` | — |
-| `revoked_at` | `TIMESTAMP WITH TIME ZONE` | yes | `—` | — |
+| Column                  | Type                         | NULL | Default         | References |
+| ----------------------- | ---------------------------- | ---- | --------------- | ---------- |
+| `id`                  | `UUID`                     | no   | `app uuid7()` | —         |
+| `name`                | `TEXT`                     | no   | `—`          | —         |
+| `email`               | `CITEXT`                   | no   | `—`          | —         |
+| `role`                | `VARCHAR(20)`              | no   | `—`          | —         |
+| `token_hash`          | `VARCHAR(64)`              | no   | `—`          | —         |
+| `invited_by_user_id`  | `UUID`                     | yes  | `—`          | users.id   |
+| `accepted_by_user_id` | `UUID`                     | yes  | `—`          | users.id   |
+| `created_at`          | `TIMESTAMP WITH TIME ZONE` | no   | `now()`       | —         |
+| `expires_at`          | `TIMESTAMP WITH TIME ZONE` | no   | `—`          | —         |
+| `accepted_at`         | `TIMESTAMP WITH TIME ZONE` | yes  | `—`          | —         |
+| `revoked_at`          | `TIMESTAMP WITH TIME ZONE` | yes  | `—`          | —         |
 
 - PRIMARY KEY (id).
 - FK `auto-named` (invited_by_user_id) → (users.id), ON DELETE RESTRICT.
@@ -270,19 +270,19 @@ erDiagram
 
 #### `legal_page_versions`
 
-| Column | Type | NULL | Default | References |
-|---|---|---|---|---|
-| `legal_page_id` | `UUID` | no | `—` | legal_pages.id |
-| `title` | `TEXT` | no | `—` | — |
-| `body` | `TEXT` | no | `—` | — |
-| `effective_on` | `DATE` | no | `—` | — |
-| `author_id` | `UUID` | no | `—` | users.id |
-| `approver_id` | `UUID` | yes | `—` | users.id |
-| `approved_at` | `TIMESTAMP WITH TIME ZONE` | yes | `—` | — |
-| `id` | `UUID` | no | `app uuid7()` | — |
-| `version_number` | `INTEGER` | no | `—` | — |
-| `created_at` | `TIMESTAMP WITH TIME ZONE` | no | `now()` | — |
-| `created_by_user_id` | `UUID` | yes | `—` | users.id |
+| Column                 | Type                         | NULL | Default         | References     |
+| ---------------------- | ---------------------------- | ---- | --------------- | -------------- |
+| `legal_page_id`      | `UUID`                     | no   | `—`          | legal_pages.id |
+| `title`              | `TEXT`                     | no   | `—`          | —             |
+| `body`               | `TEXT`                     | no   | `—`          | —             |
+| `effective_on`       | `DATE`                     | no   | `—`          | —             |
+| `author_id`          | `UUID`                     | no   | `—`          | users.id       |
+| `approver_id`        | `UUID`                     | yes  | `—`          | users.id       |
+| `approved_at`        | `TIMESTAMP WITH TIME ZONE` | yes  | `—`          | —             |
+| `id`                 | `UUID`                     | no   | `app uuid7()` | —             |
+| `version_number`     | `INTEGER`                  | no   | `—`          | —             |
+| `created_at`         | `TIMESTAMP WITH TIME ZONE` | no   | `now()`       | —             |
+| `created_by_user_id` | `UUID`                     | yes  | `—`          | users.id       |
 
 - CHECK `ck_legal_page_versions_number_positive`: `version_number > 0`.
 - FK `auto-named` (approver_id) → (users.id), ON DELETE RESTRICT.
@@ -297,19 +297,19 @@ erDiagram
 
 #### `legal_pages`
 
-| Column | Type | NULL | Default | References |
-|---|---|---|---|---|
-| `page_key` | `VARCHAR(40)` | no | `—` | — |
-| `slug` | `VARCHAR(160)` | no | `—` | — |
-| `id` | `UUID` | no | `app uuid7()` | legal_page_versions.legal_page_id, legal_page_versions.legal_page_id |
-| `draft_version_id` | `UUID` | yes | `—` | legal_page_versions.id |
-| `published_version_id` | `UUID` | yes | `—` | legal_page_versions.id |
-| `draft_state` | `VARCHAR(20)` | no | `draft` | — |
-| `created_at` | `TIMESTAMP WITH TIME ZONE` | no | `now()` | — |
-| `updated_at` | `TIMESTAMP WITH TIME ZONE` | no | `now()` | — |
-| `created_by_user_id` | `UUID` | yes | `—` | users.id |
-| `updated_by_user_id` | `UUID` | yes | `—` | users.id |
-| `deleted_at` | `TIMESTAMP WITH TIME ZONE` | yes | `—` | — |
+| Column                   | Type                         | NULL | Default         | References                                                           |
+| ------------------------ | ---------------------------- | ---- | --------------- | -------------------------------------------------------------------- |
+| `page_key`             | `VARCHAR(40)`              | no   | `—`          | —                                                                   |
+| `slug`                 | `VARCHAR(160)`             | no   | `—`          | —                                                                   |
+| `id`                   | `UUID`                     | no   | `app uuid7()` | legal_page_versions.legal_page_id, legal_page_versions.legal_page_id |
+| `draft_version_id`     | `UUID`                     | yes  | `—`          | legal_page_versions.id                                               |
+| `published_version_id` | `UUID`                     | yes  | `—`          | legal_page_versions.id                                               |
+| `draft_state`          | `VARCHAR(20)`              | no   | `draft`       | —                                                                   |
+| `created_at`           | `TIMESTAMP WITH TIME ZONE` | no   | `now()`       | —                                                                   |
+| `updated_at`           | `TIMESTAMP WITH TIME ZONE` | no   | `now()`       | —                                                                   |
+| `created_by_user_id`   | `UUID`                     | yes  | `—`          | users.id                                                             |
+| `updated_by_user_id`   | `UUID`                     | yes  | `—`          | users.id                                                             |
+| `deleted_at`           | `TIMESTAMP WITH TIME ZONE` | yes  | `—`          | —                                                                   |
 
 - PRIMARY KEY (id).
 - FK `fk_legal_pages_published_version_identity` (id, published_version_id) → (legal_page_versions.legal_page_id, legal_page_versions.id), ON DELETE RESTRICT.
@@ -325,22 +325,22 @@ erDiagram
 
 #### `media`
 
-| Column | Type | NULL | Default | References |
-|---|---|---|---|---|
-| `id` | `UUID` | no | `app uuid7()` | — |
-| `bucket` | `TEXT` | no | `—` | — |
-| `object_key` | `TEXT` | no | `—` | — |
-| `original_filename` | `TEXT` | no | `—` | — |
-| `mime_type` | `TEXT` | no | `—` | — |
-| `byte_size` | `BIGINT` | no | `—` | — |
-| `width` | `INTEGER` | yes | `—` | — |
-| `height` | `INTEGER` | yes | `—` | — |
-| `checksum` | `TEXT` | no | `—` | — |
-| `alt_text` | `TEXT` | yes | `—` | — |
-| `visibility` | `VARCHAR(20)` | no | `—` | — |
-| `uploader_user_id` | `UUID` | yes | `—` | users.id |
-| `created_at` | `TIMESTAMP WITH TIME ZONE` | no | `now()` | — |
-| `deleted_at` | `TIMESTAMP WITH TIME ZONE` | yes | `—` | — |
+| Column                | Type                         | NULL | Default         | References   |
+| --------------------- | ---------------------------- | ---- | --------------- | ------------- |
+| `id`                | `UUID`                     | no   | `app uuid7()` | —            |
+| `bucket`            | `TEXT`                     | no   | `—`          | —            |
+| `object_key`        | `TEXT`                     | no   | `—`          | —            |
+| `original_filename` | `TEXT`                     | no   | `—`          | —            |
+| `mime_type`         | `TEXT`                     | no   | `—`          | —            |
+| `byte_size`         | `BIGINT`                   | no   | `—`          | —            |
+| `width`             | `INTEGER`                  | yes  | `—`          | —            |
+| `height`            | `INTEGER`                  | yes  | `—`          | —            |
+| `checksum`          | `TEXT`                     | no   | `—`          | —            |
+| `alt_text`          | `TEXT`                     | yes  | `—`          | —            |
+| `visibility`        | `VARCHAR(20)`              | no   | `—`          | —            |
+| `uploader_user_id`  | `UUID`                     | yes  | `—`          | users.id      |
+| `created_at`        | `TIMESTAMP WITH TIME ZONE` | no   | `now()`       | —            |
+| `deleted_at`        | `TIMESTAMP WITH TIME ZONE` | yes  | `—`          | —            |
 
 - CHECK `ck_media_byte_size`: `byte_size >= 0`.
 - CHECK `ck_media_public_image_alt`: `visibility = 'private' OR lower(mime_type) NOT LIKE 'image/%' OR (alt_text IS NOT NULL AND btrim(alt_text) <> '')`.
@@ -354,14 +354,14 @@ erDiagram
 
 #### `page_section_versions`
 
-| Column | Type | NULL | Default | References |
-|---|---|---|---|---|
-| `page_section_id` | `UUID` | no | `—` | page_sections.id |
-| `payload` | `JSONB` | no | `—` | — |
-| `id` | `UUID` | no | `app uuid7()` | — |
-| `version_number` | `INTEGER` | no | `—` | — |
-| `created_at` | `TIMESTAMP WITH TIME ZONE` | no | `now()` | — |
-| `created_by_user_id` | `UUID` | yes | `—` | users.id |
+| Column                 | Type                         | NULL | Default         | References       |
+| ---------------------- | ---------------------------- | ---- | --------------- | ---------------- |
+| `page_section_id`    | `UUID`                     | no   | `—`          | page_sections.id |
+| `payload`            | `JSONB`                    | no   | `—`          | —               |
+| `id`                 | `UUID`                     | no   | `app uuid7()` | —               |
+| `version_number`     | `INTEGER`                  | no   | `—`          | —               |
+| `created_at`         | `TIMESTAMP WITH TIME ZONE` | no   | `now()`       | —               |
+| `created_by_user_id` | `UUID`                     | yes  | `—`          | users.id         |
 
 - UNIQUE `uq_page_section_versions_number` (page_section_id, version_number).
 - UNIQUE `uq_page_section_versions_identity_id` (page_section_id, id).
@@ -373,19 +373,19 @@ erDiagram
 
 #### `page_sections`
 
-| Column | Type | NULL | Default | References |
-|---|---|---|---|---|
-| `section_key` | `VARCHAR(40)` | no | `—` | — |
-| `position` | `INTEGER` | no | `—` | — |
-| `id` | `UUID` | no | `app uuid7()` | page_section_versions.page_section_id, page_section_versions.page_section_id |
-| `draft_version_id` | `UUID` | yes | `—` | page_section_versions.id |
-| `published_version_id` | `UUID` | yes | `—` | page_section_versions.id |
-| `draft_state` | `VARCHAR(20)` | no | `draft` | — |
-| `created_at` | `TIMESTAMP WITH TIME ZONE` | no | `now()` | — |
-| `updated_at` | `TIMESTAMP WITH TIME ZONE` | no | `now()` | — |
-| `created_by_user_id` | `UUID` | yes | `—` | users.id |
-| `updated_by_user_id` | `UUID` | yes | `—` | users.id |
-| `deleted_at` | `TIMESTAMP WITH TIME ZONE` | yes | `—` | — |
+| Column                   | Type                         | NULL | Default         | References                                                                   |
+| ------------------------ | ---------------------------- | ---- | --------------- | ---------------------------------------------------------------------------- |
+| `section_key`          | `VARCHAR(40)`              | no   | `—`          | —                                                                           |
+| `position`             | `INTEGER`                  | no   | `—`          | —                                                                           |
+| `id`                   | `UUID`                     | no   | `app uuid7()` | page_section_versions.page_section_id, page_section_versions.page_section_id |
+| `draft_version_id`     | `UUID`                     | yes  | `—`          | page_section_versions.id                                                     |
+| `published_version_id` | `UUID`                     | yes  | `—`          | page_section_versions.id                                                     |
+| `draft_state`          | `VARCHAR(20)`              | no   | `draft`       | —                                                                           |
+| `created_at`           | `TIMESTAMP WITH TIME ZONE` | no   | `now()`       | —                                                                           |
+| `updated_at`           | `TIMESTAMP WITH TIME ZONE` | no   | `now()`       | —                                                                           |
+| `created_by_user_id`   | `UUID`                     | yes  | `—`          | users.id                                                                     |
+| `updated_by_user_id`   | `UUID`                     | yes  | `—`          | users.id                                                                     |
+| `deleted_at`           | `TIMESTAMP WITH TIME ZONE` | yes  | `—`          | —                                                                           |
 
 - FK `fk_page_sections_draft_version_identity` (id, draft_version_id) → (page_section_versions.page_section_id, page_section_versions.id), ON DELETE RESTRICT.
 - FK `auto-named` (updated_by_user_id) → (users.id), ON DELETE RESTRICT.
@@ -402,20 +402,20 @@ erDiagram
 
 #### `product_versions`
 
-| Column | Type | NULL | Default | References |
-|---|---|---|---|---|
-| `product_id` | `UUID` | no | `—` | products.id |
-| `cover_media_id` | `UUID` | yes | `—` | media.id |
-| `name` | `TEXT` | no | `—` | — |
-| `summary` | `TEXT` | no | `—` | — |
-| `description` | `TEXT` | yes | `—` | — |
-| `approved_for_uk` | `BOOLEAN` | no | `false` | — |
-| `approved_by_user_id` | `UUID` | yes | `—` | users.id |
-| `approved_at` | `TIMESTAMP WITH TIME ZONE` | yes | `—` | — |
-| `id` | `UUID` | no | `app uuid7()` | — |
-| `version_number` | `INTEGER` | no | `—` | — |
-| `created_at` | `TIMESTAMP WITH TIME ZONE` | no | `now()` | — |
-| `created_by_user_id` | `UUID` | yes | `—` | users.id |
+| Column                  | Type                         | NULL | Default         | References  |
+| ----------------------- | ---------------------------- | ---- | --------------- | ----------- |
+| `product_id`          | `UUID`                     | no   | `—`          | products.id |
+| `cover_media_id`      | `UUID`                     | yes  | `—`          | media.id    |
+| `name`                | `TEXT`                     | no   | `—`          | —          |
+| `summary`             | `TEXT`                     | no   | `—`          | —          |
+| `description`         | `TEXT`                     | yes  | `—`          | —          |
+| `approved_for_uk`     | `BOOLEAN`                  | no   | `false`       | —          |
+| `approved_by_user_id` | `UUID`                     | yes  | `—`          | users.id    |
+| `approved_at`         | `TIMESTAMP WITH TIME ZONE` | yes  | `—`          | —          |
+| `id`                  | `UUID`                     | no   | `app uuid7()` | —          |
+| `version_number`      | `INTEGER`                  | no   | `—`          | —          |
+| `created_at`          | `TIMESTAMP WITH TIME ZONE` | no   | `now()`       | —          |
+| `created_by_user_id`  | `UUID`                     | yes  | `—`          | users.id    |
 
 - CHECK `ck_product_versions_number_positive`: `version_number > 0`.
 - UNIQUE `uq_product_versions_identity_id` (product_id, id).
@@ -429,20 +429,20 @@ erDiagram
 
 #### `products`
 
-| Column | Type | NULL | Default | References |
-|---|---|---|---|---|
-| `slug` | `VARCHAR(160)` | no | `—` | — |
-| `draft_sort_order` | `INTEGER` | no | `0` | — |
-| `published_sort_order` | `INTEGER` | no | `0` | — |
-| `id` | `UUID` | no | `app uuid7()` | product_versions.product_id, product_versions.product_id |
-| `draft_version_id` | `UUID` | yes | `—` | product_versions.id |
-| `published_version_id` | `UUID` | yes | `—` | product_versions.id |
-| `draft_state` | `VARCHAR(20)` | no | `draft` | — |
-| `created_at` | `TIMESTAMP WITH TIME ZONE` | no | `now()` | — |
-| `updated_at` | `TIMESTAMP WITH TIME ZONE` | no | `now()` | — |
-| `created_by_user_id` | `UUID` | yes | `—` | users.id |
-| `updated_by_user_id` | `UUID` | yes | `—` | users.id |
-| `deleted_at` | `TIMESTAMP WITH TIME ZONE` | yes | `—` | — |
+| Column                   | Type                         | NULL | Default         | References                                               |
+| ------------------------ | ---------------------------- | ---- | --------------- | -------------------------------------------------------- |
+| `slug`                 | `VARCHAR(160)`             | no   | `—`          | —                                                       |
+| `draft_sort_order`     | `INTEGER`                  | no   | `0`           | —                                                       |
+| `published_sort_order` | `INTEGER`                  | no   | `0`           | —                                                       |
+| `id`                   | `UUID`                     | no   | `app uuid7()` | product_versions.product_id, product_versions.product_id |
+| `draft_version_id`     | `UUID`                     | yes  | `—`          | product_versions.id                                      |
+| `published_version_id` | `UUID`                     | yes  | `—`          | product_versions.id                                      |
+| `draft_state`          | `VARCHAR(20)`              | no   | `draft`       | —                                                       |
+| `created_at`           | `TIMESTAMP WITH TIME ZONE` | no   | `now()`       | —                                                       |
+| `updated_at`           | `TIMESTAMP WITH TIME ZONE` | no   | `now()`       | —                                                       |
+| `created_by_user_id`   | `UUID`                     | yes  | `—`          | users.id                                                 |
+| `updated_by_user_id`   | `UUID`                     | yes  | `—`          | users.id                                                 |
+| `deleted_at`           | `TIMESTAMP WITH TIME ZONE` | yes  | `—`          | —                                                       |
 
 - CHECK `ck_products_sort_orders`: `draft_sort_order >= 0 AND published_sort_order >= 0`.
 - CHECK `ck_products_draft_state`: `draft_state IN ('draft', 'in_review')`.
@@ -458,13 +458,13 @@ erDiagram
 
 #### `project_media`
 
-| Column | Type | NULL | Default | References |
-|---|---|---|---|---|
-| `id` | `UUID` | no | `app uuid7()` | — |
-| `project_version_id` | `UUID` | no | `—` | project_versions.id |
-| `media_id` | `UUID` | no | `—` | media.id |
-| `role` | `VARCHAR(20)` | no | `—` | — |
-| `sort_order` | `INTEGER` | no | `0` | — |
+| Column                 | Type            | NULL | Default         | References          |
+| ---------------------- | --------------- | ---- | --------------- | ------------------- |
+| `id`                 | `UUID`        | no   | `app uuid7()` | —                  |
+| `project_version_id` | `UUID`        | no   | `—`          | project_versions.id |
+| `media_id`           | `UUID`        | no   | `—`          | media.id            |
+| `role`               | `VARCHAR(20)` | no   | `—`          | —                  |
+| `sort_order`         | `INTEGER`     | no   | `0`           | —                  |
 
 - UNIQUE `uq_project_media_order` (project_version_id, role, sort_order).
 - PRIMARY KEY (id).
@@ -476,19 +476,19 @@ erDiagram
 
 #### `project_versions`
 
-| Column | Type | NULL | Default | References |
-|---|---|---|---|---|
-| `project_id` | `UUID` | no | `—` | projects.id |
-| `service_category_id` | `UUID` | yes | `—` | service_categories.id |
-| `title` | `TEXT` | no | `—` | — |
-| `client_need` | `TEXT` | no | `—` | — |
-| `work_done` | `TEXT` | no | `—` | — |
-| `result` | `TEXT` | yes | `—` | — |
-| `technologies` | `TEXT[]` | no | `'{}'::text[]` | — |
-| `id` | `UUID` | no | `app uuid7()` | — |
-| `version_number` | `INTEGER` | no | `—` | — |
-| `created_at` | `TIMESTAMP WITH TIME ZONE` | no | `now()` | — |
-| `created_by_user_id` | `UUID` | yes | `—` | users.id |
+| Column                  | Type                         | NULL | Default          | References            |
+| ----------------------- | ---------------------------- | ---- | ---------------- | --------------------- |
+| `project_id`          | `UUID`                     | no   | `—`           | projects.id           |
+| `service_category_id` | `UUID`                     | yes  | `—`           | service_categories.id |
+| `title`               | `TEXT`                     | no   | `—`           | —                    |
+| `client_need`         | `TEXT`                     | no   | `—`           | —                    |
+| `work_done`           | `TEXT`                     | no   | `—`           | —                    |
+| `result`              | `TEXT`                     | yes  | `—`           | —                    |
+| `technologies`        | `TEXT[]`                   | no   | `'{}'::text[]` | —                    |
+| `id`                  | `UUID`                     | no   | `app uuid7()`  | —                    |
+| `version_number`      | `INTEGER`                  | no   | `—`           | —                    |
+| `created_at`          | `TIMESTAMP WITH TIME ZONE` | no   | `now()`        | —                    |
+| `created_by_user_id`  | `UUID`                     | yes  | `—`           | users.id              |
 
 - FK `auto-named` (service_category_id) → (service_categories.id), ON DELETE RESTRICT.
 - CHECK `ck_project_versions_number_positive`: `version_number > 0`.
@@ -501,20 +501,20 @@ erDiagram
 
 #### `projects`
 
-| Column | Type | NULL | Default | References |
-|---|---|---|---|---|
-| `slug` | `VARCHAR(160)` | no | `—` | — |
-| `draft_sort_order` | `INTEGER` | no | `0` | — |
-| `published_sort_order` | `INTEGER` | no | `0` | — |
-| `id` | `UUID` | no | `app uuid7()` | project_versions.project_id, project_versions.project_id |
-| `draft_version_id` | `UUID` | yes | `—` | project_versions.id |
-| `published_version_id` | `UUID` | yes | `—` | project_versions.id |
-| `draft_state` | `VARCHAR(20)` | no | `draft` | — |
-| `created_at` | `TIMESTAMP WITH TIME ZONE` | no | `now()` | — |
-| `updated_at` | `TIMESTAMP WITH TIME ZONE` | no | `now()` | — |
-| `created_by_user_id` | `UUID` | yes | `—` | users.id |
-| `updated_by_user_id` | `UUID` | yes | `—` | users.id |
-| `deleted_at` | `TIMESTAMP WITH TIME ZONE` | yes | `—` | — |
+| Column                   | Type                         | NULL | Default         | References                                               |
+| ------------------------ | ---------------------------- | ---- | --------------- | -------------------------------------------------------- |
+| `slug`                 | `VARCHAR(160)`             | no   | `—`          | —                                                       |
+| `draft_sort_order`     | `INTEGER`                  | no   | `0`           | —                                                       |
+| `published_sort_order` | `INTEGER`                  | no   | `0`           | —                                                       |
+| `id`                   | `UUID`                     | no   | `app uuid7()` | project_versions.project_id, project_versions.project_id |
+| `draft_version_id`     | `UUID`                     | yes  | `—`          | project_versions.id                                      |
+| `published_version_id` | `UUID`                     | yes  | `—`          | project_versions.id                                      |
+| `draft_state`          | `VARCHAR(20)`              | no   | `draft`       | —                                                       |
+| `created_at`           | `TIMESTAMP WITH TIME ZONE` | no   | `now()`       | —                                                       |
+| `updated_at`           | `TIMESTAMP WITH TIME ZONE` | no   | `now()`       | —                                                       |
+| `created_by_user_id`   | `UUID`                     | yes  | `—`          | users.id                                                 |
+| `updated_by_user_id`   | `UUID`                     | yes  | `—`          | users.id                                                 |
+| `deleted_at`           | `TIMESTAMP WITH TIME ZONE` | yes  | `—`          | —                                                       |
 
 - PRIMARY KEY (id).
 - FK `auto-named` (updated_by_user_id) → (users.id), ON DELETE RESTRICT.
@@ -530,15 +530,15 @@ erDiagram
 
 #### `proof_item_versions`
 
-| Column | Type | NULL | Default | References |
-|---|---|---|---|---|
-| `proof_item_id` | `UUID` | no | `—` | proof_items.id |
-| `media_id` | `UUID` | yes | `—` | media.id |
-| `payload` | `JSONB` | no | `—` | — |
-| `id` | `UUID` | no | `app uuid7()` | — |
-| `version_number` | `INTEGER` | no | `—` | — |
-| `created_at` | `TIMESTAMP WITH TIME ZONE` | no | `now()` | — |
-| `created_by_user_id` | `UUID` | yes | `—` | users.id |
+| Column                 | Type                         | NULL | Default         | References     |
+| ---------------------- | ---------------------------- | ---- | --------------- | -------------- |
+| `proof_item_id`      | `UUID`                     | no   | `—`          | proof_items.id |
+| `media_id`           | `UUID`                     | yes  | `—`          | media.id       |
+| `payload`            | `JSONB`                    | no   | `—`          | —             |
+| `id`                 | `UUID`                     | no   | `app uuid7()` | —             |
+| `version_number`     | `INTEGER`                  | no   | `—`          | —             |
+| `created_at`         | `TIMESTAMP WITH TIME ZONE` | no   | `now()`       | —             |
+| `created_by_user_id` | `UUID`                     | yes  | `—`          | users.id       |
 
 - FK `auto-named` (proof_item_id) → (proof_items.id), ON DELETE RESTRICT.
 - CHECK `ck_proof_item_versions_number_positive`: `version_number > 0`.
@@ -551,20 +551,20 @@ erDiagram
 
 #### `proof_items`
 
-| Column | Type | NULL | Default | References |
-|---|---|---|---|---|
-| `kind` | `VARCHAR(20)` | no | `—` | — |
-| `draft_sort_order` | `INTEGER` | no | `0` | — |
-| `published_sort_order` | `INTEGER` | no | `0` | — |
-| `id` | `UUID` | no | `app uuid7()` | proof_item_versions.proof_item_id, proof_item_versions.proof_item_id |
-| `draft_version_id` | `UUID` | yes | `—` | proof_item_versions.id |
-| `published_version_id` | `UUID` | yes | `—` | proof_item_versions.id |
-| `draft_state` | `VARCHAR(20)` | no | `draft` | — |
-| `created_at` | `TIMESTAMP WITH TIME ZONE` | no | `now()` | — |
-| `updated_at` | `TIMESTAMP WITH TIME ZONE` | no | `now()` | — |
-| `created_by_user_id` | `UUID` | yes | `—` | users.id |
-| `updated_by_user_id` | `UUID` | yes | `—` | users.id |
-| `deleted_at` | `TIMESTAMP WITH TIME ZONE` | yes | `—` | — |
+| Column                   | Type                         | NULL | Default         | References                                                           |
+| ------------------------ | ---------------------------- | ---- | --------------- | -------------------------------------------------------------------- |
+| `kind`                 | `VARCHAR(20)`              | no   | `—`          | —                                                                   |
+| `draft_sort_order`     | `INTEGER`                  | no   | `0`           | —                                                                   |
+| `published_sort_order` | `INTEGER`                  | no   | `0`           | —                                                                   |
+| `id`                   | `UUID`                     | no   | `app uuid7()` | proof_item_versions.proof_item_id, proof_item_versions.proof_item_id |
+| `draft_version_id`     | `UUID`                     | yes  | `—`          | proof_item_versions.id                                               |
+| `published_version_id` | `UUID`                     | yes  | `—`          | proof_item_versions.id                                               |
+| `draft_state`          | `VARCHAR(20)`              | no   | `draft`       | —                                                                   |
+| `created_at`           | `TIMESTAMP WITH TIME ZONE` | no   | `now()`       | —                                                                   |
+| `updated_at`           | `TIMESTAMP WITH TIME ZONE` | no   | `now()`       | —                                                                   |
+| `created_by_user_id`   | `UUID`                     | yes  | `—`          | users.id                                                             |
+| `updated_by_user_id`   | `UUID`                     | yes  | `—`          | users.id                                                             |
+| `deleted_at`           | `TIMESTAMP WITH TIME ZONE` | yes  | `—`          | —                                                                   |
 
 - PRIMARY KEY (id).
 - FK `fk_proof_items_published_version_identity` (id, published_version_id) → (proof_item_versions.proof_item_id, proof_item_versions.id), ON DELETE RESTRICT.
@@ -580,20 +580,20 @@ erDiagram
 
 #### `service_categories`
 
-| Column | Type | NULL | Default | References |
-|---|---|---|---|---|
-| `slug` | `VARCHAR(160)` | no | `—` | — |
-| `draft_sort_order` | `INTEGER` | no | `0` | — |
-| `published_sort_order` | `INTEGER` | no | `0` | — |
-| `id` | `UUID` | no | `app uuid7()` | service_category_versions.service_category_id, service_category_versions.service_category_id |
-| `draft_version_id` | `UUID` | yes | `—` | service_category_versions.id |
-| `published_version_id` | `UUID` | yes | `—` | service_category_versions.id |
-| `draft_state` | `VARCHAR(20)` | no | `draft` | — |
-| `created_at` | `TIMESTAMP WITH TIME ZONE` | no | `now()` | — |
-| `updated_at` | `TIMESTAMP WITH TIME ZONE` | no | `now()` | — |
-| `created_by_user_id` | `UUID` | yes | `—` | users.id |
-| `updated_by_user_id` | `UUID` | yes | `—` | users.id |
-| `deleted_at` | `TIMESTAMP WITH TIME ZONE` | yes | `—` | — |
+| Column                   | Type                         | NULL | Default         | References                                                                                   |
+| ------------------------ | ---------------------------- | ---- | --------------- | -------------------------------------------------------------------------------------------- |
+| `slug`                 | `VARCHAR(160)`             | no   | `—`          | —                                                                                           |
+| `draft_sort_order`     | `INTEGER`                  | no   | `0`           | —                                                                                           |
+| `published_sort_order` | `INTEGER`                  | no   | `0`           | —                                                                                           |
+| `id`                   | `UUID`                     | no   | `app uuid7()` | service_category_versions.service_category_id, service_category_versions.service_category_id |
+| `draft_version_id`     | `UUID`                     | yes  | `—`          | service_category_versions.id                                                                 |
+| `published_version_id` | `UUID`                     | yes  | `—`          | service_category_versions.id                                                                 |
+| `draft_state`          | `VARCHAR(20)`              | no   | `draft`       | —                                                                                           |
+| `created_at`           | `TIMESTAMP WITH TIME ZONE` | no   | `now()`       | —                                                                                           |
+| `updated_at`           | `TIMESTAMP WITH TIME ZONE` | no   | `now()`       | —                                                                                           |
+| `created_by_user_id`   | `UUID`                     | yes  | `—`          | users.id                                                                                     |
+| `updated_by_user_id`   | `UUID`                     | yes  | `—`          | users.id                                                                                     |
+| `deleted_at`           | `TIMESTAMP WITH TIME ZONE` | yes  | `—`          | —                                                                                           |
 
 - FK `fk_service_categories_draft_version_identity` (id, draft_version_id) → (service_category_versions.service_category_id, service_category_versions.id), ON DELETE RESTRICT.
 - CHECK `ck_service_categories_draft_state`: `draft_state IN ('draft', 'in_review')`.
@@ -609,15 +609,15 @@ erDiagram
 
 #### `service_category_versions`
 
-| Column | Type | NULL | Default | References |
-|---|---|---|---|---|
-| `service_category_id` | `UUID` | no | `—` | service_categories.id |
-| `name` | `TEXT` | no | `—` | — |
-| `description` | `TEXT` | yes | `—` | — |
-| `id` | `UUID` | no | `app uuid7()` | — |
-| `version_number` | `INTEGER` | no | `—` | — |
-| `created_at` | `TIMESTAMP WITH TIME ZONE` | no | `now()` | — |
-| `created_by_user_id` | `UUID` | yes | `—` | users.id |
+| Column                  | Type                         | NULL | Default         | References            |
+| ----------------------- | ---------------------------- | ---- | --------------- | --------------------- |
+| `service_category_id` | `UUID`                     | no   | `—`          | service_categories.id |
+| `name`                | `TEXT`                     | no   | `—`          | —                    |
+| `description`         | `TEXT`                     | yes  | `—`          | —                    |
+| `id`                  | `UUID`                     | no   | `app uuid7()` | —                    |
+| `version_number`      | `INTEGER`                  | no   | `—`          | —                    |
+| `created_at`          | `TIMESTAMP WITH TIME ZONE` | no   | `now()`       | —                    |
+| `created_by_user_id`  | `UUID`                     | yes  | `—`          | users.id              |
 
 - FK `auto-named` (service_category_id) → (service_categories.id), ON DELETE RESTRICT.
 - UNIQUE `uq_service_category_versions_number` (service_category_id, version_number).
@@ -628,18 +628,18 @@ erDiagram
 
 #### `service_versions`
 
-| Column | Type | NULL | Default | References |
-|---|---|---|---|---|
-| `service_id` | `UUID` | no | `—` | services.id |
-| `service_category_id` | `UUID` | no | `—` | service_categories.id |
-| `icon_media_id` | `UUID` | yes | `—` | media.id |
-| `title` | `TEXT` | no | `—` | — |
-| `short_description` | `TEXT` | no | `—` | — |
-| `long_description` | `TEXT` | yes | `—` | — |
-| `id` | `UUID` | no | `app uuid7()` | — |
-| `version_number` | `INTEGER` | no | `—` | — |
-| `created_at` | `TIMESTAMP WITH TIME ZONE` | no | `now()` | — |
-| `created_by_user_id` | `UUID` | yes | `—` | users.id |
+| Column                  | Type                         | NULL | Default         | References            |
+| ----------------------- | ---------------------------- | ---- | --------------- | --------------------- |
+| `service_id`          | `UUID`                     | no   | `—`          | services.id           |
+| `service_category_id` | `UUID`                     | no   | `—`          | service_categories.id |
+| `icon_media_id`       | `UUID`                     | yes  | `—`          | media.id              |
+| `title`               | `TEXT`                     | no   | `—`          | —                    |
+| `short_description`   | `TEXT`                     | no   | `—`          | —                    |
+| `long_description`    | `TEXT`                     | yes  | `—`          | —                    |
+| `id`                  | `UUID`                     | no   | `app uuid7()` | —                    |
+| `version_number`      | `INTEGER`                  | no   | `—`          | —                    |
+| `created_at`          | `TIMESTAMP WITH TIME ZONE` | no   | `now()`       | —                    |
+| `created_by_user_id`  | `UUID`                     | yes  | `—`          | users.id              |
 
 - FK `auto-named` (icon_media_id) → (media.id), ON DELETE RESTRICT.
 - CHECK `ck_service_versions_number_positive`: `version_number > 0`.
@@ -653,20 +653,20 @@ erDiagram
 
 #### `services`
 
-| Column | Type | NULL | Default | References |
-|---|---|---|---|---|
-| `slug` | `VARCHAR(160)` | no | `—` | — |
-| `draft_sort_order` | `INTEGER` | no | `0` | — |
-| `published_sort_order` | `INTEGER` | no | `0` | — |
-| `id` | `UUID` | no | `app uuid7()` | service_versions.service_id, service_versions.service_id |
-| `draft_version_id` | `UUID` | yes | `—` | service_versions.id |
-| `published_version_id` | `UUID` | yes | `—` | service_versions.id |
-| `draft_state` | `VARCHAR(20)` | no | `draft` | — |
-| `created_at` | `TIMESTAMP WITH TIME ZONE` | no | `now()` | — |
-| `updated_at` | `TIMESTAMP WITH TIME ZONE` | no | `now()` | — |
-| `created_by_user_id` | `UUID` | yes | `—` | users.id |
-| `updated_by_user_id` | `UUID` | yes | `—` | users.id |
-| `deleted_at` | `TIMESTAMP WITH TIME ZONE` | yes | `—` | — |
+| Column                   | Type                         | NULL | Default         | References                                               |
+| ------------------------ | ---------------------------- | ---- | --------------- | -------------------------------------------------------- |
+| `slug`                 | `VARCHAR(160)`             | no   | `—`          | —                                                       |
+| `draft_sort_order`     | `INTEGER`                  | no   | `0`           | —                                                       |
+| `published_sort_order` | `INTEGER`                  | no   | `0`           | —                                                       |
+| `id`                   | `UUID`                     | no   | `app uuid7()` | service_versions.service_id, service_versions.service_id |
+| `draft_version_id`     | `UUID`                     | yes  | `—`          | service_versions.id                                      |
+| `published_version_id` | `UUID`                     | yes  | `—`          | service_versions.id                                      |
+| `draft_state`          | `VARCHAR(20)`              | no   | `draft`       | —                                                       |
+| `created_at`           | `TIMESTAMP WITH TIME ZONE` | no   | `now()`       | —                                                       |
+| `updated_at`           | `TIMESTAMP WITH TIME ZONE` | no   | `now()`       | —                                                       |
+| `created_by_user_id`   | `UUID`                     | yes  | `—`          | users.id                                                 |
+| `updated_by_user_id`   | `UUID`                     | yes  | `—`          | users.id                                                 |
+| `deleted_at`           | `TIMESTAMP WITH TIME ZONE` | yes  | `—`          | —                                                       |
 
 - FK `auto-named` (created_by_user_id) → (users.id), ON DELETE RESTRICT.
 - FK `fk_services_draft_version_identity` (id, draft_version_id) → (service_versions.service_id, service_versions.id), ON DELETE RESTRICT.
@@ -682,28 +682,28 @@ erDiagram
 
 #### `site_setting_versions`
 
-| Column | Type | NULL | Default | References |
-|---|---|---|---|---|
-| `site_settings_id` | `UUID` | no | `—` | site_settings.id |
-| `legal_name` | `TEXT` | no | `—` | — |
-| `country_of_incorporation` | `TEXT` | no | `—` | — |
-| `geographic_address` | `TEXT` | no | `—` | — |
-| `contact_email` | `CITEXT` | no | `—` | — |
-| `phone` | `TEXT` | yes | `—` | — |
-| `home_registry` | `TEXT` | yes | `—` | — |
-| `registration_number` | `TEXT` | yes | `—` | — |
-| `head_office_location` | `TEXT` | yes | `—` | — |
-| `legal_form` | `TEXT` | yes | `—` | — |
-| `limited_liability_status` | `TEXT` | yes | `—` | — |
-| `insolvency_information` | `TEXT` | yes | `—` | — |
-| `vat_number` | `TEXT` | yes | `—` | — |
-| `working_hours` | `JSONB` | no | `'[]'::jsonb` | — |
-| `footer_links` | `JSONB` | no | `'[]'::jsonb` | — |
-| `seo_defaults` | `JSONB` | no | `'{}'::jsonb` | — |
-| `id` | `UUID` | no | `app uuid7()` | — |
-| `version_number` | `INTEGER` | no | `—` | — |
-| `created_at` | `TIMESTAMP WITH TIME ZONE` | no | `now()` | — |
-| `created_by_user_id` | `UUID` | yes | `—` | users.id |
+| Column                       | Type                         | NULL | Default         | References       |
+| ---------------------------- | ---------------------------- | ---- | --------------- | ---------------- |
+| `site_settings_id`         | `UUID`                     | no   | `—`          | site_settings.id |
+| `legal_name`               | `TEXT`                     | no   | `—`          | —               |
+| `country_of_incorporation` | `TEXT`                     | no   | `—`          | —               |
+| `geographic_address`       | `TEXT`                     | no   | `—`          | —               |
+| `contact_email`            | `CITEXT`                   | no   | `—`          | —               |
+| `phone`                    | `TEXT`                     | yes  | `—`          | —               |
+| `home_registry`            | `TEXT`                     | yes  | `—`          | —               |
+| `registration_number`      | `TEXT`                     | yes  | `—`          | —               |
+| `head_office_location`     | `TEXT`                     | yes  | `—`          | —               |
+| `legal_form`               | `TEXT`                     | yes  | `—`          | —               |
+| `limited_liability_status` | `TEXT`                     | yes  | `—`          | —               |
+| `insolvency_information`   | `TEXT`                     | yes  | `—`          | —               |
+| `vat_number`               | `TEXT`                     | yes  | `—`          | —               |
+| `working_hours`            | `JSONB`                    | no   | `'[]'::jsonb` | —               |
+| `footer_links`             | `JSONB`                    | no   | `'[]'::jsonb` | —               |
+| `seo_defaults`             | `JSONB`                    | no   | `'{}'::jsonb` | —               |
+| `id`                       | `UUID`                     | no   | `app uuid7()` | —               |
+| `version_number`           | `INTEGER`                  | no   | `—`          | —               |
+| `created_at`               | `TIMESTAMP WITH TIME ZONE` | no   | `now()`       | —               |
+| `created_by_user_id`       | `UUID`                     | yes  | `—`          | users.id         |
 
 - CHECK `ck_site_setting_versions_json_shapes`: `jsonb_typeof(working_hours) = 'array' AND jsonb_typeof(footer_links) = 'array' AND jsonb_typeof(seo_defaults) = 'object'`.
 - CHECK `ck_site_setting_versions_number_positive`: `version_number > 0`.
@@ -715,18 +715,18 @@ erDiagram
 
 #### `site_settings`
 
-| Column | Type | NULL | Default | References |
-|---|---|---|---|---|
-| `settings_key` | `VARCHAR(20)` | no | `site` | — |
-| `id` | `UUID` | no | `app uuid7()` | site_setting_versions.site_settings_id, site_setting_versions.site_settings_id |
-| `draft_version_id` | `UUID` | yes | `—` | site_setting_versions.id |
-| `published_version_id` | `UUID` | yes | `—` | site_setting_versions.id |
-| `draft_state` | `VARCHAR(20)` | no | `draft` | — |
-| `created_at` | `TIMESTAMP WITH TIME ZONE` | no | `now()` | — |
-| `updated_at` | `TIMESTAMP WITH TIME ZONE` | no | `now()` | — |
-| `created_by_user_id` | `UUID` | yes | `—` | users.id |
-| `updated_by_user_id` | `UUID` | yes | `—` | users.id |
-| `deleted_at` | `TIMESTAMP WITH TIME ZONE` | yes | `—` | — |
+| Column                   | Type                         | NULL | Default         | References                                                                     |
+| ------------------------ | ---------------------------- | ---- | --------------- | ------------------------------------------------------------------------------ |
+| `settings_key`         | `VARCHAR(20)`              | no   | `site`        | —                                                                             |
+| `id`                   | `UUID`                     | no   | `app uuid7()` | site_setting_versions.site_settings_id, site_setting_versions.site_settings_id |
+| `draft_version_id`     | `UUID`                     | yes  | `—`          | site_setting_versions.id                                                       |
+| `published_version_id` | `UUID`                     | yes  | `—`          | site_setting_versions.id                                                       |
+| `draft_state`          | `VARCHAR(20)`              | no   | `draft`       | —                                                                             |
+| `created_at`           | `TIMESTAMP WITH TIME ZONE` | no   | `now()`       | —                                                                             |
+| `updated_at`           | `TIMESTAMP WITH TIME ZONE` | no   | `now()`       | —                                                                             |
+| `created_by_user_id`   | `UUID`                     | yes  | `—`          | users.id                                                                       |
+| `updated_by_user_id`   | `UUID`                     | yes  | `—`          | users.id                                                                       |
+| `deleted_at`           | `TIMESTAMP WITH TIME ZONE` | yes  | `—`          | —                                                                             |
 
 - FK `fk_site_settings_draft_version_identity` (id, draft_version_id) → (site_setting_versions.site_settings_id, site_setting_versions.id), ON DELETE RESTRICT.
 - FK `auto-named` (created_by_user_id) → (users.id), ON DELETE RESTRICT.
@@ -741,18 +741,18 @@ erDiagram
 
 #### `users`
 
-| Column | Type | NULL | Default | References |
-|---|---|---|---|---|
-| `id` | `UUID` | no | `—` | auth.users.id |
-| `name` | `TEXT` | no | `—` | — |
-| `email` | `CITEXT` | no | `—` | — |
-| `role` | `VARCHAR(20)` | no | `—` | — |
-| `disabled_at` | `TIMESTAMP WITH TIME ZONE` | yes | `—` | — |
-| `last_sign_in_at` | `TIMESTAMP WITH TIME ZONE` | yes | `—` | — |
-| `mfa_enrolled_at` | `TIMESTAMP WITH TIME ZONE` | yes | `—` | — |
-| `last_seen_at` | `TIMESTAMP WITH TIME ZONE` | yes | `—` | — |
-| `created_at` | `TIMESTAMP WITH TIME ZONE` | no | `now()` | — |
-| `updated_at` | `TIMESTAMP WITH TIME ZONE` | no | `now()` | — |
+| Column              | Type                         | NULL | Default   | References    |
+| ------------------- | ---------------------------- | ---- | --------- | ------------- |
+| `id`              | `UUID`                     | no   | `—`    | auth.users.id |
+| `name`            | `TEXT`                     | no   | `—`    | —            |
+| `email`           | `CITEXT`                   | no   | `—`    | —            |
+| `role`            | `VARCHAR(20)`              | no   | `—`    | —            |
+| `disabled_at`     | `TIMESTAMP WITH TIME ZONE` | yes  | `—`    | —            |
+| `last_sign_in_at` | `TIMESTAMP WITH TIME ZONE` | yes  | `—`    | —            |
+| `mfa_enrolled_at` | `TIMESTAMP WITH TIME ZONE` | yes  | `—`    | —            |
+| `last_seen_at`    | `TIMESTAMP WITH TIME ZONE` | yes  | `—`    | —            |
+| `created_at`      | `TIMESTAMP WITH TIME ZONE` | no   | `now()` | —            |
+| `updated_at`      | `TIMESTAMP WITH TIME ZONE` | no   | `now()` | —            |
 
 - FK `fk_users_auth_user` (id) → (auth.users.id), ON DELETE RESTRICT.
 - CHECK `ck_users_role`: `role IN ('Admin', 'Editor')`.
@@ -876,29 +876,29 @@ There are no seed versions or public copy, service categories, services, project
 
 ## Enforcement boundary
 
-| Invariant | Database | Service layer still required |
-|---|---|---|
-| Pointer belongs to same identity | Composite FKs | Transactional pointer updates |
-| Immutable versions | Mutation triggers on every version table and project media | Insert new versions; never attempt updates |
-| Project/proof publication approval | Publish trigger; exclusive arc; one unrevoked approval unique indexes | Validate written permission and ownership of evidence |
-| Expired approval hidden | Dates constrained; canonical SQL tested | Use canonical public query; schedule no denormalised rewrite |
-| Private evidence | Insert/update and media guards | Service uses the private bucket and signed URL; bucket policy and size/MIME caps are operator setup |
-| Media references | `guard_media_reference` `FOR SHARE` lock and deleted-row rejection on every reference insert; media soft delete locks `FOR UPDATE` | Friendly `409 media_in_use` and a live-media picker |
-| Storage object placement | No database invariant: the row is authoritative | Copy/commit/delete sequence with compensation; bucket caps; run `scripts/reconcile_media_storage.py` after an interrupted move |
-| Legal approval | Author/approver pairing, different-person check and publish trigger | Approver must be an enabled Admin |
-| Product UK gate | Coherent approval columns and publish trigger | Approver must be an enabled Admin; D-3 product policy remains open |
-| Last Admin / user lifetime | Trigger blocks last-Admin disable/demote and every user delete | Pre-check in transaction for useful errors |
-| Session revocation | `public.revoke_user_sessions(uuid)` `SECURITY DEFINER` with pinned `search_path`; `EXECUTE` only for `leafclutch_api`, no `auth` grants | Disable flow calls the function; role script fails closed on missing execute or any `auth` table privilege |
-| Category dependencies | Unpublish, soft-delete and hard-delete triggers plus FKs | Surface conflicts and order operations correctly |
-| Ordering | Non-negative draft/published sort columns and indexes | Admin reorder and collection Publish order transaction |
-| Fixed sections/legal keys | Key checks, uniqueness and seed | Reject add/remove/reorder/delete Admin commands |
-| Settings singleton | `settings_key = 'site'` check and unique constraint | Use the singleton for all repeated legal details |
-| JSONB | Object/array checks and discriminator match triggers | Full Pydantic discriminated-union validation before save/publish |
-| Audit | Append-only trigger with narrowly scoped 12-month retention exception | Write-time and read-time prohibited-content filter, actor capture and 12-month retention job implemented |
-| Enquiry notes/outbox cleanup | `ON DELETE CASCADE` | Admin/UK GDPR deletion and 24-month retention job implemented; delivered staff invite/recovery rows purged after 24 hours and failed staff rows after seven days |
-| Session caps/invites | Seven-day invite expiry check; profile FK to auth.users | Twelve-hour idle check on `last_seen_at`, Supabase session settings, token generation and MFA |
-| Media accessibility | Public-image alt-text check | Service enforces MIME/size limits and completion metadata; actual pixel-dimension validation remains open |
-| Anonymous database access | RLS enabled, deny-by-default, no anon/authenticated policies | Server-only privileged credential; application role checks |
+| Invariant                          | Database                                                                                                                                            | Service layer still required                                                                                                                                     |
+| ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Pointer belongs to same identity   | Composite FKs                                                                                                                                       | Transactional pointer updates                                                                                                                                    |
+| Immutable versions                 | Mutation triggers on every version table and project media                                                                                          | Insert new versions; never attempt updates                                                                                                                       |
+| Project/proof publication approval | Publish trigger; exclusive arc; one unrevoked approval unique indexes                                                                               | Validate written permission and ownership of evidence                                                                                                            |
+| Expired approval hidden            | Dates constrained; canonical SQL tested                                                                                                             | Use canonical public query; schedule no denormalised rewrite                                                                                                     |
+| Private evidence                   | Insert/update and media guards                                                                                                                      | Service uses the private bucket and signed URL; bucket policy and size/MIME caps are operator setup                                                              |
+| Media references                   | `guard_media_reference` `FOR SHARE` lock and deleted-row rejection on every reference insert; media soft delete locks `FOR UPDATE`            | Friendly `409 media_in_use` and a live-media picker                                                                                                            |
+| Storage object placement           | No database invariant: the row is authoritative                                                                                                     | Copy/commit/delete sequence with compensation; bucket caps; run `scripts/reconcile_media_storage.py` after an interrupted move                                 |
+| Legal approval                     | Author/approver pairing, different-person check and publish trigger                                                                                 | Approver must be an enabled Admin                                                                                                                                |
+| Product UK gate                    | Coherent approval columns and publish trigger                                                                                                       | Approver must be an enabled Admin; D-3 product policy remains open                                                                                               |
+| Last Admin / user lifetime         | Trigger blocks last-Admin disable/demote and every user delete                                                                                      | Pre-check in transaction for useful errors                                                                                                                       |
+| Session revocation                 | `public.revoke_user_sessions(uuid)` `SECURITY DEFINER` with pinned `search_path`; `EXECUTE` only for `leafclutch_api`, no `auth` grants | Disable flow calls the function; role script fails closed on missing execute or any `auth` table privilege                                                     |
+| Category dependencies              | Unpublish, soft-delete and hard-delete triggers plus FKs                                                                                            | Surface conflicts and order operations correctly                                                                                                                 |
+| Ordering                           | Non-negative draft/published sort columns and indexes                                                                                               | Admin reorder and collection Publish order transaction                                                                                                           |
+| Fixed sections/legal keys          | Key checks, uniqueness and seed                                                                                                                     | Reject add/remove/reorder/delete Admin commands                                                                                                                  |
+| Settings singleton                 | `settings_key = 'site'` check and unique constraint                                                                                               | Use the singleton for all repeated legal details                                                                                                                 |
+| JSONB                              | Object/array checks and discriminator match triggers                                                                                                | Full Pydantic discriminated-union validation before save/publish                                                                                                 |
+| Audit                              | Append-only trigger with narrowly scoped 12-month retention exception                                                                               | Write-time and read-time prohibited-content filter, actor capture and 12-month retention job implemented                                                         |
+| Enquiry notes/outbox cleanup       | `ON DELETE CASCADE`                                                                                                                               | Admin/UK GDPR deletion and 24-month retention job implemented; delivered staff invite/recovery rows purged after 24 hours and failed staff rows after seven days |
+| Session caps/invites               | Seven-day invite expiry check; profile FK to auth.users                                                                                             | Twelve-hour idle check on `last_seen_at`, Supabase session settings, token generation and MFA                                                                  |
+| Media accessibility                | Public-image alt-text check                                                                                                                         | Service enforces MIME/size limits and completion metadata; actual pixel-dimension validation remains open                                                        |
+| Anonymous database access          | RLS enabled, deny-by-default, no anon/authenticated policies                                                                                        | Server-only privileged credential; application role checks                                                                                                       |
 
 ## Supabase and RLS setup
 
@@ -910,14 +910,14 @@ FastAPI needs DML for profile, content and enquiry writes, sequence use, and `EX
 
 The runtime role is created and rotated by `scripts/create_runtime_role.sql` as the migration role after `alembic upgrade head`. It is a login role with `BYPASSRLS`, `NOSUPERUSER`, `NOCREATEDB`, `NOCREATEROLE` and `NOREPLICATION`. Its privileges are:
 
-| Scope | Privileges |
-|---|---|
-| Database | `CONNECT` through PostgreSQL's `PUBLIC` grant; no `CREATE` |
-| `public` schema | `USAGE` only; no `CREATE`; no `USAGE` on `auth` |
-| `public` tables | `SELECT`, `INSERT`, `UPDATE`, `DELETE` on all current and future tables; no `TRUNCATE`, `REFERENCES` or `TRIGGER` |
-| `public` sequences | `USAGE`, `SELECT` on all current and future sequences |
-| `public.revoke_user_sessions(uuid)` | `EXECUTE` only; the function is `SECURITY DEFINER`, owned by the migration role, with `SET search_path = public, pg_temp`; `EXECUTE` is revoked from `PUBLIC`, `anon`, `authenticated` and `service_role` |
-| Every `auth` table, including `auth.users` and `auth.sessions` | No privileges |
+| Scope                                                                | Privileges                                                                                                                                                                                                                |
+| -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Database                                                             | `CONNECT` through PostgreSQL's `PUBLIC` grant; no `CREATE`                                                                                                                                                          |
+| `public` schema                                                    | `USAGE` only; no `CREATE`; no `USAGE` on `auth`                                                                                                                                                                   |
+| `public` tables                                                    | `SELECT`, `INSERT`, `UPDATE`, `DELETE` on all current and future tables; no `TRUNCATE`, `REFERENCES` or `TRIGGER`                                                                                           |
+| `public` sequences                                                 | `USAGE`, `SELECT` on all current and future sequences                                                                                                                                                                 |
+| `public.revoke_user_sessions(uuid)`                                | `EXECUTE` only; the function is `SECURITY DEFINER`, owned by the migration role, with `SET search_path = public, pg_temp`; `EXECUTE` is revoked from `PUBLIC`, `anon`, `authenticated` and `service_role` |
+| Every `auth` table, including `auth.users` and `auth.sessions` | No privileges                                                                                                                                                                                                             |
 
 Future `public` tables and sequences receive grants through `ALTER DEFAULT PRIVILEGES` executed by the migration role; rerun the script if the migration role changes. The role cannot run persistent DDL, has no superuser, cannot read session tokens or staff identities, and cannot delete `auth.sessions` directly. `TEMPORARY` remains available through PostgreSQL's `PUBLIC` grant on the database; temporary tables are session-local and cannot alter the application schemas.
 
