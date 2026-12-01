@@ -49,6 +49,10 @@ function context(
         origin: "https://api.example.test",
         fetch: capture.fetch,
       }),
+      headers: {
+        "X-BFF-Secret": "bff-test-secret",
+        "X-Client-IP": "203.0.113.10",
+      },
       origin: "https://www.example.test",
       referer: null,
       appUrl: "https://www.example.test",
@@ -103,6 +107,8 @@ describe("public enquiry submission", () => {
       "https://api.example.test/api/v1/public/enquiries",
     );
     expect(requests[0]?.headers.get("authorization")).toBeNull();
+    expect(requests[0]?.headers.get("x-bff-secret")).toBe("bff-test-secret");
+    expect(requests[0]?.headers.get("x-client-ip")).toBe("203.0.113.10");
 
     const body = (await requests[0]?.json()) as Record<string, unknown>;
     expect(body).toEqual({

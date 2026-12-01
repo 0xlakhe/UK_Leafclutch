@@ -2,6 +2,7 @@ import "server-only";
 
 import type { ApiClient } from "@/lib/api/client";
 import type { ApiFieldErrors } from "@/lib/api/errors";
+import type { EnquiryRequestHeaders } from "@/lib/api/services/public-enquiries";
 import { createEnquiry } from "@/lib/api/services";
 import { assertSameOrigin } from "@/lib/auth/csrf";
 
@@ -17,6 +18,7 @@ import { formatWait } from "./format";
 
 export type EnquiryRequestContext = {
   client: ApiClient;
+  headers: EnquiryRequestHeaders;
   origin: string | null;
   referer: string | null;
   appUrl: string;
@@ -215,18 +217,22 @@ export async function submitEnquiry(
     });
   }
 
-  const result = await createEnquiry(context.client, {
-    name: values.name,
-    email: values.email,
-    company: values.company || null,
-    service_id: values.serviceId || null,
-    message: values.message,
-    consent: true,
-    consent_notice_version_id: consentVersionId,
-    source_page: readSourcePage(formData),
-    honeypot: "",
-    turnstile_token: turnstileToken,
-  });
+  const result = await createEnquiry(
+    context.client,
+    {
+      name: values.name,
+      email: values.email,
+      company: values.company || null,
+      service_id: values.serviceId || null,
+      message: values.message,
+      consent: true,
+      consent_notice_version_id: consentVersionId,
+      source_page: readSourcePage(formData),
+      honeypot: "",
+      turnstile_token: turnstileToken,
+    },
+    context.headers,
+  );
 
   if (result.ok) {
     return success(attempt);

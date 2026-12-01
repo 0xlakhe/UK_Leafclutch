@@ -488,22 +488,38 @@ export interface paths {
          *     visitor confirmation and internal alert in the same transaction. A
          *     filled honeypot returns the same success without storage. Turnstile is
          *     verified server-side; a failed check returns `turnstile_failed`, while
-         *     an outage or a response that is not a JSON object returns
+         *     an invalid or missing secret, an internal error, or an outage returns
          *     `dependency_unavailable`. A stale consent version returns
          *     `privacy_notice_changed` with `details.current_version_id`; a
          *     dependency failure returns `dependency_unavailable` with
          *     `details.fallback_email`. The internal alert never contains the full
-         *     message. There is no marketing opt-in. The public enquiry limiter is an
-         *     in-process fixed window enforced by FastAPI: 3 submissions per 10
-         *     minutes per IP and 10 per day per hashed email. Exceeding either returns
-         *     `429 rate_limited` with `Retry-After` and the `RateLimit-*` headers. The
-         *     Phase 1 boundary is Cloudflare edge limiting plus exactly one API
-         *     worker; counters are per process and are not durable.
+         *     message. There is no marketing opt-in.
+         *
+         *     Only the Next.js BFF calls this route. It sends the shared
+         *     `X-BFF-Secret` and the visitor's validated `X-Client-IP`, which the BFF
+         *     reads from Cloudflare's `CF-Connecting-IP` at its own edge. FastAPI does
+         *     not trust `CF-Connecting-IP` on this request. A missing or wrong secret
+         *     returns `401 unauthorized`; a missing, non-IP or over-long IP returns
+         *     `400 invalid_client_ip`; an unset backend secret returns `503
+         *     dependency_unavailable`. The IP is used for the limiter only and is
+         *     never stored, logged, audited or emailed.
+         *
+         *     The public enquiry limiter is an in-process fixed window enforced by
+         *     FastAPI: 3 submissions per 10 minutes per visitor IP and 10 per day per
+         *     hashed email. Exceeding either returns `429 rate_limited` with
+         *     `Retry-After` and the `RateLimit-*` headers. The Phase 1 boundary is
+         *     Cloudflare edge limiting plus exactly one API worker; counters are per
+         *     process and are not durable.
          */
         post: {
             parameters: {
                 query?: never;
-                header?: never;
+                header: {
+                    /** @description Shared BFF secret, compared in constant time. */
+                    "X-BFF-Secret": string;
+                    /** @description Canonical visitor IP set by the BFF from Cloudflare's `CF-Connecting-IP`; IPv4 or IPv6, at most 64 characters. Used for rate limiting only. */
+                    "X-Client-IP": string;
+                };
                 path?: never;
                 cookie?: never;
             };
@@ -523,6 +539,7 @@ export interface paths {
                     };
                 };
                 400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
                 409: components["responses"]["Conflict"];
                 422: components["responses"]["Validation"];
                 429: components["responses"]["RateLimited"];
@@ -2391,7 +2408,7 @@ export interface components {
         };
         Error: {
             /** @enum {string} */
-            code: "malformed_request" | "unauthorized" | "invalid_token" | "session_idle" | "forbidden" | "mfa_required" | "not_found" | "version_conflict" | "invalid_state" | "approval_required" | "approval_expired" | "privacy_unavailable" | "privacy_notice_changed" | "category_in_use" | "last_admin" | "media_in_use" | "email_conflict" | "validation_error" | "rate_limited" | "dependency_unavailable" | "turnstile_failed" | "internal_error";
+            code: "malformed_request" | "unauthorized" | "invalid_token" | "session_idle" | "forbidden" | "mfa_required" | "not_found" | "version_conflict" | "invalid_state" | "approval_required" | "approval_expired" | "privacy_unavailable" | "privacy_notice_changed" | "category_in_use" | "last_admin" | "media_in_use" | "email_conflict" | "validation_error" | "rate_limited" | "dependency_unavailable" | "turnstile_failed" | "invalid_client_ip" | "internal_error";
             message: string;
             fields?: {
                 [key: string]: string;
@@ -2532,6 +2549,18 @@ export interface components {
             /** Format: uuid */
             default_social_image_media_id?: string | null;
         };
+        /**
+         * @description Public SEO defaults. `default_social_image_url` is derived server-side
+         *     from the referenced public media; it is absolute when `SUPABASE_URL` is
+         *     configured and `null` otherwise. It is never accepted on an admin write.
+         */
+        PublicSEODefaults: components["schemas"]["SEODefaults"] & {
+            /**
+             * Format: uri
+             * @description Absolute public URL for Open Graph and social cards.
+             */
+            default_social_image_url?: string | null;
+        };
         MediaRef: {
             /** Format: uuid */
             id: string;
@@ -2582,7 +2611,7 @@ export interface components {
             legal_pages: components["schemas"]["LegalLink"][];
             /** @description Null when no approved privacy notice is published. */
             privacy_notice: components["schemas"]["PrivacyNoticeRef"] | null;
-            seo_defaults: components["schemas"]["SEODefaults"];
+            seo_defaults: components["schemas"]["PublicSEODefaults"];
             vat_number?: string | null;
         };
         PageSection: {
@@ -2661,7 +2690,7 @@ export interface components {
          *     unpublished sections are omitted rather than returned empty.
          */
         Landing: {
-            seo: components["schemas"]["SEODefaults"];
+            seo: components["schemas"]["PublicSEODefaults"];
             sections: components["schemas"]["PageSection"][];
             services: components["schemas"]["ServiceGroup"][];
             featured_projects: components["schemas"]["ProjectPublic"][];
@@ -2681,7 +2710,7 @@ export interface components {
             version_number: number;
             /** Format: date */
             effective_on: string;
-            seo?: components["schemas"]["SEODefaults"];
+            seo?: components["schemas"]["PublicSEODefaults"];
         };
         EnquiryCreate: {
             /**

@@ -2,7 +2,8 @@
 
 import { headers } from "next/headers";
 
-import { createPublicClient } from "@/lib/api/public";
+import { createEnquiryRequest, resolveVisitorIp } from "@/lib/api/enquiry";
+import type { EnquiryRequest } from "@/lib/api/enquiry";
 import type { EnquiryState } from "@/lib/site/enquiry-state";
 import { submitEnquiry } from "@/lib/site/enquiry-submit";
 import { resolveSiteOrigin } from "@/lib/site/config";
@@ -22,21 +23,23 @@ export async function enquiryAction(
 ): Promise<EnquiryState> {
   const requestHeaders = await headers();
   const appUrl = resolveSiteOrigin();
+  const visitorIp = resolveVisitorIp(requestHeaders);
 
-  if (!appUrl) {
+  if (!appUrl || !visitorIp) {
     return configurationFailure(previous);
   }
 
-  let client;
+  let request: EnquiryRequest;
 
   try {
-    client = createPublicClient();
+    request = createEnquiryRequest({ visitorIp });
   } catch {
     return configurationFailure(previous);
   }
 
   return submitEnquiry(previous, formData, {
-    client,
+    client: request.client,
+    headers: request.headers,
     origin: requestHeaders.get("origin"),
     referer: requestHeaders.get("referer"),
     appUrl,
