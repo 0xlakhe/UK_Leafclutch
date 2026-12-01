@@ -576,7 +576,7 @@ Enquiries are personal data. They are Admin-only after submission, are never cac
 
 1. A filled honeypot returns the successful `201` shape without touching the database. The trap is not revealed.
 2. The in-process IP limiter allows 3 submissions per 10 minutes per visitor IP from the BFF's validated `X-Client-IP`. Exceeding it is `429 rate_limited` with `Retry-After` and `RateLimit-*`. A missing or wrong BFF secret is `401 unauthorized`; a missing or invalid IP is `400 invalid_client_ip`.
-3. Turnstile is verified server-side. A failed token is `400 turnstile_failed` with a generic message. An outage, invalid JSON or a response that is not a JSON object is `503 dependency_unavailable` with `details.fallback_email`; unverified personal data is never accepted.
+3. Turnstile is verified server-side. A failed token is `400 turnstile_failed` with a generic message. An invalid or missing secret, an internal error, an outage, invalid JSON or a response that is not a JSON object is `503 dependency_unavailable` with `details.fallback_email`; unverified personal data is never accepted.
 4. The per-email limiter allows 10 submissions per 24 hours per SHA-256 email hash. It starts only after Turnstile succeeds, so an attacker cannot exhaust a victim's quota with unverified submissions.
 5. The privacy version and the published service are resolved. An unknown, unpublished or soft-deleted service id is `422 validation_error` on `service_id`.
 6. The enquiry and both outbox rows are inserted in one transaction and committed. The visitor confirmation and internal alert are queued; no email is sent inside the request.
@@ -795,7 +795,7 @@ uv run mypy app
 uv run openapi-spec-validator docs/openapi.yaml
 ```
 
-The suite covers the OpenAPI contract, pointer ownership, immutable versions, approval gates, the last Admin, Supabase profile ownership, invite expiry, category dependencies, enquiry cascade, audit append-only and retention, seed keys and RLS, among other invariants. It uses the real local PostgreSQL database, not SQLite, and mocks Supabase, Turnstile, Resend and Sentry. The current count is 445 passing tests.
+The suite covers the OpenAPI contract, pointer ownership, immutable versions, approval gates, the last Admin, Supabase profile ownership, invite expiry, category dependencies, enquiry cascade, audit append-only and retention, seed keys and RLS, among other invariants. It uses the real local PostgreSQL database, not SQLite, and mocks Supabase, Turnstile, Resend and Sentry. The current count is 458 passing tests.
 
 CI is defined at [`../../.github/workflows/backend-ci.yml`](../../.github/workflows/backend-ci.yml). It runs Ruff, mypy, the OpenAPI validator, the local auth stub, migrations, `alembic check` and pytest against a PostgreSQL 16 service, then a gitleaks secret scan over the full history. CI does not prove anything about a deployed environment.
 

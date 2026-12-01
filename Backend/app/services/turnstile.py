@@ -15,6 +15,24 @@ import httpx
 TURNSTILE_VERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify"
 TURNSTILE_TIMEOUT_SECONDS = 5
 
+# Siteverify reports token failures and server-side misconfiguration in the
+# same JSON shape. Only these codes mean the visitor's token failed; anything
+# else fails closed as an unavailable dependency so a broken secret or an
+# internal error never reaches the visitor as "invalid token".
+_CLIENT_ERROR_CODES = frozenset(
+    {"invalid-input-response", "missing-input-response", "timeout-or-duplicate"}
+)
+_UNAVAILABLE_ERROR_CODES = frozenset(
+    {"invalid-input-secret", "missing-input-secret", "bad-request", "internal-error"}
+)
+
+
+def _error_codes(payload: dict) -> set[str]:
+    codes = payload.get("error-codes")
+    if not isinstance(codes, list):
+        return set()
+    return {code for code in codes if isinstance(code, str)}
+
 
 class TurnstileUnavailable(Exception):
     """Verification could not run; the message is never returned to clients."""
@@ -57,12 +75,24 @@ class CloudflareTurnstileVerifier:
                     response = await client.post(TURNSTILE_VERIFY_URL, data=data)
         except httpx.HTTPError as exc:
             raise TurnstileUnavailable("turnstile request failed") from exc
-        if response.is_error:
-            raise TurnstileUnavailable("turnstile returned an error")
         try:
             payload = response.json()
         except ValueError as exc:
             raise TurnstileUnavailable("turnstile returned invalid JSON") from exc
         if not isinstance(payload, dict):
             raise TurnstileUnavailable("turnstile returned an unexpected shape")
-        return payload.get("success") is True
+        codes = _error_codes(payload)
+        if response.status_code >= 500:
+            raise TurnstileUnavailable("turnstile returned an error")
+        if response.is_error:
+            # A 4xx with a token error (for example an expired token) is a
+            # client failure. A bad or missing secret, or an unknown 4xx, is a
+            # configuration problem and must stay a dependency outage.
+            if codes & _CLIENT_ERROR_CODES and not codes & _UNAVAILABLE_ERROR_CODES:
+                return False
+            raise TurnstileUnavailable("turnstile returned an error")
+        if payload.get("success") is True:
+            return True
+        if codes & _UNAVAILABLE_ERROR_CODES:
+            raise TurnstileUnavailable("turnstile reported an internal error")
+        return False

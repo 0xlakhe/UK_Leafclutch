@@ -286,7 +286,7 @@ paths:
         visitor confirmation and internal alert in the same transaction. A
         filled honeypot returns the same success without storage. Turnstile is
         verified server-side; a failed check returns `turnstile_failed`, while
-        an outage or a response that is not a JSON object returns
+        an invalid or missing secret, an internal error, or an outage returns
         `dependency_unavailable`. A stale consent version returns
         `privacy_notice_changed` with `details.current_version_id`; a
         dependency failure returns `dependency_unavailable` with
