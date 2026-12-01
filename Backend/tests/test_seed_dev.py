@@ -82,6 +82,23 @@ def test_the_dataset_ids_are_deterministic() -> None:
     assert first.version_ids() == second.version_ids()
 
 
+def test_seed_evidence_is_pdf_and_fits_the_private_bucket() -> None:
+    plan = build_dataset(today=date(2026, 12, 1))
+    evidence = [media for media in plan.media if media.bucket == "proof-evidence"]
+
+    assert len(evidence) == 2
+
+    for media in evidence:
+        assert media.mime_type == "application/pdf"
+        assert media.filename.endswith(".pdf")
+        assert media.object_key.endswith(".pdf")
+        assert media.data.startswith(b"%PDF-")
+        assert b"SAMPLE" in media.data
+        assert b"Sample evidence" in media.data
+
+    assert all(media.mime_type != "text/plain" for media in plan.media)
+
+
 class FakeSeedStorage:
     def __init__(self) -> None:
         self.uploads: list[tuple[str, str, str, bytes]] = []
