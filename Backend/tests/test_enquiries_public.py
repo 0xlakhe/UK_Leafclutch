@@ -410,19 +410,168 @@ async def test_email_limit_applies_across_ips(api, db_session) -> None:
         response = await api.client.post(
             BASE,
             json=payload,
-            headers={"CF-Connecting-IP": f"203.0.113.{index}"},
+            headers={"X-Client-IP": f"203.0.113.{index}"},
         )
         assert response.status_code == 201, index
 
     blocked = await api.client.post(
         BASE,
         json=payload,
-        headers={"CF-Connecting-IP": "203.0.113.99"},
+        headers={"X-Client-IP": "203.0.113.99"},
     )
 
     assert blocked.status_code == 429
     assert blocked.headers["RateLimit-Limit"] == "10"
     assert await db_session.scalar(text("SELECT count(*) FROM enquiries")) == 10
+
+
+async def test_two_visitor_ips_behind_one_bff_get_separate_buckets(
+    api, db_session
+) -> None:
+    version_id = await publish_privacy(db_session)
+    first = enquiry_payload(version_id, email="first@example.test")
+    second = enquiry_payload(version_id, email="second@example.test")
+
+    for _ in range(3):
+        response = await api.client.post(
+            BASE, json=first, headers={"X-Client-IP": "198.51.100.10"}
+        )
+        assert response.status_code == 201
+    for _ in range(3):
+        response = await api.client.post(
+            BASE, json=second, headers={"X-Client-IP": "198.51.100.11"}
+        )
+        assert response.status_code == 201
+
+    blocked = await api.client.post(
+        BASE, json=first, headers={"X-Client-IP": "198.51.100.10"}
+    )
+
+    assert blocked.status_code == 429
+    assert blocked.headers["RateLimit-Limit"] == "3"
+    assert await db_session.scalar(text("SELECT count(*) FROM enquiries")) == 6
+
+
+async def test_one_visitor_ip_shares_a_bucket_across_socket_peers(
+    api, db_session
+) -> None:
+    import httpx
+
+    from app.main import app
+
+    version_id = await publish_privacy(db_session)
+    payload = enquiry_payload(version_id, email="peer@example.test")
+    headers = {"X-Client-IP": "198.51.100.20"}
+
+    for _ in range(3):
+        response = await api.client.post(BASE, json=payload, headers=headers)
+        assert response.status_code == 201
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app, client=("192.0.2.55", 4321)),
+        base_url="http://test",
+        headers={"X-BFF-Secret": "test-bff-secret"},
+    ) as second_peer:
+        blocked = await second_peer.post(BASE, json=payload, headers=headers)
+
+    assert blocked.status_code == 429
+    assert blocked.headers["RateLimit-Limit"] == "3"
+
+
+async def test_the_bff_secret_is_required_on_the_enquiry_route(
+    api, db_session
+) -> None:
+    version_id = await publish_privacy(db_session)
+    payload = enquiry_payload(version_id)
+
+    for headers in (
+        {"X-BFF-Secret": ""},
+        {"X-BFF-Secret": "wrong-secret"},
+    ):
+        response = await api.client.post(BASE, json=payload, headers=headers)
+        assert response.status_code == 401
+        assert response.json()["error"]["code"] == "unauthorized"
+
+    assert await db_session.scalar(text("SELECT count(*) FROM enquiries")) == 0
+
+
+async def test_a_missing_or_invalid_client_ip_is_rejected(api, db_session) -> None:
+    version_id = await publish_privacy(db_session)
+    payload = enquiry_payload(version_id)
+
+    for value in ("", "not-an-ip", "1.2.3.4.5", "x" * 65):
+        response = await api.client.post(
+            BASE, json=payload, headers={"X-Client-IP": value}
+        )
+        assert response.status_code == 400, value
+        body = response.json()["error"]
+        assert body["code"] == "invalid_client_ip", value
+
+    assert await db_session.scalar(text("SELECT count(*) FROM enquiries")) == 0
+
+
+async def test_a_spoofed_cloudflare_header_is_never_trusted(api, db_session) -> None:
+    version_id = await publish_privacy(db_session)
+    payload = enquiry_payload(version_id)
+
+    spoofed_cf = {"CF-Connecting-IP": "203.0.113.77"}
+    rejection = await api.client.post(
+        BASE,
+        json=payload,
+        headers={**spoofed_cf, "X-BFF-Secret": ""},
+    )
+    assert rejection.status_code == 401
+
+    for _ in range(3):
+        response = await api.client.post(
+            BASE,
+            json=payload,
+            headers={"X-Client-IP": "198.51.100.30", **spoofed_cf},
+        )
+        assert response.status_code == 201
+
+    blocked = await api.client.post(
+        BASE,
+        json=payload,
+        headers={"X-Client-IP": "198.51.100.30"},
+    )
+    assert blocked.status_code == 429
+
+
+async def test_ipv6_is_accepted_and_canonicalised(api, db_session) -> None:
+    version_id = await publish_privacy(db_session)
+    payload = enquiry_payload(version_id, email="ipv6@example.test")
+
+    for _ in range(3):
+        response = await api.client.post(
+            BASE, json=payload, headers={"X-Client-IP": "2001:0db8::1"}
+        )
+        assert response.status_code == 201
+
+    blocked = await api.client.post(
+        BASE,
+        json=payload,
+        headers={"X-Client-IP": "2001:db8:0:0:0:0:0:1"},
+    )
+
+    assert blocked.status_code == 429
+    assert blocked.headers["RateLimit-Limit"] == "3"
+
+
+async def test_client_ip_dependency_fails_closed_without_a_bff_secret() -> None:
+    import pytest
+
+    from app.api.deps import require_bff_secret
+    from app.core.config import Settings
+    from app.core.errors import APIError
+
+    with pytest.raises(APIError) as raised:
+        await require_bff_secret(
+            x_bff_secret="anything",
+            settings=Settings(bff_shared_secret=None, _env_file=None),
+        )
+    assert raised.value.status_code == 503
+    assert raised.value.code == "dependency_unavailable"
 
 
 async def test_validation_and_honeypot_do_not_consume_the_rate_limit(

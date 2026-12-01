@@ -45,6 +45,17 @@ class PublicModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+class PublicSEODefaults(SEODefaults):
+    """Admin SEO defaults plus the ready-to-use public social image URL.
+
+    The URL is derived server-side from the referenced public media and only
+    ever appears on public reads. ``SEODefaults`` stays the admin write model,
+    so a client cannot submit or override the URL.
+    """
+
+    default_social_image_url: NonEmptyStr | None = None
+
+
 class LegalLink(PublicModel):
     key: LegalPageKey
     slug: NonEmptyStr
@@ -76,7 +87,7 @@ class SiteSettingsPublic(PublicModel):
     footer_links: list[FooterLink]
     legal_pages: list[LegalLink]
     privacy_notice: PrivacyNoticeRef | None = None
-    seo_defaults: SEODefaults
+    seo_defaults: PublicSEODefaults
 
 
 class MediaRef(PublicModel):
@@ -159,7 +170,7 @@ class FAQ(PublicModel):
 
 
 class Landing(PublicModel):
-    seo: SEODefaults
+    seo: PublicSEODefaults
     sections: list[PageSection]
     services: list[ServiceGroup]
     featured_projects: list[ProjectPublic]
@@ -176,5 +187,5 @@ class LegalPage(PublicModel):
     body: NonEmptyStr
     version_number: int
     effective_on: date
-    seo: SEODefaults
+    seo: PublicSEODefaults
 

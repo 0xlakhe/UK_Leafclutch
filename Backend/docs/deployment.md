@@ -172,7 +172,7 @@ These values live in the Next.js server environment, never in the backend runtim
 | ---------------------------- | ------ | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
 | `SUPABASE_URL`             | No     | `https://<project-ref>.supabase.co`                 | Server-only Supabase Auth client.                                                                      |
 | `SUPABASE_PUBLISHABLE_KEY` | No     | Supabase publishable key                              | Sent server-side only. Never prefix it `NEXT_PUBLIC_`; no Supabase client is created in the browser. |
-| `BFF_SHARED_SECRET`        | Yes    | Same value as the backend's `BFF_SHARED_SECRET`     | Only for `POST /api/v1/auth/audit` as `X-BFF-Secret`. Never in browser code, URLs or logs.         |
+| `BFF_SHARED_SECRET`        | Yes    | Same value as the backend's `BFF_SHARED_SECRET`     | `X-BFF-Secret` on `POST /api/v1/auth/audit` and `POST /api/v1/public/enquiries` only. Never in browser code, URLs or logs. |
 | `API_ORIGIN`               | No     | FastAPI origin, e.g. `https://api.leafclutch.co.uk` | Server-side only. The BFF preserves the `/api/v1/...` path.                                          |
 
 The backend's `SUPABASE_SECRET_KEY` is never given to the BFF or the browser. The BFF does not need it: creating staff users and removing TOTP factors happen in FastAPI through the Admin API.
@@ -188,7 +188,8 @@ The backend's `SUPABASE_SECRET_KEY` is never given to the BFF or the browser. Th
 #### 4.4.3 Bearer pass-through
 
 - The BFF calls `API_ORIGIN + /api/v1/...` server-to-server with `Authorization: Bearer <supabase access token>` and forwards no browser cookies. CORS is unnecessary and credentialed CORS must never be enabled.
-- Forward `X-BFF-Secret` only on `POST /api/v1/auth/audit`; do not send it on ordinary user requests.
+- Forward `X-BFF-Secret` only on `POST /api/v1/auth/audit` and `POST /api/v1/public/enquiries`; do not send it on any other ordinary user request.
+- On `POST /api/v1/public/enquiries`, read the visitor IP from Cloudflare's `CF-Connecting-IP` at the BFF's own edge, validate it server-side, discard any browser-supplied `X-Client-IP`, and send the canonical address in `X-Client-IP` together with `X-BFF-Secret`. Never forward arbitrary browser headers to FastAPI. FastAPI uses the value for the enquiry limiter only and never stores, logs or audits it.
 - Log the response `X-Request-ID` with the user-visible error. FastAPI returns it in the error envelope; a `500` shows the id to support, never the exception.
 - Use a short server-side timeout (30 seconds is enough for Phase 1). Do not automatically retry non-idempotent writes; retry a `503` only after a short backoff and only when the user action is safe to repeat.
 
@@ -479,7 +480,7 @@ The production Sentry project, DSN in the secret manager, issue alert rule and n
 - TLS: Cloudflare proxy in **Full (strict)** mode with a valid origin certificate (Caddy/Let's Encrypt or the host's certificate). No "Flexible" mode; no plain HTTP origin. HSTS at the edge after every subdomain is HTTPS. **[INFRA]**
 - Security headers at the edge or reverse proxy: HSTS, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY` (or CSP `frame-ancestors 'none'`). FastAPI returns JSON and relies on the proxy for these. **[INFRA]**
 - Cloudflare rate-limit rules are the Phase 1 volumetric and per-IP boundary (D-RATE-LIMIT is closed). Add a rule on `POST /api/v1/public/enquiries` that mirrors the documented 3-per-10-minute per-IP window, a broader rule for the API host, and BFF sign-in/reset rules owned by the frontend team. The in-process enquiry limiter is the backstop inside the single API worker; the edge returns its own `429` before the request reaches FastAPI. Record the rule ids, thresholds and action in §10.12. **[INFRA]**
-- Lock the origin firewall to Cloudflare's published IP ranges and require the proxy to set `CF-Connecting-IP`. If the origin is reachable directly, a caller can forge that header and evade the enquiry limiter (§10.7). **[INFRA]**
+- Lock the API origin firewall to Cloudflare's published IP ranges and the BFF host. The BFF owns the visitor-IP trust boundary: it reads `CF-Connecting-IP` at its edge, overwrites `X-Client-IP` and sends `X-BFF-Secret`; FastAPI rejects the request without the secret. If the BFF host is reachable directly, a caller can forge the header it reads, so the BFF must reject direct-origin traffic or use its platform's trusted client-IP source (§10.7). **[INFRA]**
 - Access logs: run uvicorn with `--no-access-log`. If Caddy/Nginx access logging is enabled for the API host, it must not record the path of `/api/v1/auth/invites/*` (the token is in the path). Caddy does not log by default; Nginx must use a redacted log format or `access_log off` for that location. The FastAPI completion line is the source of truth and redacts the token. **[INFRA]**
 - The Next.js/BFF token routes (`/admin/accept-invite`, `/admin/reset-password`, `/auth/confirm`) must log the pathname only and never query strings, fragments, `Referer` or request bodies. This is the frontend team's responsibility under §4.4.6. **[HUMAN]**
 - Resend sending subdomain with SPF, DKIM and DMARC; one SPF record per hostname. Supabase Auth SMTP uses the verified Resend sending domain; password-reset and confirmation templates point at the BFF redirect routes. **[HUMAN]**
@@ -679,7 +680,7 @@ WantedBy=timers.target
 - [ ] **[INFRA]** Create the `api` record in Cloudflare, proxied, and a valid origin certificate. Set SSL/TLS to **Full (strict)**.
 - [ ] **[INFRA]** Add the Cloudflare rate-limit rules from §9: the enquiry rule mirroring 3 per 10 minutes per IP, a broader API-host rule, and the BFF sign-in/reset rules. Record the rule ids, thresholds and action in §10.12.
 - [ ] **[INFRA]** Add HSTS only after every subdomain has HTTPS. Add `X-Content-Type-Options`, `Referrer-Policy` and frame denial at the proxy (§9).
-- [ ] **[INFRA]** Firewall the origin to Cloudflare IP ranges. Confirm a direct request to the origin IP is refused or cannot reach the app; otherwise `CF-Connecting-IP` is forgeable.
+- [ ] **[INFRA]** Firewall the API origin to Cloudflare IP ranges and the BFF host only. FastAPI no longer reads `CF-Connecting-IP`; the BFF must set `X-Client-IP` from Cloudflare's `CF-Connecting-IP` at its own edge, overwrite any browser-supplied value and send the shared secret. Confirm a direct request to the origin IP is refused or cannot reach the app.
 - [ ] **[INFRA]** Set a request-body limit at the proxy. 1 MB is enough for JSON; media uploads go directly to Supabase Storage, not through FastAPI.
 - [ ] **[INFRA]** Disable proxy access logs for the API host, or redact `/api/v1/auth/invites/*`; uvicorn runs with `--no-access-log`.
 - [ ] **[VERIFY]** `curl -I https://api.<domain>/health` shows the expected HSTS and security headers and a valid certificate chain.

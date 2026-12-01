@@ -21,7 +21,6 @@ from app.core.errors import APIError
 from app.db.public_reads import PUBLIC_PROJECTS_WHERE, PUBLIC_PROOF_ITEMS_WHERE
 from app.schemas.content import (
     FooterLink,
-    SEODefaults,
     WorkingHour,
     footer_links_adapter,
     proof_payload_adapter,
@@ -41,6 +40,7 @@ from app.schemas.public_content import (
     ProjectMediaPublic,
     ProjectPublic,
     ProofFigure,
+    PublicSEODefaults,
     ServiceCategoryPublic,
     ServiceGroup,
     ServicePublic,
@@ -298,7 +298,7 @@ async def load_published_site_settings(session: AsyncSession) -> SiteSettingsPub
         footer_links=_published_footer_links(row["footer_links"]),
         legal_pages=legal_pages,
         privacy_notice=privacy_notice,
-        seo_defaults=row["seo_defaults"],
+        seo_defaults=await _load_seo_defaults(session),
     )
 
 
@@ -521,7 +521,7 @@ async def _load_faqs(session: AsyncSession) -> list[FAQ]:
     ]
 
 
-async def _load_seo_defaults(session: AsyncSession) -> SEODefaults:
+async def _load_seo_defaults(session: AsyncSession) -> PublicSEODefaults:
     raw = await session.scalar(
         text(
             "SELECT v.seo_defaults "
@@ -533,21 +533,25 @@ async def _load_seo_defaults(session: AsyncSession) -> SEODefaults:
         )
     )
     if not isinstance(raw, dict):
-        return SEODefaults()
+        return PublicSEODefaults()
     try:
-        defaults = SEODefaults.model_validate(raw)
+        defaults = PublicSEODefaults.model_validate(raw)
     except ValidationError:
         logger.warning("public seo defaults are invalid; using empty defaults")
-        return SEODefaults()
-    if defaults.default_social_image_media_id is not None:
-        media = await _load_public_media(
-            session, {defaults.default_social_image_media_id}
-        )
-        if not media:
+        return PublicSEODefaults()
+    media_id = defaults.default_social_image_media_id
+    if media_id is not None:
+        media = await _load_public_media(session, {media_id})
+        ref = media.get(media_id)
+        if ref is None:
             logger.warning(
                 "public seo default social image is not public; omitted"
             )
             defaults.default_social_image_media_id = None
+        elif (get_settings().supabase_url or "").strip():
+            # A relative path is not a valid Open Graph URL; only emit an
+            # absolute URL built from the public media reference.
+            defaults.default_social_image_url = ref.url
     return defaults
 
 

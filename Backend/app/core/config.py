@@ -42,6 +42,10 @@ class Settings(BaseSettings):
     email_from: str | None = None
     email_reply_to: str | None = None
 
+    # Development seed only. Never printed or committed; when unset the seed
+    # generates a password and tells the operator to use the reset flow.
+    seed_editor_password: str | None = None
+
     # Publishing calls the private Next.js revalidation route after the
     # published pointer moves. Both values are required for the hook; when
     # either is absent the call is a logged no-op.

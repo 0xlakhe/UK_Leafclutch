@@ -1,9 +1,10 @@
 """Template rendering for enquiry emails.
 
 Both the visitor confirmation and the internal alert are rendered here from
-plain templates. The internal alert deliberately carries no message body: the
-full enquiry stays in the admin panel. Neither template offers marketing
-consent or an unsubscribe link.
+plain templates. The internal alert deliberately carries no message body and
+no raw email address: the admin link leads to the enquiry in the panel, where
+the full record stays. Neither template offers marketing consent or an
+unsubscribe link.
 """
 
 from __future__ import annotations
@@ -63,7 +64,6 @@ def render_internal_alert(enquiry: Enquiry, *, admin_url: str) -> RenderedEmail:
         "",
         f"Name: {enquiry.name}",
         f"Company: {enquiry.company or 'Not provided'}",
-        f"Email: {enquiry.email}",
         f"Service: {service}",
         f"Source page: {enquiry.source_page}",
         f"Consent notice: {enquiry.consent_notice_version_label}",
@@ -76,7 +76,6 @@ def render_internal_alert(enquiry: Enquiry, *, admin_url: str) -> RenderedEmail:
         "A new enquiry was received.",
         f"Name: {enquiry.name}",
         f"Company: {enquiry.company or 'Not provided'}",
-        f"Email: {enquiry.email}",
         f"Service: {service}",
         f"Source page: {enquiry.source_page}",
         f"Consent notice: {enquiry.consent_notice_version_label}",

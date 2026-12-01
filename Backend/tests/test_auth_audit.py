@@ -109,7 +109,9 @@ async def test_audit_ignores_an_unknown_user_id_for_actor_attribution(
     assert row.actor_user_id is None
 
 
-@pytest.mark.parametrize("headers", [{}, {"X-BFF-Secret": "wrong"}])
+@pytest.mark.parametrize(
+    "headers", [{"X-BFF-Secret": ""}, {"X-BFF-Secret": "wrong"}]
+)
 async def test_audit_requires_the_bff_secret(api, db_session, headers) -> None:
     response = await api.client.post(
         AUDIT,

@@ -116,7 +116,8 @@ Every authenticated request follows the same path, whether it comes from the BFF
 | Valid `aal1` token calling an admin route | `403 mfa_required` |
 | Signed-in Editor calling an Admin-only route | `403 forbidden` |
 | JWKS endpoint unavailable | `503 dependency_unavailable` |
-| Bad or missing `X-BFF-Secret` on `POST /auth/audit` | `401 unauthorized`; `503` when the secret is not configured |
+| Bad or missing `X-BFF-Secret` on `POST /auth/audit` or `POST /public/enquiries` | `401 unauthorized`; `503` when the secret is not configured |
+| Missing, non-IP or over-long `X-Client-IP` on `POST /public/enquiries` | `400 invalid_client_ip` |
 
 ### Roles
 
@@ -449,7 +450,7 @@ Supabase Auth is the only identity provider ([ADR 0007](adr/0007-supabase-auth.m
 - The browser posts sign-in, TOTP, invite-acceptance, password-reset and confirmation forms to the Next.js origin. The BFF performs Supabase Auth calls server-side.
 - The BFF sets two host-only HttpOnly cookies (`Secure` in production, `SameSite=Lax`, `Path=/`, `__Host-` where practical): the Supabase session cookie managed by `@supabase/ssr`, and a signed admin-session cookie containing only `{sub, aal, exp}`. Raw Supabase tokens are never exposed to browser JavaScript, client components or `localStorage`, but they are held in an HttpOnly cookie rather than a separate server-side store; a dedicated store is future hardening.
 - Every FastAPI call from the BFF carries `Authorization: Bearer <access token>`. FastAPI accepts no cookie and ignores `Cookie`.
-- The BFF forwards `X-BFF-Secret` only on `POST /api/v1/auth/audit`. It logs the response `X-Request-ID` with a user-visible error.
+- The BFF forwards `X-BFF-Secret` only on `POST /api/v1/auth/audit` and `POST /api/v1/public/enquiries`. On the enquiry route it also sends `X-Client-IP`, read from Cloudflare's `CF-Connecting-IP` at its own edge and never from a browser header; FastAPI does not read `CF-Connecting-IP`. It logs the response `X-Request-ID` with a user-visible error.
 - CSRF is the BFF's responsibility for its own same-origin form posts. FastAPI has no CSRF token, header or endpoint.
 - There is no `NEXT_PUBLIC_` Supabase key, no browser Supabase client and no browser database credential.
 
@@ -510,7 +511,7 @@ Failed sign-ins carry a SHA-256 email hash, never the raw email. The admin audit
 
 ## 7. Public content and caching
 
-There are three public content reads. All return published content only; drafts, soft-deleted rows, unapproved legal copy and expired approvals never appear.
+There are three public content reads. All return published content only; drafts, soft-deleted rows, unapproved legal copy and expired approvals never appear. The public SEO object adds `default_social_image_url`, an absolute Open Graph URL derived server-side from the published media reference; it is `null` when the media is missing, private or deleted, or when `SUPABASE_URL` is unset. The admin write shape keeps `SEODefaults` with the media id only.
 
 | Endpoint | Returns |
 |---|---|
@@ -574,7 +575,7 @@ Enquiries are personal data. They are Admin-only after submission, are never cac
 ### Order of checks and writes
 
 1. A filled honeypot returns the successful `201` shape without touching the database. The trap is not revealed.
-2. The in-process IP limiter allows 3 submissions per 10 minutes per IP. Exceeding it is `429 rate_limited` with `Retry-After` and `RateLimit-*`.
+2. The in-process IP limiter allows 3 submissions per 10 minutes per visitor IP from the BFF's validated `X-Client-IP`. Exceeding it is `429 rate_limited` with `Retry-After` and `RateLimit-*`. A missing or wrong BFF secret is `401 unauthorized`; a missing or invalid IP is `400 invalid_client_ip`.
 3. Turnstile is verified server-side. A failed token is `400 turnstile_failed` with a generic message. An invalid or missing secret, an internal error, an outage, invalid JSON or a response that is not a JSON object is `503 dependency_unavailable` with `details.fallback_email`; unverified personal data is never accepted.
 4. The per-email limiter allows 10 submissions per 24 hours per SHA-256 email hash. It starts only after Turnstile succeeds, so an attacker cannot exhaust a victim's quota with unverified submissions.
 5. The privacy version and the published service are resolved. An unknown, unpublished or soft-deleted service id is `422 validation_error` on `service_id`.
@@ -765,7 +766,25 @@ uv run alembic upgrade head
 uv run alembic check
 ```
 
-The repository `.env` may point at the development Supabase project. Keep local Alembic commands on the Docker database URL; the security review records why. The development Supabase project is one revision behind at `5f1c8a2d7b64`, so the session-revocation path is not available there until `b4e7c2a9d1f5` is applied.
+The repository `.env` may point at the development Supabase project. Keep local Alembic commands on the Docker database URL; the security review records why. The development Supabase project is at head `b4e7c2a9d1f5`; never run the development seed against staging or production.
+
+### Development demo seed
+
+`scripts/seed_dev.py` fills the development database with a repeatable demo dataset: published site settings, the ten landing sections, categories, services with icons, two projects with active approvals, proof figures, a sample testimonial, a sample client logo, FAQs, the four legal pages, two unpublished placeholder products and one project draft in review. Every image is generated locally and visibly marked `SAMPLE`; every name, logo, figure, testimonial and company detail is placeholder text. No real client content is used.
+
+```bash
+# Development only; requires the dev Supabase project.
+uv run python -m scripts.seed_dev --yes
+
+# Remove the seed content and restore the fixed pointers it replaced.
+uv run python -m scripts.seed_dev --reset --yes
+```
+
+Guards: `APP_ENV` must be exactly `development`, `SUPABASE_URL` must name the dev project, and `DATABASE_URL` must be a Supabase host whose project ref matches `SUPABASE_URL`. Local PostgreSQL and any other host are refused before a write. The script never prints a database URL, key or password. `--yes` skips the interactive confirmation and is required when stdin is not a terminal.
+
+The seed creates or reuses an Editor at `seed.editor@leafclutch.test` through the Supabase Admin API and uses the first active Admin as the legal approver. It stops with instructions if no Admin exists. Set `SEED_EDITOR_PASSWORD` (at least 12 characters) to choose the Editor password; when unset the seed generates one and prints only a password-reset instruction, never the value.
+
+Ids are deterministic UUIDv5 values and slugs start with `sample-`. A second run skips existing rows and uploads; it is a no-op. `--reset` touches only seed-owned identities, approvals and media. Version rows are append-only by database design, so reset hides them by clearing published pointers and soft-deleting seed identities rather than deleting history; category identities stay live but unpublished because their versions are referenced by immutable service and project versions. Approvals are hard-deleted. The seed records the fixed-identity pointers it replaces in one append-only `development.seed` audit row, and reset restores only pointers that still point at seed versions, so non-seed content is never deleted or silently republished.
 
 ### Tests and quality gates
 
@@ -776,7 +795,7 @@ uv run mypy app
 uv run openapi-spec-validator docs/openapi.yaml
 ```
 
-The suite covers the OpenAPI contract, pointer ownership, immutable versions, approval gates, the last Admin, Supabase profile ownership, invite expiry, category dependencies, enquiry cascade, audit append-only and retention, seed keys and RLS, among other invariants. It uses the real local PostgreSQL database, not SQLite, and mocks Supabase, Turnstile, Resend and Sentry. The current count is 441 passing tests.
+The suite covers the OpenAPI contract, pointer ownership, immutable versions, approval gates, the last Admin, Supabase profile ownership, invite expiry, category dependencies, enquiry cascade, audit append-only and retention, seed keys and RLS, among other invariants. It uses the real local PostgreSQL database, not SQLite, and mocks Supabase, Turnstile, Resend and Sentry. The current count is 458 passing tests.
 
 CI is defined at [`../../.github/workflows/backend-ci.yml`](../../.github/workflows/backend-ci.yml). It runs Ruff, mypy, the OpenAPI validator, the local auth stub, migrations, `alembic check` and pytest against a PostgreSQL 16 service, then a gitleaks secret scan over the full history. CI does not prove anything about a deployed environment.
 
@@ -820,7 +839,7 @@ The full runbook, including the Supabase project, Auth, buckets, runtime role, R
 
 ### Rate limiting and the one-worker constraint
 
-Phase 1 runs Cloudflare edge rate-limit rules in front of exactly one API worker. FastAPI returns `429` only from the public enquiry limiter: 3 per 10 minutes per IP and 10 per day per hashed email. The limiter is an in-process fixed window; counters are per process, cleared on restart and not shared. Do not run a second API worker without a durable store and a contract change. `POST /auth/audit` and admin mutations have no FastAPI rate limit; the BFF, Supabase and the edge own the surrounding controls. No enquiry IP is persisted.
+Phase 1 runs Cloudflare edge rate-limit rules in front of exactly one API worker. FastAPI returns `429` only from the public enquiry limiter: 3 per 10 minutes per visitor IP and 10 per day per hashed email. The limiter is an in-process fixed window; counters are per process, cleared on restart and not shared. Do not run a second API worker without a durable store and a contract change. `POST /auth/audit` and admin mutations have no FastAPI rate limit; the BFF, Supabase and the edge own the surrounding controls. No enquiry IP is persisted. The visitor IP reaches FastAPI only through the BFF's `X-Client-IP`; [`adr/0010-bff-client-ip-trust.md`](adr/0010-bff-client-ip-trust.md) records why `CF-Connecting-IP` is not trusted on the origin.
 
 ### Media reconciliation
 

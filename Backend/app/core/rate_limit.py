@@ -1,10 +1,10 @@
 """Enquiry rate limiting behind a small interface.
 
-Phase 1 uses an in-process fixed window. It is deliberately **per process**:
-a multi-worker deployment keeps one counter per worker, and a restart clears
-them. The production boundary is Cloudflare edge limiting plus a durable store
-(Postgres or managed Redis); D-RATE-LIMIT remains open in docs/design.md. No
-rate-limit table is added without that approval.
+Phase 1 is Cloudflare edge limiting plus exactly one API worker (D-RATE-LIMIT,
+closed). The in-process fixed window is the backstop inside that one process:
+counters are per process, cleared on restart and not shared. A second API
+worker requires a durable store and a contract change; no durable store is
+added in Phase 1.
 """
 
 from __future__ import annotations

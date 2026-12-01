@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 import secrets
 from functools import lru_cache
 
@@ -124,6 +125,29 @@ async def require_bff_secret(
         raise APIError(503, "dependency_unavailable")
     if not x_bff_secret or not secrets.compare_digest(x_bff_secret, expected):
         raise APIError(401, "unauthorized")
+
+
+async def require_client_ip(
+    x_client_ip: str | None = Header(default=None, alias="X-Client-IP"),
+    _: None = Depends(require_bff_secret),
+) -> str:
+    """The visitor IP forwarded by the BFF, validated and canonicalised.
+
+    Only the BFF may call the enquiry route, and it sets ``X-Client-IP`` from
+    Cloudflare's ``CF-Connecting-IP`` read at its own edge. FastAPI never reads
+    ``CF-Connecting-IP`` from the browser-facing request and never trusts the
+    socket peer behind the BFF. The value is used for the limiter only; it is
+    never stored, logged, audited or put in an email.
+    """
+    if not x_client_ip:
+        raise APIError(400, "invalid_client_ip")
+    value = x_client_ip.strip()
+    if not value or len(value) > 64:
+        raise APIError(400, "invalid_client_ip")
+    try:
+        return str(ipaddress.ip_address(value))
+    except ValueError as exc:
+        raise APIError(400, "invalid_client_ip") from exc
 
 
 async def _require_staff_profile(

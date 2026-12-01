@@ -1028,6 +1028,7 @@ async def test_public_legal_returns_only_the_published_version(api, db_session) 
             "meta_title": "Legal SEO title",
             "meta_description": "Websites for UK businesses.",
             "default_social_image_media_id": None,
+            "default_social_image_url": None,
         },
     }
     assert "DRAFT-PRIVACY-TITLE" not in response.text
@@ -1355,6 +1356,7 @@ async def test_public_landing_without_settings_serves_empty_seo(
         "meta_title": None,
         "meta_description": None,
         "default_social_image_media_id": None,
+        "default_social_image_url": None,
     }
     assert [section["key"] for section in response.json()["sections"]] == ["hero"]
 
@@ -1391,7 +1393,91 @@ async def test_public_payloads_strip_non_public_media_references(
     assert response.status_code == 200
     body = response.json()
     assert body["seo"]["default_social_image_media_id"] is None
+    assert body["seo"]["default_social_image_url"] is None
     by_key = {section["key"]: section["payload"] for section in body["sections"]}
     assert by_key["hero"]["media_id"] == str(public_media)
     assert by_key["about"]["media_id"] is None
     assert str(private_media) not in response.text
+
+
+async def test_public_social_image_returns_an_absolute_url(api, db_session) -> None:
+    media_id = await seed_public_media(
+        db_session, object_key="sample/social-share.png", alt_text="Sample share"
+    )
+    await seed_site_settings(db_session, social_image_media_id=media_id)
+    await seed_legal_page(
+        db_session,
+        key="privacy",
+        title="Privacy notice",
+        body="# Privacy",
+    )
+    expected = (
+        "https://test-project.supabase.co/storage/v1/object/public/"
+        "public/sample/social-share.png"
+    )
+
+    landing = await api.client.get("/api/v1/public/landing")
+    site = await api.client.get("/api/v1/public/site")
+    legal = await api.client.get("/api/v1/public/legal/privacy")
+
+    for response in (landing, site, legal):
+        assert response.status_code == 200
+    assert landing.json()["seo"]["default_social_image_media_id"] == str(media_id)
+    assert landing.json()["seo"]["default_social_image_url"] == expected
+    assert site.json()["seo_defaults"]["default_social_image_media_id"] == str(
+        media_id
+    )
+    assert site.json()["seo_defaults"]["default_social_image_url"] == expected
+    assert legal.json()["seo"]["default_social_image_url"] == expected
+
+
+async def test_deleted_social_image_returns_null_for_both_fields(
+    api, db_session
+) -> None:
+    media_id = await seed_public_media(db_session)
+    await seed_site_settings(db_session, social_image_media_id=media_id)
+    await db_session.execute(
+        text("UPDATE media SET deleted_at = now() WHERE id = :id"),
+        {"id": media_id},
+    )
+    await seed_page_section(
+        db_session,
+        key="hero",
+        position=1,
+        payload={"section_key": "hero", "headline": "Hero headline"},
+    )
+
+    response = await api.client.get("/api/v1/public/landing")
+
+    assert response.status_code == 200
+    seo = response.json()["seo"]
+    assert seo["default_social_image_media_id"] is None
+    assert seo["default_social_image_url"] is None
+
+
+async def test_social_image_url_is_null_without_a_supabase_url(
+    api, db_session, monkeypatch
+) -> None:
+    from app.core.config import Settings
+
+    media_id = await seed_public_media(
+        db_session, object_key="sample/social-share.png"
+    )
+    await seed_site_settings(db_session, social_image_media_id=media_id)
+    await seed_page_section(
+        db_session,
+        key="hero",
+        position=1,
+        payload={"section_key": "hero", "headline": "Hero headline"},
+    )
+    monkeypatch.setattr(
+        "app.services.public_content.get_settings",
+        lambda: Settings(supabase_url=None, _env_file=None),
+    )
+
+    response = await api.client.get("/api/v1/public/landing")
+
+    assert response.status_code == 200
+    seo = response.json()["seo"]
+    assert seo["default_social_image_media_id"] == str(media_id)
+    assert seo["default_social_image_url"] is None

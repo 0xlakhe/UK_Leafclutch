@@ -7,11 +7,11 @@ rows commit together; the response never waits for an email send.
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Request, status
+from fastapi import APIRouter, Depends, status
 from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_rate_limiter, get_turnstile_verifier
+from app.api.deps import get_rate_limiter, get_turnstile_verifier, require_client_ip
 from app.core.rate_limit import RateLimiter
 from app.db.session import get_session
 from app.schemas.enquiries import EnquiryCreate, EnquiryCreated
@@ -21,21 +21,6 @@ from app.services.turnstile import TurnstileVerifier
 router = APIRouter(prefix="/api/v1/public", tags=["Enquiries"])
 
 
-def client_ip(request: Request) -> str:
-    """The visitor IP for rate limiting only; it is never stored or logged.
-
-    Cloudflare sets ``CF-Connecting-IP`` at the edge. Without it, the socket
-    peer is used. A forged header is no worse than the socket peer for an
-    in-process limiter and the production edge limit is the real boundary.
-    """
-    forwarded = (request.headers.get("cf-connecting-ip") or "").strip()
-    if forwarded and len(forwarded) <= 64:
-        return forwarded
-    if request.client is not None and request.client.host:
-        return request.client.host
-    return "unknown"
-
-
 @router.post(
     "/enquiries",
     response_model=EnquiryCreated,
@@ -43,15 +28,15 @@ def client_ip(request: Request) -> str:
 )
 async def submit_public_enquiry(
     payload: EnquiryCreate,
-    request: Request,
     session: AsyncSession = Depends(get_session),
     turnstile: TurnstileVerifier = Depends(get_turnstile_verifier),
     limiter: RateLimiter = Depends(get_rate_limiter),
+    visitor_ip: str = Depends(require_client_ip),
 ) -> JSONResponse:
     outcome = await submit_enquiry(
         session,
         payload,
-        source_ip=client_ip(request),
+        source_ip=visitor_ip,
         turnstile=turnstile,
         limiter=limiter,
     )

@@ -566,8 +566,25 @@ def test_enquiry_contract_covers_public_and_admin_operations(spec: dict) -> None
     assert public["security"] == []
     assert public["tags"] == ["Enquiries"]
     assert set(public["responses"]) >= {
-        "201", "400", "409", "422", "429", "503"
+        "201", "400", "401", "409", "422", "429", "503"
     }
+    headers = {
+        parameter["name"]: parameter
+        for parameter in public["parameters"]
+        if "name" in parameter
+    }
+    assert set(headers) == {"X-BFF-Secret", "X-Client-IP"}
+    assert headers["X-BFF-Secret"]["in"] == "header"
+    assert headers["X-BFF-Secret"]["required"] is True
+    assert headers["X-Client-IP"]["in"] == "header"
+    assert headers["X-Client-IP"]["required"] is True
+    assert headers["X-Client-IP"]["schema"]["maxLength"] == 64
+    assert "cf-connecting-ip" not in {name.lower() for name in headers}
+
+    codes = set(spec["components"]["schemas"]["Error"]["properties"]["code"]["enum"])
+    assert "invalid_client_ip" in codes
+    assert "Unauthorized" in spec["components"]["responses"]
+    assert public["responses"]["401"]["$ref"] == "#/components/responses/Unauthorized"
 
     rate_limited = spec["components"]["responses"]["RateLimited"]
     assert set(rate_limited["headers"]) == {
@@ -708,6 +725,37 @@ def test_public_content_read_contract(spec: dict) -> None:
         "version_number",
         "effective_on",
     }
+
+
+def test_public_seo_contract_adds_the_absolute_social_image_url(spec: dict) -> None:
+    schemas = spec["components"]["schemas"]
+    admin = schemas["SEODefaults"]
+    assert set(admin["properties"]) == {
+        "meta_title",
+        "meta_description",
+        "default_social_image_media_id",
+    }
+    assert "default_social_image_url" not in admin["properties"]
+
+    public = schemas["PublicSEODefaults"]
+    assert public["allOf"][0]["$ref"] == "#/components/schemas/SEODefaults"
+    url = public["allOf"][1]["properties"]["default_social_image_url"]
+    assert url["type"] == ["string", "null"]
+    assert url["format"] == "uri"
+    assert "default_social_image_url" not in public["allOf"][1].get("required", [])
+
+    assert schemas["SiteSettingsPublic"]["properties"]["seo_defaults"]["$ref"] == (
+        "#/components/schemas/PublicSEODefaults"
+    )
+    assert schemas["Landing"]["properties"]["seo"]["$ref"] == (
+        "#/components/schemas/PublicSEODefaults"
+    )
+    assert schemas["LegalPage"]["properties"]["seo"]["$ref"] == (
+        "#/components/schemas/PublicSEODefaults"
+    )
+
+    admin_settings = schemas["SiteSettingsData"]["properties"]["seo_defaults"]
+    assert admin_settings["$ref"] == "#/components/schemas/SEODefaults"
 
 
 def test_media_contract_covers_upload_visibility_and_signed_urls(spec: dict) -> None:

@@ -305,7 +305,12 @@ async def api(db_session: AsyncSession, verifier) -> AsyncIterator[ApiHarness]:
     app.dependency_overrides[get_storage_adapter] = lambda: storage
     try:
         async with AsyncClient(
-            transport=ASGITransport(app=app), base_url="http://test"
+            transport=ASGITransport(app=app),
+            base_url="http://test",
+            headers={
+                "X-BFF-Secret": TEST_BFF_SECRET,
+                "X-Client-IP": "127.0.0.1",
+            },
         ) as client:
             yield ApiHarness(
                 client=client,

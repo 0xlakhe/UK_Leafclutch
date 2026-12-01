@@ -180,7 +180,7 @@ The brand guide and assets are required inputs. Do not invent colours, fonts or 
 - States: hover, focus-visible, active, disabled, loading, success, error; visible focus ring on every control.
 - Accessibility: WCAG 2.2 AA, semantic headings, keyboard support, screen-reader labels, error announcement, reduced motion, 44px targets.
 - Performance: server components by default, minimal client JavaScript, next/image, font subsetting, LCP < 2.5s, CLS < 0.1, TBT ≤ 200ms.
-- SEO: `lang="en-GB"`, one H1, unique title and meta description, Open Graph, Organization/Service/FAQ JSON-LD, sitemap and robots, hreflang to the Nepal site.
+- SEO: `lang="en-GB"`, one H1, unique title and meta description, Open Graph, Organization/Service/FAQ JSON-LD, sitemap and robots, hreflang to the Nepal site. The public content reads return `seo.default_social_image_url`, an absolute Storage URL for `og:image`; the frontend uses it as-is rather than rebuilding the path.
 
 ### 5.6 Content inputs
 

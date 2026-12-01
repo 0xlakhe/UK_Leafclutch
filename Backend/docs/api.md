@@ -12,7 +12,7 @@ Status: draft for review, 28 November 2026.
 - The browser calls the Next.js origin. A server-side Next.js BFF handles Supabase sign-in, TOTP, invite acceptance, password reset and its own HttpOnly session cookie, then calls FastAPI with `Authorization: Bearer <access token>`. The frontend BFF uses server-only `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` and `API_ORIGIN` plus the shared `BFF_SHARED_SECRET`; the browser never receives a Supabase key, a database credential or the backend's `SUPABASE_SECRET_KEY`. These BFF values are not backend environment variables and there is no `NEXT_PUBLIC_` Supabase key. `docs/deployment.md` §4.4 is the BFF handoff: environment, cookie ownership, Bearer pass-through, error handling, redirect routes and link redaction.
 - Public endpoints return published content only. Authenticated endpoints require a valid Supabase Bearer token; admin endpoints also require `aal2` and a server-side role check. Enquiries are Admin-only.
 - Auth is Supabase Auth: the BFF owns its HttpOnly session cookie; FastAPI accepts only Bearer JWTs. Supabase's session settings are recorded in `docs/deployment.md`; the configured timebox is effective at refresh plus up to one JWT lifetime, and FastAPI enforces the hard 12-hour idle boundary from `last_seen_at`.
-- Requests from the BFF that record an auth event FastAPI did not observe carry `X-BFF-Secret`. No CSRF header or CSRF endpoint exists on FastAPI; the BFF protects its own same-origin form posts.
+- Requests from the BFF that record an auth event FastAPI did not observe carry `X-BFF-Secret`. The BFF also sends `X-BFF-Secret` and a validated `X-Client-IP` on `POST /public/enquiries`; no other public route accepts either header. No CSRF header or CSRF endpoint exists on FastAPI; the BFF protects its own same-origin form posts.
 - Every response carries `X-Request-ID`. Logs and Sentry use it; errors return it. FastAPI writes one completion line per request with the request id, method, path without a query string, status code and duration. Bodies, query strings, headers, email addresses, tokens and secrets are never logged; `/api/v1/auth/invites/{token}` is logged as `{token}`. Unhandled errors log only the request id and exception type.
 - Additive changes are preferred. A removed or renamed field, changed type, or changed auth requirement is a breaking change and needs a new version. No `Idempotency-Key` store exists in Phase 1; publish and approval are guarded by state and unique constraints, and the enquiry form disables double-submit. Add an idempotency table if duplicate enquiries appear.
 - Draft writes use optimistic concurrency: when a draft exists, send `If-Match: "<draft_version_id>"` or `expected_version_id` in the body; for a first draft, omit both. A stale write returns `409 version_conflict`.
@@ -42,7 +42,7 @@ We configure Supabase `password_min_length=12`; Supabase enforces the configured
 | Record or revoke approvals, edit legal/product approvals | No     | No     | Yes   |
 | View/manage enquiries, notes, export, delete             | No     | No     | Yes   |
 | Invite/change/disable users                              | No     | No     | Yes   |
-| Edit site settings                                       | No     | No     | Yes   |
+| Edit site settings drafts                                | No     | Yes    | Yes   |
 | Read audit log                                           | No     | No     | Yes   |
 
 The server checks the role on every request. Hiding a button in the UI is not a permission. The last active Admin cannot be disabled or demoted; the database trigger is the final guard.
@@ -74,6 +74,7 @@ All errors use one shape:
 | ---- | -------------------------- | -------------------------------------------------------------------------------------------------------------- |
 | 400  | `malformed_request`      | Unparseable body or wrong content type.                                                                        |
 | 400  | `turnstile_failed`       | The Cloudflare Turnstile token was missing, invalid or expired.                                                |
+| 400  | `invalid_client_ip`      | The BFF's `X-Client-IP` is missing, not an IPv4/IPv6 address, or longer than 64 characters.                    |
 | 401  | `invalid_token`          | Missing, malformed, wrongly issued or expired Supabase access token.                                           |
 | 401  | `session_idle`           | The profile's `last_seen_at` is absent or older than 12 hours.                                                 |
 | 401  | `unauthorized`           | Bad BFF shared secret or another authentication failure without a more specific code.                          |
@@ -147,8 +148,9 @@ Sign-in, TOTP verification, sign-out, password reset, cookie handling and CSRF p
 
 `GET /public/legal/{key}` accepts `privacy|cookies|terms|accessibility`, returns the published, approved version, and `404`s for an unknown key, an unpublished key, a soft-deleted page or a published pointer without staff approval. `body` is Markdown (CommonMark).
 
-Public media references use:
+The public SEO object is `PublicSEODefaults`: the admin fields plus `default_social_image_url`, a ready-to-use absolute URL derived server-side from the referenced public media. `meta_title`, `meta_description`, `default_social_image_media_id` and `default_social_image_url` are all present on `/public/site`, `/public/landing` and `/public/legal/{key}`. When the image is missing, private or soft-deleted, both `default_social_image_media_id` and `default_social_image_url` are `null`. When `SUPABASE_URL` is unset the URL is `null` rather than a relative path, because a relative value is not a valid Open Graph URL. The URL is public-only and is never accepted on an admin write; the admin shape stays `SEODefaults` with the media id only.
 
+Public media references use:
 ```json
 {
   "id": "uuid",
@@ -165,7 +167,9 @@ Only public, non-deleted media appears. Private evidence never appears in public
 
 | Method | Path                         | Auth | Success                       | Notes                                                                 |
 | ------ | ---------------------------- | ---- | ----------------------------- | --------------------------------------------------------------------- |
-| POST   | `/api/v1/public/enquiries` | None | `201 {"status":"received"}` | Stores before email; outbox enqueues confirmation and internal alert. |
+| POST   | `/api/v1/public/enquiries` | BFF secret + visitor IP header | `201 {"status":"received"}` | Stores before email; outbox enqueues confirmation and internal alert. |
+
+Only the Next.js BFF calls this route. It sends `X-BFF-Secret` (compared in constant time) and `X-Client-IP`, the visitor's canonical IPv4 or IPv6 address, which the BFF reads from Cloudflare's `CF-Connecting-IP` at its own edge. FastAPI never trusts `CF-Connecting-IP` on the browser-facing request and ignores the socket peer, which is the BFF. A missing or wrong secret is `401 unauthorized`; a missing, non-IP or over-64-character `X-Client-IP` is `400 invalid_client_ip`; an unset `BFF_SHARED_SECRET` is `503 dependency_unavailable` (fail closed). The IP is used for the limiter only and is never stored, logged, audited or put in an email.
 
 Request:
 
@@ -191,10 +195,10 @@ Rules:
 - `consent_notice_version_id` must be the currently published privacy legal-page version. If no privacy notice is published, return `409 privacy_unavailable`; if the submitted version is stale, return `409 privacy_notice_changed` with `details.current_version_id` so the form can reload. The server stores the version label snapshot.
 - The honeypot must be empty. A filled honeypot gets a generic success response without storage; do not reveal the trap.
 - Turnstile is verified server-side. A failed token returns `400 turnstile_failed` with a generic message. An invalid or missing secret, an internal error, an outage, invalid JSON or a response that is not a JSON object returns `503 dependency_unavailable` with `details.fallback_email`; unverified personal data is never accepted.
-- The enquiry is committed before any email is attempted. The outbox sends a visitor confirmation and an internal alert. The internal alert contains the name, service and an admin link, never the full message.
+- The enquiry is committed before any email is attempted. The outbox sends a visitor confirmation and an internal alert. The internal alert contains the name, service, reference and admin link, never the full message or the raw email address.
 - If persistence or the outbox enqueue fails, return `503 dependency_unavailable` with `details.fallback_email`; the enquiry and its outbox rows roll back together, so no unsent enquiry is left behind. The response remains success only when the enquiry and enqueue transaction completed.
-- No IP address or user agent is stored on the enquiry. The IP window uses short-lived in-process counters that are never persisted.
-- Enforced limits: 3 submissions per 10 minutes per IP and 10 per day per hashed email. `429` includes `Retry-After` and `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset`. The Phase 1 boundary is Cloudflare edge limiting plus exactly one API worker (decision **D-RATE-LIMIT** is closed; `docs/design.md` §10). FastAPI keeps an in-process fixed-window limiter as a backstop inside that single worker: counters are per process, cleared on restart and not shared. Do not run a second worker; scaling out requires a durable store and a contract change.
+- No IP address or user agent is stored on the enquiry. The visitor IP header is used for the short-lived in-process limiter and is never persisted.
+- Enforced limits: 3 submissions per 10 minutes per visitor IP and 10 per day per hashed email. `429` includes `Retry-After` and `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset`. The Phase 1 boundary is Cloudflare edge limiting plus exactly one API worker (decision **D-RATE-LIMIT** is closed; `docs/design.md` §10). FastAPI keeps an in-process fixed-window limiter as a backstop inside that single worker: counters are per process, cleared on restart and not shared. Do not run a second worker; scaling out requires a durable store and a contract change. The trust boundary is recorded in [`adr/0010-bff-client-ip-trust.md`](adr/0010-bff-client-ip-trust.md).
 
 ### 4.5 Admin content
 
@@ -517,7 +521,7 @@ Retry-After: 300
 
 ```json
 {
-  "seo": {"meta_title": "...", "meta_description": "...", "default_social_image_media_id": null},
+  "seo": {"meta_title": "...", "meta_description": "...", "default_social_image_media_id": "uuid-or-null", "default_social_image_url": "https://<project>.supabase.co/storage/v1/object/public/site-media/sample/social.png"},
   "sections": [
     {"key": "hero", "position": 1, "payload": {"section_key": "hero", "headline": "...", "introduction": "..."}}
   ],
@@ -531,6 +535,8 @@ Retry-After: 300
   "faqs": []
 }
 ```
+
+The SEO block on the landing, site and legal reads returns the absolute `default_social_image_url` whenever the referenced media is live and public and `SUPABASE_URL` is configured; it returns `null` otherwise. The frontend can use it directly as `og:image` without rebuilding a Storage path.
 
 ## 7. Open items and limitations
 
