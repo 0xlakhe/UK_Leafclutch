@@ -19,7 +19,7 @@ implementation plan for each item lives in
 | ID | Item | Status |
 | --- | --- | --- |
 | PR-REV-001.1 | BFF visitor IP for the enquiry limit | Fixed — debcf5d |
-| PR-REV-001.2 | Dev seed with sample content | Fixed — 4372ff0 |
+| PR-REV-001.2 | Dev seed with sample content | Fixed — 49e802f |
 | PR-REV-001.3 | Rakesh access to the dev Supabase | Pending owner confirmation |
 | PR-REV-001.4 | SEO social image URL | Fixed — 752caba |
 
