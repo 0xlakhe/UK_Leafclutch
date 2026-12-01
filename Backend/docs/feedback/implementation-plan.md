@@ -73,10 +73,9 @@ admin panel can be exercised without hand-entry.
 ### Change
 
 - Add `scripts/seed_dev.py`, run from `Backend/` with
-  `uv run python -m scripts.seed_dev`. Reuse the Supabase Admin helpers in
-  `scripts/create_admin.py` (`admin_api_settings`, `admin_headers`,
-  `create_supabase_user`); extract them into a small shared module if importing
-  a script is awkward.
+  `uv run python -m scripts.seed_dev`. Reuse the Supabase Admin API path through
+  `app.services.supabase_admin.HttpSupabaseAdminClient`, the same path
+  `scripts/create_admin.py` wraps, rather than importing a script.
 - Guards: require `APP_ENV=development`; compare the database host with an
   allow-list derived from the dev project; refuse anything else; `--yes` for
   non-interactive use; `--reset` deletes only rows carrying the seed marker.

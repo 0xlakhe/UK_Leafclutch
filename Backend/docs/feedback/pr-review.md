@@ -6,7 +6,7 @@ implementation plan for each item lives in
 
 ## PR-REV-001 — 2026-12-01
 
-- **PR:** backend-only branch (`prabesh-backend`)
+- **PR:** backend-only branch (`prabesh-followups`, stacked on `prabesh-backend`)
 - **Reviewer:** mentor
 - **Status:** open — three code items fixed, one human step pending
 
