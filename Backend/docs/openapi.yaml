@@ -291,12 +291,40 @@ paths:
         `privacy_notice_changed` with `details.current_version_id`; a
         dependency failure returns `dependency_unavailable` with
         `details.fallback_email`. The internal alert never contains the full
-        message. There is no marketing opt-in. The public enquiry limiter is an
-        in-process fixed window enforced by FastAPI: 3 submissions per 10
-        minutes per IP and 10 per day per hashed email. Exceeding either returns
-        `429 rate_limited` with `Retry-After` and the `RateLimit-*` headers. The
-        Phase 1 boundary is Cloudflare edge limiting plus exactly one API
-        worker; counters are per process and are not durable.
+        message. There is no marketing opt-in.
+
+        Only the Next.js BFF calls this route. It sends the shared
+        `X-BFF-Secret` and the visitor's validated `X-Client-IP`, which the BFF
+        reads from Cloudflare's `CF-Connecting-IP` at its own edge. FastAPI does
+        not trust `CF-Connecting-IP` on this request. A missing or wrong secret
+        returns `401 unauthorized`; a missing, non-IP or over-long IP returns
+        `400 invalid_client_ip`; an unset backend secret returns `503
+        dependency_unavailable`. The IP is used for the limiter only and is
+        never stored, logged, audited or emailed.
+
+        The public enquiry limiter is an in-process fixed window enforced by
+        FastAPI: 3 submissions per 10 minutes per visitor IP and 10 per day per
+        hashed email. Exceeding either returns `429 rate_limited` with
+        `Retry-After` and the `RateLimit-*` headers. The Phase 1 boundary is
+        Cloudflare edge limiting plus exactly one API worker; counters are per
+        process and are not durable.
+      parameters:
+        - name: X-BFF-Secret
+          in: header
+          required: true
+          description: Shared BFF secret, compared in constant time.
+          schema:
+            type: string
+        - name: X-Client-IP
+          in: header
+          required: true
+          description: >
+            Canonical visitor IP set by the BFF from Cloudflare's
+            `CF-Connecting-IP`; IPv4 or IPv6, at most 64 characters. Used for
+            rate limiting only.
+          schema:
+            type: string
+            maxLength: 64
       requestBody:
         required: true
         content:
@@ -312,6 +340,8 @@ paths:
                 $ref: '#/components/schemas/EnquiryCreated'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '409':
           $ref: '#/components/responses/Conflict'
         '422':
@@ -1838,6 +1868,7 @@ components:
             - rate_limited
             - dependency_unavailable
             - turnstile_failed
+            - invalid_client_ip
             - internal_error
         message:
           type: string

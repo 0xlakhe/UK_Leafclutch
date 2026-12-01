@@ -32,6 +32,7 @@ MESSAGES = {
     "rate_limited": "Too many requests. Try again shortly.",
     "dependency_unavailable": "A dependency is unavailable. Try again shortly.",
     "turnstile_failed": "The anti-spam check failed. Try again.",
+    "invalid_client_ip": "The visitor address could not be read.",
     "internal_error": "Something went wrong.",
 }
 

@@ -116,7 +116,8 @@ Every authenticated request follows the same path, whether it comes from the BFF
 | Valid `aal1` token calling an admin route | `403 mfa_required` |
 | Signed-in Editor calling an Admin-only route | `403 forbidden` |
 | JWKS endpoint unavailable | `503 dependency_unavailable` |
-| Bad or missing `X-BFF-Secret` on `POST /auth/audit` | `401 unauthorized`; `503` when the secret is not configured |
+| Bad or missing `X-BFF-Secret` on `POST /auth/audit` or `POST /public/enquiries` | `401 unauthorized`; `503` when the secret is not configured |
+| Missing, non-IP or over-long `X-Client-IP` on `POST /public/enquiries` | `400 invalid_client_ip` |
 
 ### Roles
 
@@ -449,7 +450,7 @@ Supabase Auth is the only identity provider ([ADR 0007](adr/0007-supabase-auth.m
 - The browser posts sign-in, TOTP, invite-acceptance, password-reset and confirmation forms to the Next.js origin. The BFF performs Supabase Auth calls server-side.
 - The BFF sets two host-only HttpOnly cookies (`Secure` in production, `SameSite=Lax`, `Path=/`, `__Host-` where practical): the Supabase session cookie managed by `@supabase/ssr`, and a signed admin-session cookie containing only `{sub, aal, exp}`. Raw Supabase tokens are never exposed to browser JavaScript, client components or `localStorage`, but they are held in an HttpOnly cookie rather than a separate server-side store; a dedicated store is future hardening.
 - Every FastAPI call from the BFF carries `Authorization: Bearer <access token>`. FastAPI accepts no cookie and ignores `Cookie`.
-- The BFF forwards `X-BFF-Secret` only on `POST /api/v1/auth/audit`. It logs the response `X-Request-ID` with a user-visible error.
+- The BFF forwards `X-BFF-Secret` only on `POST /api/v1/auth/audit` and `POST /api/v1/public/enquiries`. On the enquiry route it also sends `X-Client-IP`, read from Cloudflare's `CF-Connecting-IP` at its own edge and never from a browser header; FastAPI does not read `CF-Connecting-IP`. It logs the response `X-Request-ID` with a user-visible error.
 - CSRF is the BFF's responsibility for its own same-origin form posts. FastAPI has no CSRF token, header or endpoint.
 - There is no `NEXT_PUBLIC_` Supabase key, no browser Supabase client and no browser database credential.
 
@@ -574,7 +575,7 @@ Enquiries are personal data. They are Admin-only after submission, are never cac
 ### Order of checks and writes
 
 1. A filled honeypot returns the successful `201` shape without touching the database. The trap is not revealed.
-2. The in-process IP limiter allows 3 submissions per 10 minutes per IP. Exceeding it is `429 rate_limited` with `Retry-After` and `RateLimit-*`.
+2. The in-process IP limiter allows 3 submissions per 10 minutes per visitor IP from the BFF's validated `X-Client-IP`. Exceeding it is `429 rate_limited` with `Retry-After` and `RateLimit-*`. A missing or wrong BFF secret is `401 unauthorized`; a missing or invalid IP is `400 invalid_client_ip`.
 3. Turnstile is verified server-side. A failed token is `400 turnstile_failed` with a generic message. An outage, invalid JSON or a response that is not a JSON object is `503 dependency_unavailable` with `details.fallback_email`; unverified personal data is never accepted.
 4. The per-email limiter allows 10 submissions per 24 hours per SHA-256 email hash. It starts only after Turnstile succeeds, so an attacker cannot exhaust a victim's quota with unverified submissions.
 5. The privacy version and the published service are resolved. An unknown, unpublished or soft-deleted service id is `422 validation_error` on `service_id`.
@@ -820,7 +821,7 @@ The full runbook, including the Supabase project, Auth, buckets, runtime role, R
 
 ### Rate limiting and the one-worker constraint
 
-Phase 1 runs Cloudflare edge rate-limit rules in front of exactly one API worker. FastAPI returns `429` only from the public enquiry limiter: 3 per 10 minutes per IP and 10 per day per hashed email. The limiter is an in-process fixed window; counters are per process, cleared on restart and not shared. Do not run a second API worker without a durable store and a contract change. `POST /auth/audit` and admin mutations have no FastAPI rate limit; the BFF, Supabase and the edge own the surrounding controls. No enquiry IP is persisted.
+Phase 1 runs Cloudflare edge rate-limit rules in front of exactly one API worker. FastAPI returns `429` only from the public enquiry limiter: 3 per 10 minutes per visitor IP and 10 per day per hashed email. The limiter is an in-process fixed window; counters are per process, cleared on restart and not shared. Do not run a second API worker without a durable store and a contract change. `POST /auth/audit` and admin mutations have no FastAPI rate limit; the BFF, Supabase and the edge own the surrounding controls. No enquiry IP is persisted. The visitor IP reaches FastAPI only through the BFF's `X-Client-IP`; [`adr/0010-bff-client-ip-trust.md`](adr/0010-bff-client-ip-trust.md) records why `CF-Connecting-IP` is not trusted on the origin.
 
 ### Media reconciliation
 

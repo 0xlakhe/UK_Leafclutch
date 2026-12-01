@@ -566,8 +566,25 @@ def test_enquiry_contract_covers_public_and_admin_operations(spec: dict) -> None
     assert public["security"] == []
     assert public["tags"] == ["Enquiries"]
     assert set(public["responses"]) >= {
-        "201", "400", "409", "422", "429", "503"
+        "201", "400", "401", "409", "422", "429", "503"
     }
+    headers = {
+        parameter["name"]: parameter
+        for parameter in public["parameters"]
+        if "name" in parameter
+    }
+    assert set(headers) == {"X-BFF-Secret", "X-Client-IP"}
+    assert headers["X-BFF-Secret"]["in"] == "header"
+    assert headers["X-BFF-Secret"]["required"] is True
+    assert headers["X-Client-IP"]["in"] == "header"
+    assert headers["X-Client-IP"]["required"] is True
+    assert headers["X-Client-IP"]["schema"]["maxLength"] == 64
+    assert "cf-connecting-ip" not in {name.lower() for name in headers}
+
+    codes = set(spec["components"]["schemas"]["Error"]["properties"]["code"]["enum"])
+    assert "invalid_client_ip" in codes
+    assert "Unauthorized" in spec["components"]["responses"]
+    assert public["responses"]["401"]["$ref"] == "#/components/responses/Unauthorized"
 
     rate_limited = spec["components"]["responses"]["RateLimited"]
     assert set(rate_limited["headers"]) == {
