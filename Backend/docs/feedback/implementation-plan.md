@@ -1,7 +1,8 @@
 # PR-REV-001 implementation plan
 
-Scope: the four items in [`pr-review.md`](pr-review.md). No other findings are
-in scope.
+Scope: the three PR items in [`pr-review.md`](pr-review.md). Rakesh's access
+to the dev Supabase is an operational request, not a PR change, so it is out of
+scope. No other findings are in scope.
 
 Target branch: `prabesh-followups`, stacked on `prabesh-backend` at `1f9010a`
 until the backend PR merges, then rebased onto `main`. Nothing is pushed until
@@ -123,52 +124,6 @@ The dataset exists on dev; the public endpoints return the sample content and
 only approved items; the admin lists the drafts; the guards refuse production;
 `uv run pytest -q` stays green.
 
-## PR-REV-001.3 — Rakesh access to the dev Supabase
-
-### Goal
-
-Rakesh can inspect and work with the dev Supabase project as a Developer.
-
-### Steps
-
-1. Supabase dashboard → the dev organisation → Team → Invite member → Rakesh's
-   work email → role **Developer**.
-2. Confirm he can open the project, the SQL editor and Storage.
-3. Confirm he has no access to staging or production; the dev project holds
-   test data only.
-4. Record the date and his confirmation in this plan. Do not record credentials.
-5. Note that this is project access, not an admin-app role. If he needs the
-   admin panel, that is a separate Editor or Admin invite through the app.
-
-### Pending human action — 1 December 2026
-
-Status: **pending owner confirmation**. No dashboard invite has been sent, no
-user has been created for Rakesh and no confirmation is recorded. The owner must
-do these steps and then update this section; the seed and the API cannot grant
-dashboard access.
-
-- [ ] In the Supabase dashboard, open the **dev** organisation → **Team** →
-      **Invite member**.
-- [ ] Enter Rakesh's work email. The address stays in the dashboard; do not add
-      it to this repository, a log, a ticket or an audit row.
-- [ ] Choose the **Developer** role (not Owner, Administrator or a database
-      role) and send the invite.
-- [ ] Confirm the Team list shows the invitation as pending.
-- [ ] After Rakesh accepts, confirm he can open the dev project, the SQL editor
-      and Storage.
-- [ ] Confirm the organisation/team list shows no access to staging or
-      production, and that only test data is in the dev project.
-- [ ] Record the confirmation date and result here. Do not record a password,
-      token, key, connection string or raw email address.
-- [ ] If Rakesh also needs the admin panel, send a separate app invite with the
-      Editor or Admin role; Supabase dashboard access alone does not grant an
-      application role.
-
-### Acceptance
-
-Rakesh can open the dev project and its SQL editor and Storage; the access is
-recorded; no production access and no credentials in the repository or logs.
-
 ## PR-REV-001.4 — SEO social image URL
 
 ### Goal
@@ -219,7 +174,7 @@ the image is public; the admin response is unchanged; the contract test passes.
 - Branch `prabesh-followups` from `prabesh-backend` at `1f9010a`; rebase onto
   `main` after the backend PR merges.
 - Commits, in order: this documentation; PR-REV-001.1; PR-REV-001.2;
-  PR-REV-001.4. PR-REV-001.3 is a human step recorded here.
+  PR-REV-001.4.
 - About 445 tests after the changes (428 plus roughly 17).
 - `uv run pytest -q`, `uv run alembic check`, `uv run ruff check .`,
   `uv run mypy app`, and the OpenAPI validator and contract test.
