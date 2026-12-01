@@ -8,7 +8,7 @@ implementation plan for each item lives in
 
 - **PR:** backend-only branch (`prabesh-backend`)
 - **Reviewer:** mentor
-- **Status:** open
+- **Status:** open — three code items fixed, one human step pending
 
 > In the next PR fix these: the enquiry rate limit uses the IP of the Next.js
 > server, so after 3 enquiries every visitor gets blocked, so forward the real
@@ -19,6 +19,11 @@ implementation plan for each item lives in
 | ID | Item | Status |
 | --- | --- | --- |
 | PR-REV-001.1 | BFF visitor IP for the enquiry limit | Fixed — debcf5d |
-| PR-REV-001.2 | Dev seed with sample content | Planned |
-| PR-REV-001.3 | Rakesh access to the dev Supabase | Planned |
+| PR-REV-001.2 | Dev seed with sample content | Fixed — 4372ff0 |
+| PR-REV-001.3 | Rakesh access to the dev Supabase | Pending owner confirmation |
 | PR-REV-001.4 | SEO social image URL | Fixed — 752caba |
+
+PR-REV-001.3 is a Supabase dashboard action that only the owner can perform. No
+invite has been sent and no user has been created for Rakesh; the exact
+checklist and its pending state are recorded in
+[`implementation-plan.md`](implementation-plan.md#pr-rev-0013--rakesh-access-to-the-dev-supabase).
