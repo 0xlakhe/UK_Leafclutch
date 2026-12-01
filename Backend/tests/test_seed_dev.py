@@ -60,9 +60,10 @@ def test_seed_refuses_an_unrelated_database_host() -> None:
         check_seed_environment(seed_settings(database_url=direct))
 
 
-def test_seed_allows_the_dev_project_and_local_postgres() -> None:
+def test_seed_allows_only_the_dev_project() -> None:
     check_seed_environment(seed_settings())
-    check_seed_environment(seed_settings(database_url=LOCAL_URL))
+    with pytest.raises(SeedGuardError):
+        check_seed_environment(seed_settings(database_url=LOCAL_URL))
 
 
 def test_seed_requires_a_dev_supabase_project() -> None:

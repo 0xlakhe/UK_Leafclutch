@@ -6,9 +6,8 @@ Run from ``Backend/``:
     uv run python -m scripts.seed_dev --reset --yes
 
 The seed is development-only and fail-closed. It refuses any ``APP_ENV`` other
-than ``development`` and any database host that is neither local PostgreSQL nor
-the Supabase project named by ``SUPABASE_URL``. It never prints a database URL,
-key or password.
+than ``development`` and any database host that is not the Supabase project named
+by ``SUPABASE_URL``. It never prints a database URL, key or password.
 
 Content uses deterministic UUIDv5 ids and ``sample-`` slugs. A second run skips
 existing rows and uploads; ``--reset`` removes the seed-owned rows and restores
@@ -56,7 +55,6 @@ SEED_AUDIT_ACTION = "development.seed"
 SEED_AUDIT_ENTITY = "development_seed"
 SAMPLE_APPROVAL = "Sample permission record — development only"
 SAMPLE_MARK = "SAMPLE"
-LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 LEGAL_KEYS = ("privacy", "cookies", "terms", "accessibility")
 SECTION_IDS = {
     "hero": UUID("01a220c2-a3a6-7b6c-a3b2-f6d5e047f525"),
@@ -1047,8 +1045,6 @@ def check_seed_environment(settings: Settings) -> None:
     url = make_url(settings.database_url)
     host = (url.host or "").lower()
     username = url.username or ""
-    if host in LOCAL_HOSTS:
-        return
     direct_hosts = {f"db.{ref}.supabase.co", f"{ref}.supabase.co"}
     pooler = host.endswith(".pooler.supabase.com") and username.endswith(
         f".{ref}"
@@ -1057,8 +1053,7 @@ def check_seed_environment(settings: Settings) -> None:
         return
     raise SeedGuardError(
         "Refusing to seed: DATABASE_URL is not the development project "
-        f"derived from SUPABASE_URL ({ref}). Use the dev project or local "
-        "PostgreSQL."
+        f"derived from SUPABASE_URL ({ref}). Use the development project."
     )
 
 

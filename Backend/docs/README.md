@@ -29,7 +29,7 @@ uv run python -m scripts.seed_dev --yes
 uv run python -m scripts.seed_dev --reset --yes
 ```
 
-The seed refuses any environment other than `development` and any database host that is not local PostgreSQL or the Supabase project named by `SUPABASE_URL`. It creates sample-only content and one dev Editor, never prints a password and never deletes non-seed rows. See [backend.md](backend.md) §12 for the dataset and reset behaviour.
+The seed refuses any environment other than `development` and any database host that is not the Supabase project named by `SUPABASE_URL`. It creates sample-only content and one dev Editor, never prints a password and never deletes non-seed rows. See [backend.md](backend.md) §12 for the dataset and reset behaviour.
 
 ## Reading paths
 

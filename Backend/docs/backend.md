@@ -773,14 +773,14 @@ The repository `.env` may point at the development Supabase project. Keep local 
 `scripts/seed_dev.py` fills the development database with a repeatable demo dataset: published site settings, the ten landing sections, categories, services with icons, two projects with active approvals, proof figures, a sample testimonial, a sample client logo, FAQs, the four legal pages, two unpublished placeholder products and one project draft in review. Every image is generated locally and visibly marked `SAMPLE`; every name, logo, figure, testimonial and company detail is placeholder text. No real client content is used.
 
 ```bash
-# Development only; requires the dev project or local PostgreSQL.
+# Development only; requires the dev Supabase project.
 uv run python -m scripts.seed_dev --yes
 
 # Remove the seed content and restore the fixed pointers it replaced.
 uv run python -m scripts.seed_dev --reset --yes
 ```
 
-Guards: `APP_ENV` must be exactly `development`, `SUPABASE_URL` must name the dev project, and `DATABASE_URL` must be local PostgreSQL or a Supabase host whose project ref matches `SUPABASE_URL`. Anything else is refused before a write. The script never prints a database URL, key or password. `--yes` skips the interactive confirmation and is required when stdin is not a terminal.
+Guards: `APP_ENV` must be exactly `development`, `SUPABASE_URL` must name the dev project, and `DATABASE_URL` must be a Supabase host whose project ref matches `SUPABASE_URL`. Local PostgreSQL and any other host are refused before a write. The script never prints a database URL, key or password. `--yes` skips the interactive confirmation and is required when stdin is not a terminal.
 
 The seed creates or reuses an Editor at `seed.editor@leafclutch.test` through the Supabase Admin API and uses the first active Admin as the legal approver. It stops with instructions if no Admin exists. Set `SEED_EDITOR_PASSWORD` (at least 12 characters) to choose the Editor password; when unset the seed generates one and prints only a password-reset instruction, never the value.
 
