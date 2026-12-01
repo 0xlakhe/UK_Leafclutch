@@ -6,21 +6,30 @@ The code is feature-complete for Phase 1 and tested locally. It is not deployed:
 
 ## Current status
 
-Status date: 28 November 2026.
+Status date: 1 December 2026.
 
 | Item | Status |
 |---|---|
 | Backend code | Phase 1 slices implemented locally: health, auth, public content, enquiries, admin content, approvals, media, users, audit, preview, email outbox and retention workers. |
-| Test suite | 428 tests pass against the local PostgreSQL database. |
+| Test suite | 445 tests pass against the local PostgreSQL database. |
 | Schema | 27 application tables, RLS enabled on all 27, five Alembic revisions. Code head is `b4e7c2a9d1f5`. |
 | API contract | `docs/openapi.yaml` is valid OpenAPI 3.1; `tests/test_openapi_contract.py` enforces the contract shape, security and collection union. |
-| Branch | `prabesh-backend`, backend-only review; no production deployment. |
-| Development Supabase | At head `b4e7c2a9d1f5`; the session-revocation function is applied. |
+| Branch | `prabesh-followups`, stacked on `prabesh-backend`; no production deployment. |
+| Development Supabase | At head `b4e7c2a9d1f5`; the session-revocation function and the demo seed are applied. |
 | Staging and production | Not provisioned. No deployment, backup, restore, uptime alert or production RLS verification exists. |
 | Frontend and BFF | Placeholders in `Frontend/` and `Admin/`. The Next.js BFF, admin UI and public UI are frontend deliverables. |
 | Backups | No Supabase backup policy is active. The documented RPO is 24 hours and the RTO is 4 hours with daily backups, but neither has been tested. |
 
 The development Supabase project is in Singapore by the recorded P0.5 decision and is for test data only. Staging and production are planned as separate London (`eu-west-2`) projects. Do not copy production data into development.
+
+For a full demo dataset on the development project, run from `Backend/`:
+
+```bash
+uv run python -m scripts.seed_dev --yes
+uv run python -m scripts.seed_dev --reset --yes
+```
+
+The seed refuses any environment other than `development` and any database host that is not local PostgreSQL or the Supabase project named by `SUPABASE_URL`. It creates sample-only content and one dev Editor, never prints a password and never deletes non-seed rows. See [backend.md](backend.md) §12 for the dataset and reset behaviour.
 
 ## Reading paths
 
@@ -62,6 +71,7 @@ The development Supabase project is in Singapore by the recorded P0.5 decision a
 | [0007-supabase-auth.md](adr/0007-supabase-auth.md) | Supabase Auth owns staff identity; the Next.js BFF owns interactive sign-in and cookies; FastAPI verifies Bearer JWTs and requires `aal2` for admin operations. |
 | [0008-media-storage-consistency.md](adr/0008-media-storage-consistency.md) | Media visibility moves are direction-aware and idempotent, upload completion verifies the stored object, and database triggers guard editorial media references. |
 | [0009-bff-cookie-transport.md](adr/0009-bff-cookie-transport.md) | The BFF stores the Supabase session in an HttpOnly cookie plus a signed admin-session cookie; tokens are never exposed to browser JavaScript, and a server-side session store is future hardening. |
+| [0010-bff-client-ip-trust.md](adr/0010-bff-client-ip-trust.md) | The BFF forwards the visitor IP in a validated `X-Client-IP` behind the shared BFF secret; FastAPI does not trust `CF-Connecting-IP` or the socket peer, and fails closed. |
 
 ## How these documents stay in step
 

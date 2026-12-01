@@ -96,6 +96,15 @@ admin panel can be exercised without hand-entry.
   rows. No real logos, people, figures or testimonials.
 - Idempotency: deterministic UUIDv5 ids and `sample-` slugs; a second run skips
   existing seed content; `--reset` removes only seed rows.
+- Reset detail (1 December 2026): versions and `project_media` are append-only by
+  database design, so reset cannot delete them. It hard-deletes seed approvals,
+  clears every pointer that still names a seed version, restores the
+  fixed-identity pointers recorded before the first apply, and soft-deletes seed
+  identities and media. Category identities stay live but unpublished because
+  immutable service and project versions reference them. Previous fixed pointers
+  are stored in one `development.seed` audit row (ids only); a pointer is
+  restored only when it still names a seed version, so later manual publishing is
+  never overwritten. Non-seed rows and staff are never deleted.
 - Docs: a dev-seed section in `docs/backend.md`, the command in
   `docs/README.md`, and the optional `SEED_EDITOR_PASSWORD` in `.env.example`.
 
@@ -131,6 +140,30 @@ Rakesh can inspect and work with the dev Supabase project as a Developer.
 4. Record the date and his confirmation in this plan. Do not record credentials.
 5. Note that this is project access, not an admin-app role. If he needs the
    admin panel, that is a separate Editor or Admin invite through the app.
+
+### Pending human action — 1 December 2026
+
+Status: **pending owner confirmation**. No dashboard invite has been sent, no
+user has been created for Rakesh and no confirmation is recorded. The owner must
+do these steps and then update this section; the seed and the API cannot grant
+dashboard access.
+
+- [ ] In the Supabase dashboard, open the **dev** organisation → **Team** →
+      **Invite member**.
+- [ ] Enter Rakesh's work email. The address stays in the dashboard; do not add
+      it to this repository, a log, a ticket or an audit row.
+- [ ] Choose the **Developer** role (not Owner, Administrator or a database
+      role) and send the invite.
+- [ ] Confirm the Team list shows the invitation as pending.
+- [ ] After Rakesh accepts, confirm he can open the dev project, the SQL editor
+      and Storage.
+- [ ] Confirm the organisation/team list shows no access to staging or
+      production, and that only test data is in the dev project.
+- [ ] Record the confirmation date and result here. Do not record a password,
+      token, key, connection string or raw email address.
+- [ ] If Rakesh also needs the admin panel, send a separate app invite with the
+      Editor or Admin role; Supabase dashboard access alone does not grant an
+      application role.
 
 ### Acceptance
 
