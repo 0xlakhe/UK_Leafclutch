@@ -1,6 +1,7 @@
 import "server-only";
 
 import { auditAuthFailureOrEvent } from "./audit";
+import { clearAuthCookies } from "./session";
 import type { AuthDeps } from "./types";
 
 export type PasswordFailure =
@@ -22,6 +23,20 @@ export type UpdatePasswordResult =
 
 const MIN_PASSWORD_LENGTH = 12;
 const MAX_PASSWORD_LENGTH = 128;
+
+/** A missing or revoked recovery session: clear the stale cookies and expire. */
+function expireSession(deps: AuthDeps): UpdatePasswordResult {
+  clearAuthCookies(deps);
+  return { ok: false, reason: "session_expired" };
+}
+
+function isMissingSession(error: { name?: string; code?: string }): boolean {
+  return (
+    error.name === "AuthSessionMissingError" ||
+    error.code === "session_not_found" ||
+    error.code === "session_missing"
+  );
+}
 
 /**
  * Send a Supabase recovery email. The redirect is exactly
@@ -84,13 +99,17 @@ export async function updatePassword(
     const user = await deps.supabase.auth.getUser();
 
     if (user.error) {
+      if (user.error.status === 400 && isMissingSession(user.error)) {
+        return expireSession(deps);
+      }
+
       return user.error.status === 401 || user.error.status === 403
-        ? { ok: false, reason: "session_expired" }
+        ? expireSession(deps)
         : { ok: false, reason: "unavailable" };
     }
 
     if (!user.data.user) {
-      return { ok: false, reason: "session_expired" };
+      return expireSession(deps);
     }
 
     const updated = await deps.supabase.auth.updateUser({

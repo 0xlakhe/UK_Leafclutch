@@ -28,6 +28,7 @@ export default async function ResetPasswordPage({
   const code = first(params.code);
   const tokenHash = first(params.token_hash);
   const type = first(params.type);
+  const expired = first(params.expired) === "1";
 
   if (code || tokenHash) {
     const query = new URLSearchParams({ next: "/admin/reset-password" });
@@ -83,6 +84,14 @@ export default async function ResetPasswordPage({
         Enter your staff email address and we will send a reset link if an
         account exists.
       </p>
+      {expired ? (
+        <p
+          role="status"
+          className="rounded-md border border-border bg-card px-3 py-2 text-sm"
+        >
+          Your reset link has expired. Request a new one.
+        </p>
+      ) : null}
       <RequestResetForm />
       <p className="text-sm text-muted">
         <Link

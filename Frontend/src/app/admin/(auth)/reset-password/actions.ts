@@ -94,6 +94,10 @@ export async function updatePasswordAction(
   const result = await updatePassword(deps, { password, confirmPassword });
 
   if (!result.ok) {
+    if (result.reason === "session_expired") {
+      redirect("/admin/reset-password?expired=1");
+    }
+
     return { error: updateMessage(result.reason) };
   }
 
