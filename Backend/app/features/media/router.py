@@ -17,8 +17,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import get_storage_adapter, require_admin, require_staff
 from app.core.config import Settings, get_settings
 from app.db.session import get_session
-from app.models import User
-from app.schemas.media import (
+from app.features.media import manage, queries, upload
+from app.features.media.schemas import (
     MediaCompleteRequest,
     MediaList,
     MediaOut,
@@ -28,8 +28,8 @@ from app.schemas.media import (
     SignedUrl,
     Visibility,
 )
-from app.services import media as media_service
-from app.services.storage import StorageAdapter
+from app.features.media.storage import StorageAdapter
+from app.models import User
 
 router = APIRouter(prefix="/api/v1/admin/media", tags=["Admin media"])
 
@@ -43,7 +43,7 @@ async def list_media(
     _actor: User = Depends(require_staff),
     session: AsyncSession = Depends(get_session),
 ) -> MediaList:
-    return await media_service.list_media(
+    return await queries.list_media(
         session,
         q=q,
         visibility=visibility,
@@ -58,7 +58,7 @@ async def read_media(
     _actor: User = Depends(require_staff),
     session: AsyncSession = Depends(get_session),
 ) -> MediaOut:
-    return await media_service.get_media(session, media_id)
+    return await queries.get_media(session, media_id)
 
 
 @router.delete("/{media_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -67,7 +67,7 @@ async def delete_media(
     actor: User = Depends(require_admin),
     session: AsyncSession = Depends(get_session),
 ) -> None:
-    await media_service.delete_media(session, actor, media_id)
+    await manage.delete_media(session, actor, media_id)
 
 
 @router.post(
@@ -81,7 +81,7 @@ async def create_media_upload(
     adapter: StorageAdapter = Depends(get_storage_adapter),
     settings: Settings = Depends(get_settings),
 ) -> MediaUploadResponse:
-    return await media_service.presign_upload(adapter, settings, payload)
+    return await upload.presign_upload(adapter, settings, payload)
 
 
 @router.post(
@@ -96,7 +96,7 @@ async def complete_media_upload(
     adapter: StorageAdapter = Depends(get_storage_adapter),
     settings: Settings = Depends(get_settings),
 ) -> MediaOut:
-    return await media_service.complete_upload(
+    return await upload.complete_upload(
         session, adapter, actor, settings, payload
     )
 
@@ -110,7 +110,7 @@ async def update_media(
     adapter: StorageAdapter = Depends(get_storage_adapter),
     settings: Settings = Depends(get_settings),
 ) -> MediaOut:
-    return await media_service.update_media(
+    return await manage.update_media(
         session, adapter, settings, actor, media_id, payload
     )
 
@@ -123,6 +123,6 @@ async def read_media_signed_url(
     session: AsyncSession = Depends(get_session),
     adapter: StorageAdapter = Depends(get_storage_adapter),
 ) -> SignedUrl:
-    return await media_service.get_signed_url(
+    return await queries.get_signed_url(
         session, adapter, media_id, expires_in=expires_in
     )

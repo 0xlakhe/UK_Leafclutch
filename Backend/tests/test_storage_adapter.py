@@ -9,7 +9,7 @@ from typing import Any
 import httpx
 import pytest
 
-from app.services.storage import (
+from app.features.media.storage import (
     StorageUnavailableError,
     SupabaseStorageAdapter,
 )

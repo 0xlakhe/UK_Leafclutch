@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from app.services.storage import (
+from app.features.media.storage import (
     ObjectInfo,
     SignedUpload,
     StorageUnavailableError,

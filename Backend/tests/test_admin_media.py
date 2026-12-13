@@ -884,7 +884,7 @@ async def test_public_to_private_delete_failure_discards_the_private_copy(
 async def test_public_to_private_commit_failure_restores_the_public_object(
     api, db_session, keypair, monkeypatch
 ) -> None:
-    from app.services import media as media_service
+    from app.features.media import manage as media_service
 
     private_key, _ = keypair
     _, headers = await staff_headers(db_session, private_key)
@@ -934,7 +934,7 @@ async def test_public_to_private_commit_failure_restores_the_public_object(
 async def test_private_to_public_commit_failure_discards_the_public_copy(
     api, db_session, keypair, monkeypatch
 ) -> None:
-    from app.services import media as media_service
+    from app.features.media import manage as media_service
 
     private_key, _ = keypair
     _, headers = await staff_headers(db_session, private_key)
@@ -1050,7 +1050,7 @@ async def test_public_to_private_commit_success_with_lost_ack_does_not_leak(
     api, db_session, keypair, monkeypatch
 ) -> None:
     """If the commit lands but the caller sees an error, do not restore public."""
-    from app.services import media as media_service
+    from app.features.media import manage as media_service
 
     private_key, _ = keypair
     _, headers = await staff_headers(db_session, private_key)
@@ -1087,8 +1087,11 @@ async def test_private_to_public_commit_success_with_lost_ack_keeps_public_copy(
     api, db_session, keypair, monkeypatch
 ) -> None:
     from app.core.config import get_settings
-    from app.services import media as media_service
-    from app.services.media import REPAIR_OTHER_COPY_REMOVED, repair_media_storage
+    from app.features.media import manage as media_service
+    from app.features.media.reconcile import (
+        REPAIR_OTHER_COPY_REMOVED,
+        repair_media_storage,
+    )
 
     private_key, _ = keypair
     _, headers = await staff_headers(db_session, private_key)
@@ -1135,7 +1138,10 @@ async def test_private_to_public_keeps_a_repairable_duplicate_when_cleanup_fails
     api, db_session, keypair
 ) -> None:
     from app.core.config import get_settings
-    from app.services.media import REPAIR_OTHER_COPY_REMOVED, repair_media_storage
+    from app.features.media.reconcile import (
+        REPAIR_OTHER_COPY_REMOVED,
+        repair_media_storage,
+    )
 
     private_key, _ = keypair
     _, headers = await staff_headers(db_session, private_key)
@@ -1170,7 +1176,7 @@ async def test_repair_restores_a_public_object_from_the_private_bucket(
     api, db_session, keypair
 ) -> None:
     from app.core.config import get_settings
-    from app.services.media import REPAIR_RESTORED, repair_media_storage
+    from app.features.media.reconcile import REPAIR_RESTORED, repair_media_storage
 
     private_key, _ = keypair
     _, headers = await staff_headers(db_session, private_key)
@@ -1196,7 +1202,10 @@ async def test_repair_removes_a_public_copy_of_private_media(
     api, db_session, keypair
 ) -> None:
     from app.core.config import get_settings
-    from app.services.media import REPAIR_OTHER_COPY_REMOVED, repair_media_storage
+    from app.features.media.reconcile import (
+        REPAIR_OTHER_COPY_REMOVED,
+        repair_media_storage,
+    )
 
     private_key, _ = keypair
     _, headers = await staff_headers(db_session, private_key)
@@ -1220,7 +1229,7 @@ async def test_repair_reports_a_missing_object(
     api, db_session, keypair
 ) -> None:
     from app.core.config import get_settings
-    from app.services.media import REPAIR_MISSING, repair_media_storage
+    from app.features.media.reconcile import REPAIR_MISSING, repair_media_storage
 
     private_key, _ = keypair
     _, headers = await staff_headers(db_session, private_key)
