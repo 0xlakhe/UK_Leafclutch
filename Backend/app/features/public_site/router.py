@@ -13,12 +13,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.http_cache import public_json_response
 from app.db.session import get_session
-from app.schemas.public_content import Landing, LegalPage, SiteSettingsPublic
-from app.services.public_content import (
-    load_published_landing,
-    load_published_legal_page,
-    load_published_site_settings,
-)
+from app.features.public_site.landing import load_published_landing
+from app.features.public_site.legal import load_published_legal_page
+from app.features.public_site.schemas import Landing, LegalPage, SiteSettingsPublic
+from app.features.public_site.site import load_published_site_settings
 
 router = APIRouter(prefix="/api/v1/public", tags=["Public"])
 

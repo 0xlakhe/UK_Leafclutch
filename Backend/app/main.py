@@ -11,7 +11,6 @@ from app.api.routes.admin_users import router as admin_users_router
 from app.api.routes.auth import router as auth_router
 from app.api.routes.enquiries import router as enquiries_router
 from app.api.routes.health import router as health_router
-from app.api.routes.public_content import router as public_content_router
 from app.core.errors import (
     APIError,
     api_error_handler,
@@ -21,6 +20,7 @@ from app.core.errors import (
 from app.core.middleware import request_context_middleware
 from app.core.observability import init_sentry
 from app.features.content.router import router as admin_content_router
+from app.features.public_site.router import router as public_content_router
 
 init_sentry()
 
