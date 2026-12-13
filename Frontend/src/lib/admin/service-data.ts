@@ -3,6 +3,7 @@ import "server-only";
 import type { ApiClient } from "@/lib/api/client";
 import type { ApiResult } from "@/lib/api/errors";
 import {
+  getDashboard,
   getEnquiry,
   getMedia,
   getMediaSignedUrl,
@@ -41,6 +42,7 @@ export type EnquiryDetail = components["schemas"]["EnquiryDetail"];
 export type AdminUserList = components["schemas"]["AdminUserList"];
 export type InviteList = components["schemas"]["InviteList"];
 export type AuditList = components["schemas"]["AuditList"];
+export type Dashboard = components["schemas"]["Dashboard"];
 
 export type Option = { id: string; label: string };
 
@@ -52,6 +54,13 @@ export type ApprovalOptions = {
   versionsComplete: boolean;
   mediaComplete: boolean;
 };
+
+/** One aggregate call for the whole overview; Admin-only sections are null for Editors. */
+export function loadDashboard(
+  client: ApiClient,
+): Promise<ApiResult<Dashboard>> {
+  return getDashboard(client);
+}
 
 export function loadMediaList(
   client: ApiClient,

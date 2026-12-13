@@ -399,7 +399,29 @@ All routes require a Bearer token, `aal2` and the Admin role.
 
 Resending an unexpired invite rotates its token (only the hash is stored) and keeps its original expiry, so the seven-day window is never extended. An expired invite is revoked and replaced by a new seven-day invite. Both paths queue a fresh Resend message and audit `auth.invite`, and neither returns the token.
 
-### 4.11 Admin audit
+### 4.11 Admin dashboard
+
+| Method | Path                       | Role         | Success       | Notes                                                                                                  |
+| ------ | -------------------------- | ------------ | ------------- | ------------------------------------------------------------------------------------------------------ |
+| GET    | `/api/v1/admin/dashboard` | Editor/Admin | `200 Dashboard` | One aggregate overview read; role-aware sections; `no-store`/`noindex`. |
+
+`GET /admin/dashboard` requires a Bearer token, `aal2` and a staff role. The bare response is `{generated_at, expiry_window_days, content, approvals, media, enquiries, staff, audit}` with `expiry_window_days` fixed at 30. Admins receive every section. Editors receive `content`, `approvals` and `media`, with `enquiries`, `staff` and `audit` present as JSON `null`; the endpoint runs no Admin-only query for an Editor, so the nulls are a server-side guarantee, not filtering.
+
+`content` is `{totals, collections}`: per-collection counts in registry order over non-deleted rows only, plus a summed `totals` object with the same five fields. Each count set is `{collection, items, draft, in_review, published, unpublished}` (totals omit `collection`). `draft` and `in_review` count `draft_state`; `published` counts a non-null `published_version_id` and `unpublished` a null one, so the counts may overlap — a published item with an in-review draft appears in both.
+
+`approvals` is `{active, expiring_soon, expired, expiring}` on the Europe/London civil date. `active` counts unrevoked approvals with `approved_on` on or before today and `expires_on` null or on or after today. `expiring_soon` is the active subset expiring from today through today + 30 days inclusive. `expired` counts unrevoked approvals with `expires_on` before today. `expiring` lists up to five expiring-soon approvals sorted by `expires_on` then id, each `{id, kind, title, expires_on}` with `kind` `project` or `proof_item`; a proof title is the payload label, value, quote or organisation name.
+
+`media` is `{total, public, private}` over non-deleted rows.
+
+Admin-only sections:
+
+- `enquiries` is `{new, in_progress, closed, awaiting_reply, latest}`: counts by status, where `awaiting_reply` is New or In progress with `first_replied_at` null, and `latest` is up to five newest `{id, status, created_at, first_replied_at}`. No name, email, message or notes appear anywhere in the response.
+- `staff` is `{active, admins, editors, pending_invites, expiring_invites}`: `active` counts profiles with `disabled_at` null, split into `admins` and `editors`. A pending invite is not accepted, not revoked and has `expires_at` after now; `expiring_invites` is the pending subset expiring within 48 hours.
+- `audit` is `{last_entry_at, latest}` within the existing 12-month retention window, newest first: up to five `{id, action, entity_type, created_at}`. No summary, changes, actor, IP address or user agent is returned, and an audit row older than 12 months is excluded from both fields.
+
+The endpoint adds no totals to the existing list endpoints and uses a small fixed set of aggregate queries per request (one grouped content union, conditional approval/media/enquiries/staff counts, and bounded latest lists), independent of row counts. Query results are never logged. Responses are `Cache-Control: no-store`, `X-Robots-Tag: noindex` and carry `X-Request-ID`.
+
+### 4.12 Admin audit
 
 | Method | Path                    | Role  | Success                      | Notes                                                                                                  |
 | ------ | ----------------------- | ----- | ---------------------------- | ------------------------------------------------------------------------------------------------------ |
@@ -426,7 +448,7 @@ The BFF writes `auth.sign_out` when it clears the Supabase session and self-serv
 
 `summary` and `changes` carry metadata only. They never contain enquiry contents, note bodies, raw email addresses, password hashes, TOTP secrets, tokens or recovery codes.
 
-### 4.12 Preview
+### 4.13 Preview
 
 | Method | Path                                        | Role         | Success                   | Notes                                                                 |
 | ------ | ------------------------------------------- | ------------ | ------------------------- | --------------------------------------------------------------------- |

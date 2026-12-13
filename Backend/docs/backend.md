@@ -384,13 +384,19 @@ All paths and methods below exist in [`docs/openapi.yaml`](openapi.yaml). The ta
 |---|---|---|---|
 | GET | `/api/v1/admin/audit` | Admin | Read the append-only audit log within its 12-month window. |
 
+#### Dashboard
+
+| Method | Path | Auth or role | Purpose |
+|---|---|---|---|
+| GET | `/api/v1/admin/dashboard` | Editor/Admin | Read the role-aware dashboard aggregate in one call: content, approvals and media for every staff member, plus enquiries, staff and audit for Admins (JSON `null` for Editors). No enquiry contents, contact details or audit summaries are returned. |
+
 #### Preview
 
 | Method | Path | Auth or role | Purpose |
 |---|---|---|---|
 | GET | `/api/v1/admin/preview/{collection}/{id}` | Editor/Admin | Read a draft render for authenticated preview; `no-store` and `noindex`. There is no public share token. |
 
-The catalogue has 52 operations across the groups above. The public business routes are the two health routes, the three public content reads and the enquiry POST. Invite lookup and acceptance and the BFF audit event use no Bearer token but are not public content.
+The catalogue has 53 operations across the groups above. The public business routes are the two health routes, the three public content reads and the enquiry POST. Invite lookup and acceptance and the BFF audit event use no Bearer token but are not public content.
 
 ### curl examples
 

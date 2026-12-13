@@ -188,6 +188,89 @@ export function adminInvite(
   };
 }
 
+export function dashboard(
+  overrides: Partial<components["schemas"]["Dashboard"]> = {},
+): components["schemas"]["Dashboard"] {
+  return {
+    generated_at: "2026-11-28T12:00:00Z",
+    expiry_window_days: 30,
+    content: {
+      totals: {
+        items: 21,
+        draft: 6,
+        in_review: 2,
+        published: 9,
+        unpublished: 12,
+      },
+      collections: [
+        {
+          collection: "faqs",
+          items: 4,
+          draft: 2,
+          in_review: 2,
+          published: 2,
+          unpublished: 2,
+        },
+        {
+          collection: "services",
+          items: 3,
+          draft: 1,
+          in_review: 0,
+          published: 3,
+          unpublished: 0,
+        },
+      ],
+    },
+    approvals: {
+      active: 3,
+      expiring_soon: 1,
+      expired: 2,
+      expiring: [
+        {
+          id: APPROVAL_ID,
+          kind: "project",
+          title: "Example project",
+          expires_on: "2026-12-10",
+        },
+      ],
+    },
+    media: { total: 7, public: 5, private: 2 },
+    enquiries: {
+      new: 4,
+      in_progress: 3,
+      closed: 9,
+      awaiting_reply: 2,
+      latest: [
+        {
+          id: ENQUIRY_ID,
+          status: "New",
+          created_at: "2026-11-28T09:00:00Z",
+          first_replied_at: null,
+        },
+      ],
+    },
+    staff: {
+      active: 6,
+      admins: 2,
+      editors: 4,
+      pending_invites: 3,
+      expiring_invites: 1,
+    },
+    audit: {
+      last_entry_at: "2026-11-28T10:00:00Z",
+      latest: [
+        {
+          id: "c1234567-89ab-7cde-8f01-23456789abcd",
+          action: "content.publish",
+          entity_type: "faq",
+          created_at: "2026-11-28T10:00:00Z",
+        },
+      ],
+    },
+    ...overrides,
+  };
+}
+
 export function auditEntry(
   overrides: Partial<components["schemas"]["AuditEntry"]> = {},
 ): components["schemas"]["AuditEntry"] {
