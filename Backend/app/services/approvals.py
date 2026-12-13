@@ -21,16 +21,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import APIError
 from app.core.pagination import decode_cursor, encode_cursor
-from app.models import Approval, Media, ProjectVersion, ProofItemVersion, User
-from app.schemas.admin_content import (
+from app.features.content.schemas import (
     Approval as ApprovalOut,
 )
-from app.schemas.admin_content import (
+from app.features.content.schemas import (
     ApprovalCreate,
     ApprovalList,
     ApprovalStatus,
     ApprovalSummary,
 )
+from app.models import Approval, Media, ProjectVersion, ProofItemVersion, User
 from app.services.audit import record_audit
 
 LONDON = ZoneInfo("Europe/London")

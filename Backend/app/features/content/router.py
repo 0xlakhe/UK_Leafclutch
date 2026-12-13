@@ -17,8 +17,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_revalidator, require_admin, require_staff
 from app.db.session import get_session
-from app.models import User
-from app.schemas.admin_content import (
+from app.features.content import approvals, lifecycle, queries
+from app.features.content.collections.registry import get_collection_adapter
+from app.features.content.schemas import (
     ApproveVersionRequest,
     Collection,
     ContentCreate,
@@ -31,8 +32,7 @@ from app.schemas.admin_content import (
     PublishRequest,
     RollbackRequest,
 )
-from app.services import admin_content as content
-from app.services.content_registry import get_collection_adapter
+from app.models import User
 from app.services.revalidation import Revalidator
 
 router = APIRouter(prefix="/api/v1/admin", tags=["Admin content"])
@@ -54,7 +54,7 @@ async def list_admin_content(
     session: AsyncSession = Depends(get_session),
 ) -> ContentItemList:
     adapter = get_collection_adapter(collection)
-    return await content.list_content(
+    return await queries.list_content(
         session,
         adapter,
         status=status_filter,
@@ -78,7 +78,7 @@ async def create_admin_content(
     session: AsyncSession = Depends(get_session),
 ) -> ContentItemDetail:
     adapter = get_collection_adapter(collection)
-    return await content.create_content(session, adapter, actor, payload)
+    return await lifecycle.create_content(session, adapter, actor, payload)
 
 
 @router.post("/content/{collection}/order", response_model=ContentItemList)
@@ -89,7 +89,7 @@ async def order_admin_content(
     session: AsyncSession = Depends(get_session),
 ) -> ContentItemList:
     adapter = get_collection_adapter(collection)
-    return await content.order_content(session, adapter, actor, payload.items)
+    return await lifecycle.order_content(session, adapter, actor, payload.items)
 
 
 @router.get(
@@ -102,7 +102,7 @@ async def read_admin_content(
     session: AsyncSession = Depends(get_session),
 ) -> ContentItemDetail:
     adapter = get_collection_adapter(collection)
-    return await content.get_content_detail(session, adapter, content_id)
+    return await queries.get_content_detail(session, adapter, content_id)
 
 
 @router.delete(
@@ -116,7 +116,7 @@ async def delete_admin_content(
     session: AsyncSession = Depends(get_session),
 ) -> None:
     adapter = get_collection_adapter(collection)
-    await content.delete_content(session, adapter, actor, content_id)
+    await lifecycle.delete_content(session, adapter, actor, content_id)
 
 
 @router.put(
@@ -132,7 +132,7 @@ async def save_admin_content_draft(
     session: AsyncSession = Depends(get_session),
 ) -> ContentVersion:
     adapter = get_collection_adapter(collection)
-    return await content.save_draft(
+    return await lifecycle.save_draft(
         session,
         adapter,
         actor,
@@ -154,7 +154,7 @@ async def submit_admin_content(
     session: AsyncSession = Depends(get_session),
 ) -> ContentItemDetail:
     adapter = get_collection_adapter(collection)
-    return await content.submit_review(session, adapter, actor, content_id)
+    return await lifecycle.submit_review(session, adapter, actor, content_id)
 
 
 @router.post(
@@ -170,7 +170,7 @@ async def publish_admin_content(
     revalidator: Revalidator = Depends(get_revalidator),
 ) -> ContentItemDetail:
     adapter = get_collection_adapter(collection)
-    return await content.publish_content(
+    return await lifecycle.publish_content(
         session,
         adapter,
         revalidator,
@@ -192,7 +192,7 @@ async def unpublish_admin_content(
     revalidator: Revalidator = Depends(get_revalidator),
 ) -> ContentItemDetail:
     adapter = get_collection_adapter(collection)
-    return await content.unpublish_content(
+    return await lifecycle.unpublish_content(
         session, adapter, revalidator, actor, content_id
     )
 
@@ -210,7 +210,7 @@ async def rollback_admin_content(
     revalidator: Revalidator = Depends(get_revalidator),
 ) -> ContentItemDetail:
     adapter = get_collection_adapter(collection)
-    return await content.rollback_content(
+    return await lifecycle.rollback_content(
         session,
         adapter,
         revalidator,
@@ -231,7 +231,7 @@ async def approve_legal_page(
     session: AsyncSession = Depends(get_session),
 ) -> ContentItemDetail:
     adapter = get_collection_adapter("legal-pages")
-    return await content.approve_legal_version(
+    return await approvals.approve_legal_version(
         session, adapter, actor, content_id, payload.version_id
     )
 
@@ -247,7 +247,7 @@ async def approve_product(
     session: AsyncSession = Depends(get_session),
 ) -> ContentItemDetail:
     adapter = get_collection_adapter("products")
-    return await content.approve_product_version(
+    return await approvals.approve_product_version(
         session, adapter, actor, content_id, payload.version_id
     )
 
@@ -265,7 +265,7 @@ async def list_admin_content_versions(
     session: AsyncSession = Depends(get_session),
 ) -> ContentVersionList:
     adapter = get_collection_adapter(collection)
-    return await content.list_versions(
+    return await queries.list_versions(
         session, adapter, content_id, cursor=cursor, limit=limit
     )
 
@@ -282,7 +282,7 @@ async def read_admin_content_version(
     session: AsyncSession = Depends(get_session),
 ) -> ContentVersion:
     adapter = get_collection_adapter(collection)
-    return await content.get_content_version(
+    return await queries.get_content_version(
         session, adapter, content_id, version_id
     )
 
@@ -298,7 +298,7 @@ async def preview_admin_content(
     session: AsyncSession = Depends(get_session),
 ) -> ContentItemDetail:
     adapter = get_collection_adapter(collection)
-    detail = await content.get_content_detail(session, adapter, content_id)
+    detail = await queries.get_content_detail(session, adapter, content_id)
     response.headers["Cache-Control"] = "no-store"
     response.headers["X-Robots-Tag"] = "noindex"
     return detail

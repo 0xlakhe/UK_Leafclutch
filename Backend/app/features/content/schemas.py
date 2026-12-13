@@ -23,7 +23,7 @@ from pydantic import (
     model_validator,
 )
 
-from app.schemas.content import (
+from app.features.content.payloads import (
     FooterLinks,
     NonEmptyStr,
     ProofPayload,

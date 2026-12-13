@@ -528,7 +528,7 @@ def build_dataset(
     private_bucket: str = "proof-evidence",
 ) -> SeedDataset:
     """Build the deterministic demo dataset without touching the database."""
-    from app.schemas.content import (
+    from app.features.content.payloads import (
         footer_links_adapter,
         proof_payload_adapter,
         section_payload_adapter,

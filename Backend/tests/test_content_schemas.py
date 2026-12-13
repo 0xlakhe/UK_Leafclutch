@@ -2,7 +2,7 @@ import pytest
 from pydantic import ValidationError
 
 from app.db.ids import uuid7
-from app.schemas.content import (
+from app.features.content.payloads import (
     section_payload_adapter,
     seo_defaults_adapter,
     working_hours_adapter,

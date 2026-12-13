@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_settings
 from app.core.errors import APIError
 from app.db.public_reads import PUBLIC_PROJECTS_WHERE, PUBLIC_PROOF_ITEMS_WHERE
-from app.schemas.content import (
+from app.features.content.payloads import (
     FooterLink,
     WorkingHour,
     footer_links_adapter,

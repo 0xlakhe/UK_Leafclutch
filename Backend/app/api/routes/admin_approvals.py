@@ -16,13 +16,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import require_admin, require_staff
 from app.db.session import get_session
-from app.models import User
-from app.schemas.admin_content import (
+from app.features.content.schemas import (
     Approval,
     ApprovalCreate,
     ApprovalList,
     ApprovalStatus,
 )
+from app.models import User
 from app.services import approvals as approval_service
 
 router = APIRouter(prefix="/api/v1/admin/approvals", tags=["Admin approvals"])

@@ -7,7 +7,7 @@ import yaml
 from openapi_spec_validator import OpenAPIV31SpecValidator
 from pydantic import ValidationError
 
-from app.schemas.admin_content import (
+from app.features.content.schemas import (
     COLLECTION_DATA_MODELS,
     COLLECTIONS,
     ApprovalCreate,

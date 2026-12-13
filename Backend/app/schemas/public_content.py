@@ -11,7 +11,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
-from app.schemas.content import (
+from app.features.content.payloads import (
     FooterLink,
     NonEmptyStr,
     SectionPayload,

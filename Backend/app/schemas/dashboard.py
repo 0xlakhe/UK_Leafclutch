@@ -15,7 +15,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.schemas.admin_content import Collection
+from app.features.content.schemas import Collection
 from app.schemas.enquiries import EnquiryStatus
 
 

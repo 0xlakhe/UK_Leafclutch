@@ -8,8 +8,8 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import text
 
 from app.db.ids import uuid7
+from app.features.content.collections.registry import list_collection_adapters
 from app.services.approvals import london_today
-from app.services.content_registry import list_collection_adapters
 from tests.audit_helpers import create_audit_entry
 from tests.auth_helpers import create_invite, create_profile, mint_token
 from tests.enquiry_helpers import create_enquiry, publish_privacy
