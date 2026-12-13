@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.time import utc_now
 from app.features.content.collections.registry import list_collection_adapters
+from app.features.enquiries.schemas import EnquiryStatus
 from app.models import (
     Approval,
     AuditLog,
@@ -47,7 +48,6 @@ from app.schemas.dashboard import (
     MediaSection,
     StaffSection,
 )
-from app.schemas.enquiries import EnquiryStatus
 from app.services.approvals import LONDON
 from app.services.audit import audit_cutoff
 

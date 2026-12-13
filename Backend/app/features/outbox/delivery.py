@@ -1,187 +1,34 @@
-"""Transactional outbox enqueue and delivery.
-
-A submission inserts the enquiry and both outbox rows in one transaction; the
-worker is the only code that calls the email provider. Rows are claimed with
-``FOR UPDATE SKIP LOCKED``, then sent after the claim commits, so no email is
-attempted before the enquiry is durable. Failures record an attempt and an
-exponential retry time; after the last attempt the row is ``failed`` and one
-safe log line is written for Sentry.
-"""
+"""Outbox claim, retry and delivery worker."""
 
 from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Protocol
 from uuid import UUID
 
-import httpx
 from sqlalchemy import and_, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import get_settings
 from app.core.observability import capture_permanent_outbox_failure
-from app.models import EmailOutbox, Enquiry
-from app.services.email_templates import (
-    RenderedEmail,
-    render_internal_alert,
-    render_visitor_confirmation,
+from app.features.outbox.sender import (
+    DeliveryReport,
+    EmailDeliveryError,
+    EmailMessage,
+    EmailSender,
 )
+from app.models import EmailOutbox
 
 logger = logging.getLogger(__name__)
 
-RESEND_ENDPOINT = "https://api.resend.com/emails"
-RESEND_TIMEOUT_SECONDS = 10
 DEFAULT_MAX_ATTEMPTS = 5
 DEFAULT_LEASE_SECONDS = 300
 DEFAULT_BACKOFF_BASE_SECONDS = 60
 DEFAULT_BACKOFF_MAX_SECONDS = 6 * 60 * 60
 
 
-class OutboxConfigurationError(Exception):
-    """The deployment is missing a value the outbox needs; safe to classify."""
-
-
-class EmailDeliveryError(Exception):
-    """A provider send failed with a safe, non-personal description."""
-
-
-@dataclass(frozen=True)
-class EmailMessage:
-    to: str
-    subject: str
-    text: str
-    html: str | None
-    reply_to: str | None
-
-
-class EmailSender(Protocol):
-    async def send(self, message: EmailMessage) -> None: ...
-
-
-@dataclass(frozen=True)
-class DeliveryReport:
-    claimed: int = 0
-    sent: int = 0
-    retrying: int = 0
-    failed: int = 0
-
-
-class ResendEmailSender:
-    def __init__(
-        self,
-        *,
-        api_key: str,
-        from_email: str,
-        timeout: float = RESEND_TIMEOUT_SECONDS,
-        client: httpx.AsyncClient | None = None,
-    ) -> None:
-        self._api_key = api_key
-        self._from_email = from_email
-        self._timeout = timeout
-        self._client = client
-
-    async def send(self, message: EmailMessage) -> None:
-        payload: dict[str, object] = {
-            "from": self._from_email,
-            "to": [message.to],
-            "subject": message.subject,
-            "text": message.text,
-        }
-        if message.html:
-            payload["html"] = message.html
-        if message.reply_to:
-            payload["reply_to"] = message.reply_to
-        headers = {
-            "Authorization": f"Bearer {self._api_key}",
-            "Content-Type": "application/json",
-        }
-        try:
-            if self._client is not None:
-                response = await self._client.post(
-                    RESEND_ENDPOINT,
-                    json=payload,
-                    headers=headers,
-                    timeout=self._timeout,
-                )
-            else:
-                async with httpx.AsyncClient(timeout=self._timeout) as client:
-                    response = await client.post(
-                        RESEND_ENDPOINT, json=payload, headers=headers
-                    )
-        except httpx.HTTPError as exc:
-            raise EmailDeliveryError("resend_transport_error") from exc
-        if response.is_error:
-            raise EmailDeliveryError(f"resend_status_{response.status_code}")
-
-
 def _now() -> datetime:
     return datetime.now(UTC)
-
-
-def _admin_url(enquiry_id: UUID) -> str:
-    base = get_settings().app_base_url.rstrip("/")
-    return f"{base}/admin/enquiries/{enquiry_id}"
-
-
-def _outbox_row(
-    enquiry: Enquiry,
-    *,
-    kind: str,
-    recipient: str,
-    reply_to: str | None,
-    rendered: RenderedEmail,
-) -> EmailOutbox:
-    return EmailOutbox(
-        kind=kind,
-        recipient=recipient,
-        reply_to=reply_to,
-        subject=rendered.subject,
-        text_body=rendered.text,
-        html_body=rendered.html,
-        template_data={
-            "enquiry_id": str(enquiry.id),
-            "service_label": enquiry.service_label,
-            "consent_notice_version_label": enquiry.consent_notice_version_label,
-        },
-        enquiry_id=enquiry.id,
-    )
-
-
-def enqueue_enquiry_emails(
-    session: AsyncSession, enquiry: Enquiry
-) -> list[EmailOutbox]:
-    """Add the visitor confirmation and internal alert to the open transaction.
-
-    Callers must have flushed the enquiry so its id exists. The caller commits
-    the enquiry and these rows together.
-    """
-    settings = get_settings()
-    notify_email = settings.enquiry_notify_email or settings.email_reply_to
-    if not notify_email:
-        raise OutboxConfigurationError(
-            "ENQUIRY_NOTIFY_EMAIL or EMAIL_REPLY_TO is not configured"
-        )
-
-    admin_url = _admin_url(enquiry.id)
-    confirmation = _outbox_row(
-        enquiry,
-        kind="enquiry_confirmation",
-        recipient=enquiry.email,
-        reply_to=settings.email_reply_to,
-        rendered=render_visitor_confirmation(enquiry),
-    )
-    alert = _outbox_row(
-        enquiry,
-        kind="enquiry_internal_alert",
-        recipient=notify_email,
-        reply_to=enquiry.email,
-        rendered=render_internal_alert(enquiry, admin_url=admin_url),
-    )
-    session.add_all([confirmation, alert])
-    return [confirmation, alert]
-
 
 @dataclass(frozen=True)
 class _ClaimedMessage:

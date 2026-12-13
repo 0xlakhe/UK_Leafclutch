@@ -16,7 +16,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.features.content.schemas import Collection
-from app.schemas.enquiries import EnquiryStatus
+from app.features.enquiries.schemas import EnquiryStatus
 
 
 class DashboardModel(BaseModel):

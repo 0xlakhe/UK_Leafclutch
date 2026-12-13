@@ -18,8 +18,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import require_admin
 from app.core.errors import APIError
 from app.db.session import get_session
-from app.models import User
-from app.schemas.enquiries import (
+from app.features.enquiries.delete import delete_enquiry
+from app.features.enquiries.export import export_enquiries
+from app.features.enquiries.mutations import add_note, update_enquiry
+from app.features.enquiries.queries import get_enquiry, list_enquiries
+from app.features.enquiries.schemas import (
     EnquiryDetail,
     EnquiryList,
     EnquiryNote,
@@ -27,14 +30,7 @@ from app.schemas.enquiries import (
     EnquiryPatch,
     EnquiryStatus,
 )
-from app.services.enquiries import (
-    add_note,
-    delete_enquiry,
-    export_enquiries,
-    get_enquiry,
-    list_enquiries,
-    update_enquiry,
-)
+from app.models import User
 
 router = APIRouter(prefix="/api/v1/admin/enquiries", tags=["Admin enquiries"])
 

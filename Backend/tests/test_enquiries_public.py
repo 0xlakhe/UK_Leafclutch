@@ -234,8 +234,8 @@ async def test_turnstile_non_object_response_uses_the_documented_fallback(
     import httpx
 
     from app.api.deps import get_turnstile_verifier
+    from app.features.enquiries.turnstile import CloudflareTurnstileVerifier
     from app.main import app
-    from app.services.turnstile import CloudflareTurnstileVerifier
 
     version_id = await publish_privacy(db_session)
     client = httpx.AsyncClient(
@@ -265,8 +265,8 @@ async def test_turnstile_test_key_success_stores_the_enquiry(api, db_session) ->
     import httpx
 
     from app.api.deps import get_turnstile_verifier
+    from app.features.enquiries.turnstile import CloudflareTurnstileVerifier
     from app.main import app
-    from app.services.turnstile import CloudflareTurnstileVerifier
 
     version_id = await publish_privacy(db_session)
     requests: list[httpx.Request] = []
@@ -315,8 +315,8 @@ async def test_turnstile_token_error_in_a_400_response_is_a_client_error(
     import httpx
 
     from app.api.deps import get_turnstile_verifier
+    from app.features.enquiries.turnstile import CloudflareTurnstileVerifier
     from app.main import app
-    from app.services.turnstile import CloudflareTurnstileVerifier
 
     version_id = await publish_privacy(db_session)
     client = httpx.AsyncClient(
@@ -354,8 +354,8 @@ async def test_turnstile_internal_error_uses_the_dependency_fallback(
     import httpx
 
     from app.api.deps import get_turnstile_verifier
+    from app.features.enquiries.turnstile import CloudflareTurnstileVerifier
     from app.main import app
-    from app.services.turnstile import CloudflareTurnstileVerifier
 
     version_id = await publish_privacy(db_session)
     client = httpx.AsyncClient(
@@ -603,7 +603,7 @@ async def test_submission_never_sends_email_inside_the_request(
         raise AssertionError("the request path must not send email")
 
     monkeypatch.setattr(
-        "app.services.outbox.ResendEmailSender.send", forbidden_send
+        "app.features.outbox.sender.ResendEmailSender.send", forbidden_send
     )
 
     response = await api.client.post(BASE, json=enquiry_payload(version_id))
@@ -625,12 +625,12 @@ async def test_enqueue_failure_leaves_no_unsent_enquiry(
     version_id = await publish_privacy(db_session)
 
     def fail_enqueue(*args, **kwargs):
-        from app.services.outbox import OutboxConfigurationError
+        from app.features.outbox.sender import OutboxConfigurationError
 
         raise OutboxConfigurationError("notify mailbox is not configured")
 
     monkeypatch.setattr(
-        "app.services.enquiries.enqueue_enquiry_emails", fail_enqueue
+        "app.features.enquiries.submit.enqueue_enquiry_emails", fail_enqueue
     )
 
     response = await api.client.post(BASE, json=enquiry_payload(version_id))
@@ -665,7 +665,7 @@ async def test_submission_logs_no_personal_data(api, db_session, caplog) -> None
 
 
 async def test_the_request_model_has_no_marketing_opt_in(api, db_session) -> None:
-    from app.schemas.enquiries import EnquiryCreate
+    from app.features.enquiries.schemas import EnquiryCreate
 
     assert "marketing_opt_in" not in EnquiryCreate.model_fields
     assert "marketing" not in EnquiryCreate.model_fields

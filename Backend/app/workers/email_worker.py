@@ -19,12 +19,12 @@ import logging
 from app.core.config import Settings, get_settings
 from app.core.observability import capture_exception, init_sentry
 from app.db.session import SessionLocal
-from app.services.outbox import (
+from app.features.outbox.delivery import deliver_pending
+from app.features.outbox.sender import (
     DeliveryReport,
     EmailSender,
     OutboxConfigurationError,
     ResendEmailSender,
-    deliver_pending,
 )
 
 logger = logging.getLogger(__name__)

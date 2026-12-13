@@ -9,7 +9,8 @@ from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import text
 
-from app.services.enquiries import months_before, purge_expired_enquiries
+from app.core.time import months_before
+from app.features.enquiries.retention import purge_expired_enquiries
 from tests.enquiry_helpers import (
     create_enquiry,
     create_note,

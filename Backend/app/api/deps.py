@@ -21,16 +21,16 @@ from app.core.security import (
     VerifiedToken,
 )
 from app.db.session import get_session
+from app.features.enquiries.turnstile import (
+    CloudflareTurnstileVerifier,
+    TurnstileVerifier,
+    UnavailableTurnstileVerifier,
+)
 from app.features.media.storage import StorageAdapter, SupabaseStorageAdapter
 from app.models import User
 from app.services.auth import load_profile, touch_session
 from app.services.revalidation import Revalidator, build_revalidator
 from app.services.supabase_admin import HttpSupabaseAdminClient
-from app.services.turnstile import (
-    CloudflareTurnstileVerifier,
-    TurnstileVerifier,
-    UnavailableTurnstileVerifier,
-)
 
 bearer_scheme = HTTPBearer(auto_error=False)
 

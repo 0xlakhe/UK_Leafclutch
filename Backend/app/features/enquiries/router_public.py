@@ -14,9 +14,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import get_rate_limiter, get_turnstile_verifier, require_client_ip
 from app.core.rate_limit import RateLimiter
 from app.db.session import get_session
-from app.schemas.enquiries import EnquiryCreate, EnquiryCreated
-from app.services.enquiries import submit_enquiry
-from app.services.turnstile import TurnstileVerifier
+from app.features.enquiries.schemas import EnquiryCreate, EnquiryCreated
+from app.features.enquiries.submit import submit_enquiry
+from app.features.enquiries.turnstile import TurnstileVerifier
 
 router = APIRouter(prefix="/api/v1/public", tags=["Enquiries"])
 

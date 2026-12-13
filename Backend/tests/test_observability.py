@@ -13,7 +13,7 @@ from starlette.routing import Route
 from app.core import observability
 from app.core.config import Settings
 from app.core.middleware import request_context_middleware
-from app.services.outbox import deliver_pending
+from app.features.outbox.delivery import deliver_pending
 from tests.enquiry_helpers import create_enquiry, create_outbox, publish_privacy
 
 PRIVATE_TEXT = "A confidential enquiry message."
@@ -236,7 +236,7 @@ async def test_permanent_outbox_failure_is_reported(monkeypatch, db_session) -> 
         captured.append(kwargs)
 
     monkeypatch.setattr(
-        "app.services.outbox.capture_permanent_outbox_failure", fake_capture
+        "app.features.outbox.delivery.capture_permanent_outbox_failure", fake_capture
     )
 
     class FailingSender:
