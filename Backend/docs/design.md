@@ -190,17 +190,17 @@ Before public UI build: approved landing copy, service categories and services, 
 
 Use deep modules: a small interface, substantial behaviour behind it, tested through the same seam. API routers stay thin; workflow sits in services; the database guards remain the last line.
 
-FastAPI modules:
+FastAPI code is organised as feature packages under `app/features/<feature>/`. Each package owns its router, schemas and use cases; shared infrastructure stays in `app/core`, `app/db`, `app/models` and `app/adapters`.
 
 - `auth`: Supabase JWT verification, profile resolution, invite acceptance, profile status and admin-only MFA resets. Interface: `current_staff(token)`, `require_role(...)`, `accept_invite(token, password)`, `record_auth_event(...)`. Supabase Auth itself owns credentials, TOTP and sessions.
 - `users`: invite, role, disable/enable, password-reset link, factor reset. Interface: `invite`, `resend`, `revoke_invite`, `set_role`, `set_disabled`, `reset_password`, `reset_mfa`.
-- `content`: identity + version reads and writes, collection rules. Interface: create draft, save version, list versions, get draft/published.
-- `publishing`: validate, publish, unpublish, rollback, order. Interface: publish(item, version, actor), unpublish, rollback.
+- `content`: identity + version reads and writes, collection rules, and publish/unpublish/rollback/order. Interface: create draft, save version, list versions, get draft/published, publish(item, version, actor), unpublish, rollback.
 - `approvals`: record, revoke, active/expired checks. Interface: require_active(subject), record, revoke.
 - `media`: upload metadata, alt text, visibility, signed URLs. Adapter: storage.
 - `enquiries`: validate, anti-spam, persist, export, delete. Interface: submit, list, update, delete.
 - `outbox`: enqueue and deliver. Adapter: email sender.
-- `settings`, `audit`: focused interfaces; no pass-through modules.
+- `public_site`: published-only landing, site settings and legal reads.
+- `dashboard`, `audit`, `health`: focused read interfaces; no pass-through modules.
 
 External adapters: `EmailSender` (Resend or console in development), `Storage` (Supabase or local fake), `TurnstileVerifier`, `SupabaseAdmin` (secret-key calls for user creation, ban and factor reset), `Clock` for expiry tests, `AuditWriter`. Introduce an adapter only where a real second implementation exists (test/dev or provider swap). Do not wrap SQLAlchemy in a second generic repository layer.
 

@@ -36,8 +36,8 @@ The limiter itself remains the in-process fixed window from D-RATE-LIMIT: one AP
 
 ## References
 
-- `Backend/app/api/deps.py` — `require_client_ip`.
-- `Backend/app/api/routes/enquiries.py`.
+- `Backend/app/features/auth/dependencies.py` — `require_client_ip`.
+- `Backend/app/features/enquiries/router_public.py`.
 - `Backend/docs/api.md` §4.4.
 - `Backend/docs/deployment.md` §4.4.3 and §10.7.
 - `Backend/docs/design.md` §10 (D-RATE-LIMIT).

@@ -11,7 +11,7 @@ Status date: 1 December 2026.
 | Item | Status |
 |---|---|
 | Backend code | Phase 1 slices implemented locally: health, auth, public content, enquiries, admin content, approvals, media, users, audit, preview, email outbox and retention workers. |
-| Test suite | 458 tests pass against the local PostgreSQL database. |
+| Test suite | 463 tests pass against the local PostgreSQL database. |
 | Schema | 27 application tables, RLS enabled on all 27, five Alembic revisions. Code head is `b4e7c2a9d1f5`. |
 | API contract | `docs/openapi.yaml` is valid OpenAPI 3.1; `tests/test_openapi_contract.py` enforces the contract shape, security and collection union. |
 | Branch | `prabesh-00` is the single development branch (backend and the frontend harness); `prabesh-backend` is the Backend-only delivery branch; the follow-ups branch is retired. No production deployment. |

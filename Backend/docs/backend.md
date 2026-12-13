@@ -81,6 +81,33 @@ flowchart LR
 | Retention job | 24-month enquiry deletion, 12-month audit deletion, staff link purging | Ad-hoc content deletion or backups |
 | Next.js revalidation route | Invalidating frontend caches after a publish, unpublish or rollback | Rolling back a committed database change |
 
+### Code layout
+
+The application is feature-first. A feature package owns its router, Pydantic schemas, use cases and, where useful, focused query, adapter or policy modules. Shared infrastructure stays in `core`, `db`, `models` and `adapters`; SQLAlchemy models remain shared because features share foreign keys and relationships.
+
+```text
+app/
+├── main.py
+├── core/              # config, errors, security, pagination, time, middleware, validation
+├── db/                # session, IDs, public-read SQL
+├── models/            # shared SQLAlchemy tables
+├── adapters/          # external providers (Supabase Admin)
+└── features/
+    ├── auth/          # router, schemas, service, invite acceptance, dependencies
+    ├── users/         # router, schemas, staff service, invites, invite tokens, credentials
+    ├── content/       # router, schemas, drafting, publishing, queries, approvals, revalidation, collections/
+    ├── public_site/   # router, schemas, landing/site/legal loaders, SQL
+    ├── media/         # router, schemas, upload, manage, queries, reconcile, storage
+    ├── enquiries/     # public/admin routers, schemas, submit, queries, mutations, export, delete, retention, turnstile
+    ├── outbox/        # templates, enqueue, sender, delivery, retention
+    ├── approvals/     # router, policy, service (response schemas live in content)
+    ├── audit/         # router, schemas, service
+    ├── dashboard/     # router, schemas, service
+    └── health/        # router
+```
+
+`content/collections/` holds one adapter per collection (`pages`, `services`, `categories`, `projects`, `proof_items`, `products`, `faqs`, `legal_pages`, `site_settings`) behind the `CollectionAdapter` seam. `app/models/` is the only shared persistence package; moving models into features would create circular imports around the shared foreign keys.
+
 ### Environments and topology
 
 | Environment | FastAPI | Postgres, Auth and Storage | Frontend |
