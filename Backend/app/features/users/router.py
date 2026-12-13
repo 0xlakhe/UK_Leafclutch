@@ -16,26 +16,26 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Path, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.adapters.supabase_admin import SupabaseAdminClient
 from app.api.deps import get_supabase_admin_client, require_admin
 from app.db.session import get_session
-from app.models import User
-from app.schemas.admin_users import (
+from app.features.auth.schemas import Accepted, InvitePublic
+from app.features.users.credentials import reset_mfa, send_password_reset
+from app.features.users.invites import (
+    create_invite,
+    list_invites,
+    resend_invite,
+    revoke_invite,
+)
+from app.features.users.schemas import (
     AdminUser,
     AdminUserList,
     InviteCreate,
     InviteList,
     UserPatch,
 )
-from app.schemas.auth import Accepted, InvitePublic
-from app.services.admin_credentials import reset_mfa, send_password_reset
-from app.services.admin_invites import (
-    create_invite,
-    list_invites,
-    resend_invite,
-    revoke_invite,
-)
-from app.services.admin_users import get_user, list_users, update_user
-from app.services.supabase_admin import SupabaseAdminClient
+from app.features.users.service import get_user, list_users, update_user
+from app.models import User
 
 router = APIRouter(prefix="/api/v1/admin/users", tags=["Admin users"])
 

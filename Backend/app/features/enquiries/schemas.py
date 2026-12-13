@@ -15,7 +15,7 @@ from pydantic import (
     model_validator,
 )
 
-from app.schemas.admin_users import EMAIL_PATTERN, UserSummary
+from app.features.users.schemas import EMAIL_PATTERN, UserSummary
 from app.schemas.validation import validate_display_name
 
 EnquiryStatus = Literal["New", "In progress", "Closed"]

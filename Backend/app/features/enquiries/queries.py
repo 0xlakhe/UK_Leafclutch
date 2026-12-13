@@ -18,8 +18,8 @@ from app.features.enquiries.schemas import (
 from app.features.enquiries.schemas import (
     EnquiryNote as EnquiryNoteSchema,
 )
+from app.features.users.schemas import UserSummary
 from app.models import Enquiry, EnquiryNote, User
-from app.schemas.admin_users import UserSummary
 
 
 def _escape_like(value: str) -> str:

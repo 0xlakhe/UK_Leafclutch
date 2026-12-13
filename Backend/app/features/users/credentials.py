@@ -14,12 +14,12 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.adapters.supabase_admin import SupabaseAdminClient, SupabaseAdminError
 from app.core.config import get_settings
 from app.core.errors import APIError
+from app.features.users.service import get_user
 from app.models import EmailOutbox, User
-from app.services.admin_users import get_user
 from app.services.audit import record_audit
-from app.services.supabase_admin import SupabaseAdminClient, SupabaseAdminError
 
 
 async def send_password_reset(

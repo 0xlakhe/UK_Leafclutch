@@ -1,15 +1,8 @@
-"""App-managed, seven-day invites.
-
-Only the SHA-256 hash of the opaque token is stored. Acceptance creates a
-confirmed Supabase user through the injected Admin API, inserts the profile,
-marks the invite accepted and audits the event in one application workflow.
-The backend never stores a password or hash.
-"""
+"""Accept a staff invite and create the Supabase user."""
 
 from __future__ import annotations
 
-import hashlib
-import secrets
+import logging
 from datetime import UTC, datetime
 from uuid import UUID
 
@@ -17,25 +10,17 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.errors import APIError
-from app.models import Invite, User
-from app.services.audit import record_audit
-from app.services.supabase_admin import (
+from app.adapters.supabase_admin import (
     SupabaseAdminClient,
     SupabaseAdminError,
     SupabaseUserExistsError,
 )
+from app.core.errors import APIError
+from app.features.users.invite_tokens import hash_invite_token
+from app.models import Invite, User
+from app.services.audit import record_audit
 
-INVITE_TOKEN_BYTES = 32
-
-
-def generate_invite_token() -> str:
-    return secrets.token_urlsafe(INVITE_TOKEN_BYTES)
-
-
-def hash_invite_token(token: str) -> str:
-    return hashlib.sha256(token.encode()).hexdigest()
-
+logger = logging.getLogger(__name__)
 
 def _expired(invite: Invite, now: datetime) -> bool:
     return invite.expires_at <= now

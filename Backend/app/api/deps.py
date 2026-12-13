@@ -10,6 +10,7 @@ from fastapi import Depends, Header
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.adapters.supabase_admin import HttpSupabaseAdminClient
 from app.core.config import Settings, get_settings
 from app.core.errors import APIError
 from app.core.rate_limit import FixedWindowRateLimiter, RateLimiter
@@ -21,6 +22,7 @@ from app.core.security import (
     VerifiedToken,
 )
 from app.db.session import get_session
+from app.features.auth.service import load_profile, touch_session
 from app.features.enquiries.turnstile import (
     CloudflareTurnstileVerifier,
     TurnstileVerifier,
@@ -28,9 +30,7 @@ from app.features.enquiries.turnstile import (
 )
 from app.features.media.storage import StorageAdapter, SupabaseStorageAdapter
 from app.models import User
-from app.services.auth import load_profile, touch_session
 from app.services.revalidation import Revalidator, build_revalidator
-from app.services.supabase_admin import HttpSupabaseAdminClient
 
 bearer_scheme = HTTPBearer(auto_error=False)
 

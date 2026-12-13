@@ -6,7 +6,7 @@ from uuid import uuid4
 
 from sqlalchemy import text
 
-from app.services.supabase_admin import SupabaseAdminError, SupabaseUserExistsError
+from app.adapters.supabase_admin import SupabaseAdminError, SupabaseUserExistsError
 from tests.auth_helpers import create_invite, create_profile
 
 AUTH = "/api/v1/auth"

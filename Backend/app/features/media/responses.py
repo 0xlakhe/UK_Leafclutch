@@ -9,8 +9,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.features.media.schemas import MediaOut, Visibility
+from app.features.users.schemas import UserSummary
 from app.models import Media, User
-from app.schemas.admin_users import UserSummary
 
 
 def _media_response(media: Media, uploader: UserSummary | None) -> MediaOut:

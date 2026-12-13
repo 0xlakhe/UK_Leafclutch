@@ -19,11 +19,11 @@ from sqlalchemy import select, text, tuple_
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.adapters.supabase_admin import SupabaseAdminClient, SupabaseAdminError
 from app.core.errors import APIError
 from app.core.pagination import decode_cursor, encode_cursor
 from app.models import User
 from app.services.audit import record_audit
-from app.services.supabase_admin import SupabaseAdminClient, SupabaseAdminError
 
 
 async def list_users(

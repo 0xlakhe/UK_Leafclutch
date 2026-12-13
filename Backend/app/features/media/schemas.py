@@ -9,7 +9,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from app.schemas.admin_users import UserSummary
+from app.features.users.schemas import UserSummary
 
 Visibility = Literal["public", "private"]
 CONTROL_CHARACTERS = re.compile(r"[\x00-\x1f\x7f]")

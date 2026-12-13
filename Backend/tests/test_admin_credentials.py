@@ -8,7 +8,7 @@ from uuid import uuid4
 
 from sqlalchemy import text
 
-from app.services.supabase_admin import SupabaseAdminError
+from app.adapters.supabase_admin import SupabaseAdminError
 from tests.auth_helpers import create_profile
 from tests.test_admin_users import staff_headers
 

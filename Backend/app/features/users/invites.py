@@ -18,10 +18,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_settings
 from app.core.errors import APIError
 from app.core.pagination import decode_cursor, encode_cursor
+from app.features.users.invite_tokens import generate_invite_token, hash_invite_token
+from app.features.users.schemas import AdminInvite, UserSummary
 from app.models import EmailOutbox, Invite, User
-from app.schemas.admin_users import AdminInvite, UserSummary
 from app.services.audit import record_audit
-from app.services.invites import generate_invite_token, hash_invite_token
 
 INVITE_TTL = timedelta(days=7)
 InviteStatus = Literal["pending", "accepted", "expired", "revoked"]

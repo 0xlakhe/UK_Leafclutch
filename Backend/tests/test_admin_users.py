@@ -8,7 +8,7 @@ from uuid import UUID
 
 from sqlalchemy import event, text
 
-from app.services.supabase_admin import SupabaseAdminError
+from app.adapters.supabase_admin import SupabaseAdminError
 from tests.auth_helpers import create_profile, mint_token
 
 ADMIN = "/api/v1/admin/users"
@@ -314,7 +314,7 @@ async def test_last_active_admin_cannot_be_disabled(api, db_session, keypair) ->
 async def test_database_guard_is_the_final_last_admin_check(
     api, db_session, keypair, monkeypatch
 ) -> None:
-    from app.services import admin_users
+    from app.features.users import service as admin_users
 
     private_key, _ = keypair
     admin_id, headers = await staff_headers(db_session, private_key)

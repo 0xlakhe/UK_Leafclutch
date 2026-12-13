@@ -29,8 +29,8 @@ from app.features.media.storage_ops import (
     _validate_type_and_size,
     _validation,
 )
+from app.features.users.schemas import UserSummary
 from app.models import Media, User
-from app.schemas.admin_users import UserSummary
 from app.services.audit import record_audit
 
 

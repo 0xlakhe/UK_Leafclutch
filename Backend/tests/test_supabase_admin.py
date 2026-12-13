@@ -6,7 +6,7 @@ import uuid
 import httpx
 import pytest
 
-from app.services.supabase_admin import (
+from app.adapters.supabase_admin import (
     HttpSupabaseAdminClient,
     SupabaseAdminError,
     SupabaseUserExistsError,
