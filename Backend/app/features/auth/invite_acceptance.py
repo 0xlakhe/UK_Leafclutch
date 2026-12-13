@@ -16,9 +16,9 @@ from app.adapters.supabase_admin import (
     SupabaseUserExistsError,
 )
 from app.core.errors import APIError
+from app.features.audit.service import record_audit
 from app.features.users.invite_tokens import hash_invite_token
 from app.models import Invite, User
-from app.services.audit import record_audit
 
 logger = logging.getLogger(__name__)
 

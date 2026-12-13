@@ -233,7 +233,7 @@ async def test_turnstile_non_object_response_uses_the_documented_fallback(
 ) -> None:
     import httpx
 
-    from app.api.deps import get_turnstile_verifier
+    from app.features.enquiries.dependencies import get_turnstile_verifier
     from app.features.enquiries.turnstile import CloudflareTurnstileVerifier
     from app.main import app
 
@@ -264,7 +264,7 @@ async def test_turnstile_non_object_response_uses_the_documented_fallback(
 async def test_turnstile_test_key_success_stores_the_enquiry(api, db_session) -> None:
     import httpx
 
-    from app.api.deps import get_turnstile_verifier
+    from app.features.enquiries.dependencies import get_turnstile_verifier
     from app.features.enquiries.turnstile import CloudflareTurnstileVerifier
     from app.main import app
 
@@ -314,7 +314,7 @@ async def test_turnstile_token_error_in_a_400_response_is_a_client_error(
 ) -> None:
     import httpx
 
-    from app.api.deps import get_turnstile_verifier
+    from app.features.enquiries.dependencies import get_turnstile_verifier
     from app.features.enquiries.turnstile import CloudflareTurnstileVerifier
     from app.main import app
 
@@ -353,7 +353,7 @@ async def test_turnstile_internal_error_uses_the_dependency_fallback(
 ) -> None:
     import httpx
 
-    from app.api.deps import get_turnstile_verifier
+    from app.features.enquiries.dependencies import get_turnstile_verifier
     from app.features.enquiries.turnstile import CloudflareTurnstileVerifier
     from app.main import app
 
@@ -561,9 +561,9 @@ async def test_ipv6_is_accepted_and_canonicalised(api, db_session) -> None:
 async def test_client_ip_dependency_fails_closed_without_a_bff_secret() -> None:
     import pytest
 
-    from app.api.deps import require_bff_secret
     from app.core.config import Settings
     from app.core.errors import APIError
+    from app.features.auth.dependencies import require_bff_secret
 
     with pytest.raises(APIError) as raised:
         await require_bff_secret(

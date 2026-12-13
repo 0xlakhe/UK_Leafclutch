@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import text
 
-from app.services.audit import list_audit_entries, months_before
+from app.features.audit.service import list_audit_entries, months_before
 from tests.audit_helpers import create_audit_entry
 from tests.auth_helpers import create_profile
 from tests.enquiry_helpers import create_enquiry, publish_privacy

@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import Settings
 from app.core.errors import APIError
 from app.db.ids import uuid7
+from app.features.audit.service import record_audit
 from app.features.media.responses import _media_response
 from app.features.media.schemas import (
     MediaCompleteRequest,
@@ -31,7 +32,6 @@ from app.features.media.storage_ops import (
 )
 from app.features.users.schemas import UserSummary
 from app.models import Media, User
-from app.services.audit import record_audit
 
 
 async def presign_upload(

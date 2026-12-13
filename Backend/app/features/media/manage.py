@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
 from app.core.errors import APIError
+from app.features.audit.service import record_audit
 from app.features.media.responses import _media_response, _uploader_summary
 from app.features.media.schemas import MediaOut, MediaPatch
 from app.features.media.storage import StorageAdapter, StorageUnavailableError
@@ -36,7 +37,6 @@ from app.models import (
     SiteSettingVersion,
     User,
 )
-from app.services.audit import record_audit
 
 logger = logging.getLogger(__name__)
 

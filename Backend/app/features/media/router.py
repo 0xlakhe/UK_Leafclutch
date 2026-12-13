@@ -14,10 +14,11 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Path, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_storage_adapter, require_admin, require_staff
 from app.core.config import Settings, get_settings
 from app.db.session import get_session
+from app.features.auth.dependencies import require_admin, require_staff
 from app.features.media import manage, queries, upload
+from app.features.media.dependencies import get_storage_adapter
 from app.features.media.schemas import (
     MediaCompleteRequest,
     MediaList,

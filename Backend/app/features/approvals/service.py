@@ -1,19 +1,10 @@
-"""Client proof approvals: record, list, revoke and publish gating.
-
-An approval is version-scoped to exactly one project version or proof-item
-version. ``active`` uses the Europe/London civil-date rule from
-``docs/schema.md``; expiry never rewrites the published pointer, it only hides
-the content on the next public read. Audit rows carry version ids and dates
-only: the client representative's name and the evidence object are never
-written to ``summary`` or ``changes``.
-"""
+"""Client proof approvals: record, list, revoke and publish gating."""
 
 from __future__ import annotations
 
 from datetime import UTC, date, datetime
 from typing import Any
 from uuid import UUID
-from zoneinfo import ZoneInfo
 
 from sqlalchemy import Select, select, tuple_
 from sqlalchemy.exc import IntegrityError
@@ -21,6 +12,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import APIError
 from app.core.pagination import decode_cursor, encode_cursor
+from app.features.approvals.policy import (
+    PROJECT_SUBJECT,
+    PROOF_SUBJECT,
+    approval_is_active,
+    london_today,
+)
+from app.features.audit.service import record_audit
 from app.features.content.schemas import (
     Approval as ApprovalOut,
 )
@@ -31,24 +29,6 @@ from app.features.content.schemas import (
     ApprovalSummary,
 )
 from app.models import Approval, Media, ProjectVersion, ProofItemVersion, User
-from app.services.audit import record_audit
-
-LONDON = ZoneInfo("Europe/London")
-PROJECT_SUBJECT = "project_version_id"
-PROOF_SUBJECT = "proof_item_version_id"
-
-
-def london_today() -> date:
-    return datetime.now(UTC).astimezone(LONDON).date()
-
-
-def approval_is_active(row: Approval, today: date | None = None) -> bool:
-    current = today if today is not None else london_today()
-    if row.revoked_at is not None:
-        return False
-    if row.approved_on > current:
-        return False
-    return row.expires_on is None or row.expires_on >= current
 
 
 def _approval_summary(
@@ -363,11 +343,9 @@ async def _commit(session: AsyncSession) -> None:
 
 
 __all__ = [
-    "approval_is_active",
     "create_approval",
     "list_approvals",
     "load_approval_summaries",
-    "london_today",
     "require_active_approval",
     "revoke_approval",
 ]

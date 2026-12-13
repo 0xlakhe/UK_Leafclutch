@@ -1,10 +1,9 @@
-"""FastAPI dependencies for bearer verification and server-side secrets."""
+"""Auth and BFF dependencies."""
 
 from __future__ import annotations
 
 import ipaddress
 import secrets
-from functools import lru_cache
 
 from fastapi import Depends, Header
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -13,7 +12,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.adapters.supabase_admin import HttpSupabaseAdminClient
 from app.core.config import Settings, get_settings
 from app.core.errors import APIError
-from app.core.rate_limit import FixedWindowRateLimiter, RateLimiter
 from app.core.security import (
     JwksUnavailableError,
     RemoteJwksProvider,
@@ -23,39 +21,12 @@ from app.core.security import (
 )
 from app.db.session import get_session
 from app.features.auth.service import load_profile, touch_session
-from app.features.enquiries.turnstile import (
-    CloudflareTurnstileVerifier,
-    TurnstileVerifier,
-    UnavailableTurnstileVerifier,
-)
-from app.features.media.storage import StorageAdapter, SupabaseStorageAdapter
 from app.models import User
-from app.services.revalidation import Revalidator, build_revalidator
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
-
-@lru_cache(maxsize=8)
 def _remote_jwks(url: str) -> RemoteJwksProvider:
     return RemoteJwksProvider(url)
-
-
-@lru_cache(maxsize=1)
-def _default_rate_limiter() -> FixedWindowRateLimiter:
-    return FixedWindowRateLimiter()
-
-
-def get_rate_limiter() -> RateLimiter:
-    """Process-local Phase 1 limiter; override this dependency in tests."""
-    return _default_rate_limiter()
-
-
-def get_turnstile_verifier(
-    settings: Settings = Depends(get_settings),
-) -> TurnstileVerifier:
-    if not settings.turnstile_secret_key:
-        return UnavailableTurnstileVerifier()
-    return CloudflareTurnstileVerifier(secret_key=settings.turnstile_secret_key)
 
 
 def get_token_verifier(
@@ -78,21 +49,6 @@ def get_supabase_admin_client(
     if not settings.supabase_url or not settings.supabase_secret_key:
         raise APIError(503, "dependency_unavailable")
     return HttpSupabaseAdminClient(
-        base_url=settings.supabase_url,
-        secret_key=settings.supabase_secret_key,
-    )
-
-
-def get_revalidator(settings: Settings = Depends(get_settings)) -> Revalidator:
-    """The private Next.js hook, or a logged no-op when it is unconfigured."""
-    return build_revalidator(settings)
-
-
-def get_storage_adapter(settings: Settings = Depends(get_settings)) -> StorageAdapter:
-    """Supabase Storage, or ``503`` when the project settings are missing."""
-    if not settings.supabase_url or not settings.supabase_secret_key:
-        raise APIError(503, "dependency_unavailable")
-    return SupabaseStorageAdapter(
         base_url=settings.supabase_url,
         secret_key=settings.supabase_secret_key,
     )

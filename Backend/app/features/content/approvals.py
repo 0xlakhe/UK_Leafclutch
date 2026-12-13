@@ -14,6 +14,7 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import APIError
+from app.features.audit.service import record_audit
 from app.features.content.collections.base import CollectionAdapter
 from app.features.content.common import (
     _build_detail,
@@ -28,7 +29,6 @@ from app.features.content.schemas import (
     ContentItemDetail,
 )
 from app.models import User
-from app.services.audit import record_audit
 
 
 async def _store_approved_version(

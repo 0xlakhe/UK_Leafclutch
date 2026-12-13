@@ -8,9 +8,9 @@ from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.time import months_before
+from app.features.audit.service import record_audit
 from app.features.enquiries.submit import _now
 from app.models import Enquiry
-from app.services.audit import record_audit
 
 RETENTION_MONTHS = 24
 

@@ -4,7 +4,7 @@ The content counts use a single ``UNION ALL`` over every registered
 collection (registry order, non-deleted rows only). Draft and in-review
 counts come from ``draft_state``; published and unpublished from the
 ``published_version_id`` pointer, so the counts may overlap. Approvals use
-the Europe/London civil-date rule from ``app.services.approvals``.
+the Europe/London civil-date rule from ``app.features.approvals.service``.
 
 Admin-only sections (enquiries, staff, audit) are queried only when the
 caller is an Admin; for an Editor they stay ``None`` and no Admin-only
@@ -22,19 +22,10 @@ from sqlalchemy import and_, case, func, literal, or_, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.time import utc_now
+from app.features.approvals.policy import LONDON
+from app.features.audit.service import audit_cutoff
 from app.features.content.collections.registry import list_collection_adapters
-from app.features.enquiries.schemas import EnquiryStatus
-from app.models import (
-    Approval,
-    AuditLog,
-    Enquiry,
-    Invite,
-    Media,
-    ProjectVersion,
-    ProofItemVersion,
-    User,
-)
-from app.schemas.dashboard import (
+from app.features.dashboard.schemas import (
     ApprovalsSection,
     AuditSection,
     CollectionCounts,
@@ -48,8 +39,17 @@ from app.schemas.dashboard import (
     MediaSection,
     StaffSection,
 )
-from app.services.approvals import LONDON
-from app.services.audit import audit_cutoff
+from app.features.enquiries.schemas import EnquiryStatus
+from app.models import (
+    Approval,
+    AuditLog,
+    Enquiry,
+    Invite,
+    Media,
+    ProjectVersion,
+    ProofItemVersion,
+    User,
+)
 
 EXPIRY_WINDOW_DAYS = 30
 INVITE_EXPIRY_WINDOW = timedelta(hours=48)

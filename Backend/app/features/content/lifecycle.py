@@ -16,6 +16,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import APIError
+from app.features.audit.service import record_audit
 from app.features.content.collections.base import CollectionAdapter
 from app.features.content.common import (
     _build_detail,
@@ -30,6 +31,7 @@ from app.features.content.common import (
     _store_version,
     _touch,
 )
+from app.features.content.revalidation import Revalidator, revalidate_safely
 from app.features.content.schemas import (
     ContentCreate,
     ContentItemDetail,
@@ -39,8 +41,6 @@ from app.features.content.schemas import (
     UserSummary,
 )
 from app.models import User
-from app.services.audit import record_audit
-from app.services.revalidation import Revalidator, revalidate_safely
 
 
 async def create_content(

@@ -7,13 +7,14 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.supabase_admin import SupabaseAdminClient
-from app.api.deps import (
+from app.core.security import VerifiedToken
+from app.db.session import get_session
+from app.features.audit.service import record_audit
+from app.features.auth.dependencies import (
     get_supabase_admin_client,
     get_verified_token,
     require_bff_secret,
 )
-from app.core.security import VerifiedToken
-from app.db.session import get_session
 from app.features.auth.invite_acceptance import (
     accept_invite,
     get_pending_or_accepted_invite,
@@ -34,7 +35,6 @@ from app.features.auth.service import (
     touch_session,
 )
 from app.models import User
-from app.services.audit import record_audit
 
 router = APIRouter(prefix="/api/v1/auth", tags=["Auth"])
 

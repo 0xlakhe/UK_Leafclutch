@@ -14,8 +14,9 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Path, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import require_admin, require_staff
 from app.db.session import get_session
+from app.features.approvals import service as approval_service
+from app.features.auth.dependencies import require_admin, require_staff
 from app.features.content.schemas import (
     Approval,
     ApprovalCreate,
@@ -23,7 +24,6 @@ from app.features.content.schemas import (
     ApprovalStatus,
 )
 from app.models import User
-from app.services import approvals as approval_service
 
 router = APIRouter(prefix="/api/v1/admin/approvals", tags=["Admin approvals"])
 

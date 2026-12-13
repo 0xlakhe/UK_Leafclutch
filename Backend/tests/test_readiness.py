@@ -3,7 +3,7 @@
 import pytest
 from sqlalchemy.exc import SQLAlchemyError
 
-from app.api.routes import health
+from app.features.health import router as health
 
 
 async def test_ready_checks_the_database(api) -> None:

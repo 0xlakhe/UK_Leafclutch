@@ -6,7 +6,7 @@ delivery, then purged after 24 hours. Permanently failed rows stay available
 for inspection and resend for the seven-day invite window, then are purged so
 the raw link cannot outlive the invite. Pending rows stay for the worker.
 Enquiry mail and the 24-month enquiry deletion are handled by
-``app.services.enquiries`` and the audit delete by ``app.services.audit``.
+``app.services.enquiries`` and the audit delete by ``app.features.audit.service``.
 """
 
 from __future__ import annotations

@@ -15,12 +15,12 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import require_admin
 from app.core.errors import APIError
 from app.db.session import get_session
+from app.features.audit.schemas import AuditList
+from app.features.audit.service import list_audit_entries
+from app.features.auth.dependencies import require_admin
 from app.models import User
-from app.schemas.audit import AuditList
-from app.services.audit import list_audit_entries
 
 router = APIRouter(prefix="/api/v1/admin/audit", tags=["Admin audit"])
 

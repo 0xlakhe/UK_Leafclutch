@@ -280,8 +280,8 @@ async def test_me_rejects_unknown_and_disabled_profiles(
 
 
 async def test_jwks_outage_returns_dependency_unavailable(api, keypair) -> None:
-    from app.api.deps import get_token_verifier
     from app.core.security import JwksUnavailableError
+    from app.features.auth.dependencies import get_token_verifier
     from app.main import app
 
     class OutageVerifier:

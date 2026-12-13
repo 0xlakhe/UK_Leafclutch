@@ -2,10 +2,6 @@ from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from app.api.routes.admin_approvals import router as admin_approvals_router
-from app.api.routes.admin_audit import router as admin_audit_router
-from app.api.routes.admin_dashboard import router as admin_dashboard_router
-from app.api.routes.health import router as health_router
 from app.core.errors import (
     APIError,
     api_error_handler,
@@ -14,10 +10,14 @@ from app.core.errors import (
 )
 from app.core.middleware import request_context_middleware
 from app.core.observability import init_sentry
+from app.features.approvals.router import router as admin_approvals_router
+from app.features.audit.router import router as admin_audit_router
 from app.features.auth.router import router as auth_router
 from app.features.content.router import router as admin_content_router
+from app.features.dashboard.router import router as admin_dashboard_router
 from app.features.enquiries.router_admin import router as admin_enquiries_router
 from app.features.enquiries.router_public import router as enquiries_router
+from app.features.health.router import router as health_router
 from app.features.media.router import router as admin_media_router
 from app.features.public_site.router import router as public_content_router
 from app.features.users.router import router as admin_users_router
