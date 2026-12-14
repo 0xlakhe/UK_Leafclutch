@@ -24,6 +24,7 @@ tags:
   - name: Admin enquiries
   - name: Admin users
   - name: Admin audit
+  - name: Admin dashboard
   - name: Preview
 security:
   - bearerAuth: []
@@ -1642,6 +1643,176 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '422':
           $ref: '#/components/responses/Validation'
+  /api/v1/admin/dashboard:
+    get:
+      tags: [Admin dashboard]
+      x-required-role: Editor/Admin
+      x-requires-mfa: true
+      summary: Read the role-aware admin dashboard summary
+      description: |
+        One aggregate read for the admin dashboard. Requires `aal2` and a
+        staff role (Admin or Editor); the role is read only from
+        `public.users`. Admins receive every block. Editors receive
+        `content`, `approvals` and `media`, with `enquiries`, `staff`,
+        `activity` and `recent_activity` present as JSON `null`; no
+        Admin-only query runs for an Editor, and no query parameter or header
+        changes the role.
+
+        `window_days` applies only to the activity block, from now -
+        `window_days` days through now. Content counts cover the seven
+        reviewed collections (page-sections, services, service-categories,
+        projects, proof-items, faqs, legal-pages), excluding products,
+        site-settings and soft-deleted rows. The pipeline buckets are
+        exclusive. `by_section` is always six zero-filled rows in fixed
+        order; the services row merges services and service-categories.
+        `review_queue` holds the newest 50 non-published records ordered by
+        identity `updated_at` then `id`, descending, with the full
+        non-published total.
+
+        Approvals use the Europe/London civil date: active means unrevoked,
+        approved on or before today and not expired; `next_expiry` is the
+        earliest non-null `expires_on` among active approvals; `expiring`
+        lists every active approval expiring from today through today + 14
+        days, ordered by `days_left` then id. Record kinds are
+        `Project approval` and `Proof approval`. Media counts live rows by
+        visibility. Admin blocks never include enquiry contents or contacts,
+        storage keys or URLs, or audit changes, IP addresses or user agents.
+        Invite emails and audit summary/actor are Admin-only and match the
+        existing Admin endpoints. Responses carry `Cache-Control: no-store`,
+        `X-Robots-Tag: noindex` and `X-Request-ID`.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: window_days
+          in: query
+          required: false
+          description: Activity window in days. Applies only to the activity block.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 365
+            default: 30
+      responses:
+        '200':
+          description: Dashboard summary for the caller's role.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                example: no-store
+            X-Robots-Tag:
+              schema:
+                type: string
+                example: noindex
+            X-Request-ID:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DashboardSummary'
+              example:
+                generated_at: '2026-12-15T12:00:00Z'
+                window_days: 30
+                content:
+                  pipeline:
+                    draft: 10
+                    in_review: 1
+                    unpublished_changes: 2
+                    published: 4
+                    total: 17
+                  by_section:
+                    - id: sections
+                      label: Page sections
+                      section: Page section
+                      href: /sections
+                      total: 10
+                      to_review: 8
+                    - id: services
+                      label: Services
+                      section: Service
+                      href: /services
+                      total: 4
+                      to_review: 3
+                    - id: projects
+                      label: Projects
+                      section: Project
+                      href: /projects
+                      total: 2
+                      to_review: 1
+                    - id: proof-items
+                      label: Proof items
+                      section: Proof item
+                      href: /proof-items
+                      total: 0
+                      to_review: 0
+                    - id: faqs
+                      label: FAQs
+                      section: FAQ
+                      href: /faqs
+                      total: 1
+                      to_review: 1
+                    - id: legal-pages
+                      label: Legal pages
+                      section: Legal page
+                      href: /legal-pages
+                      total: 0
+                      to_review: 0
+                  review_queue:
+                    total: 13
+                    items:
+                      - id: '00000000-0000-7000-8000-000000000001'
+                        title: Hero
+                        collection: page-sections
+                        href: /sections
+                        status: draft
+                        section: Page section
+                        owner: Jane Doe
+                        updated_at: '2026-12-15T11:00:00Z'
+                approvals:
+                  active: 2
+                  next_expiry: '2026-12-20'
+                  expiring:
+                    - id: '00000000-0000-7000-8000-000000000002'
+                      record_title: Acme rebrand
+                      record_kind: Project approval
+                      href: '/projects/00000000-0000-7000-8000-000000000003'
+                      expires_on: '2026-12-20'
+                      days_left: 5
+                media:
+                  total: 8
+                  private: 3
+                enquiries:
+                  total: 10
+                  new: 4
+                  in_progress: 2
+                  closed: 4
+                  oldest_unanswered_days: 9
+                staff:
+                  active: 4
+                  mfa_enrolled: 3
+                  pending_invites:
+                    - id: '00000000-0000-7000-8000-000000000004'
+                      name: Sam Reed
+                      email: sam@example.com
+                      role: Editor
+                      expires_at: '2026-12-20T12:00:00Z'
+                activity:
+                  publishes: 12
+                  edits: 31
+                  contributors: 3
+                  last_change_at: '2026-12-15T11:30:00Z'
+                recent_activity:
+                  - id: '00000000-0000-7000-8000-000000000005'
+                    summary: Published About
+                    actor: Jane Doe
+                    created_at: '2026-12-15T11:30:00Z'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/Validation'
   /api/v1/admin/preview/{collection}/{id}:
     parameters:
       - $ref: '#/components/parameters/Collection'
@@ -3081,6 +3252,297 @@ components:
             $ref: '#/components/schemas/AuditEntry'
         next_cursor:
           type: [string, 'null']
+    DashboardSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - generated_at
+        - window_days
+        - content
+        - approvals
+        - media
+        - enquiries
+        - staff
+        - activity
+        - recent_activity
+      properties:
+        generated_at:
+          type: string
+          format: date-time
+          description: UTC generation instant in ISO-8601 Z form.
+        window_days:
+          type: integer
+          minimum: 1
+          maximum: 365
+        content:
+          $ref: '#/components/schemas/DashboardContent'
+        approvals:
+          $ref: '#/components/schemas/DashboardApprovals'
+        media:
+          $ref: '#/components/schemas/DashboardMedia'
+        enquiries:
+          description: Admin only; null for Editors.
+          oneOf:
+            - $ref: '#/components/schemas/DashboardEnquiries'
+            - type: 'null'
+        staff:
+          description: Admin only; null for Editors.
+          oneOf:
+            - $ref: '#/components/schemas/DashboardStaff'
+            - type: 'null'
+        activity:
+          description: Admin only; null for Editors.
+          oneOf:
+            - $ref: '#/components/schemas/DashboardActivity'
+            - type: 'null'
+        recent_activity:
+          description: Admin only; null for Editors.
+          oneOf:
+            - type: array
+              items:
+                $ref: '#/components/schemas/DashboardRecentActivity'
+            - type: 'null'
+    DashboardPipeline:
+      type: object
+      additionalProperties: false
+      required: [draft, in_review, unpublished_changes, published, total]
+      properties:
+        draft:
+          type: integer
+          minimum: 0
+        in_review:
+          type: integer
+          minimum: 0
+        unpublished_changes:
+          type: integer
+          minimum: 0
+        published:
+          type: integer
+          minimum: 0
+        total:
+          type: integer
+          minimum: 0
+    DashboardSectionRow:
+      type: object
+      additionalProperties: false
+      required: [id, label, section, href, total, to_review]
+      properties:
+        id:
+          type: string
+          enum: [sections, services, projects, proof-items, faqs, legal-pages]
+        label:
+          type: string
+        section:
+          type: string
+          description: Singular screen label for the section.
+        href:
+          type: string
+        total:
+          type: integer
+          minimum: 0
+        to_review:
+          type: integer
+          minimum: 0
+    DashboardReviewQueueItem:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - title
+        - collection
+        - href
+        - status
+        - section
+        - owner
+        - updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        collection:
+          type: string
+          enum:
+            - page-sections
+            - services
+            - service-categories
+            - projects
+            - proof-items
+            - faqs
+            - legal-pages
+        href:
+          type: string
+        status:
+          type: string
+          enum: [draft, in_review]
+        section:
+          type: string
+        owner:
+          type: [string, 'null']
+        updated_at:
+          type: string
+          format: date-time
+    DashboardReviewQueue:
+      type: object
+      additionalProperties: false
+      required: [total, items]
+      properties:
+        total:
+          type: integer
+          minimum: 0
+        items:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/DashboardReviewQueueItem'
+    DashboardContent:
+      type: object
+      additionalProperties: false
+      required: [pipeline, by_section, review_queue]
+      properties:
+        pipeline:
+          $ref: '#/components/schemas/DashboardPipeline'
+        by_section:
+          type: array
+          minItems: 6
+          maxItems: 6
+          items:
+            $ref: '#/components/schemas/DashboardSectionRow'
+        review_queue:
+          $ref: '#/components/schemas/DashboardReviewQueue'
+    DashboardExpiringApproval:
+      type: object
+      additionalProperties: false
+      required: [id, record_title, record_kind, href, expires_on, days_left]
+      properties:
+        id:
+          type: string
+          format: uuid
+        record_title:
+          type: string
+        record_kind:
+          type: string
+          enum: [Project approval, Proof approval]
+        href:
+          type: string
+        expires_on:
+          type: string
+          format: date
+        days_left:
+          type: integer
+          minimum: 0
+    DashboardApprovals:
+      type: object
+      additionalProperties: false
+      required: [active, next_expiry, expiring]
+      properties:
+        active:
+          type: integer
+          minimum: 0
+        next_expiry:
+          type: [string, 'null']
+          format: date
+        expiring:
+          type: array
+          items:
+            $ref: '#/components/schemas/DashboardExpiringApproval'
+    DashboardMedia:
+      type: object
+      additionalProperties: false
+      required: [total, private]
+      properties:
+        total:
+          type: integer
+          minimum: 0
+        private:
+          type: integer
+          minimum: 0
+    DashboardEnquiries:
+      type: object
+      additionalProperties: false
+      required: [total, new, in_progress, closed, oldest_unanswered_days]
+      properties:
+        total:
+          type: integer
+          minimum: 0
+        new:
+          type: integer
+          minimum: 0
+        in_progress:
+          type: integer
+          minimum: 0
+        closed:
+          type: integer
+          minimum: 0
+        oldest_unanswered_days:
+          type: [integer, 'null']
+          minimum: 0
+    DashboardPendingInvite:
+      type: object
+      additionalProperties: false
+      required: [id, name, email, role, expires_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        email:
+          type: string
+          format: email
+        role:
+          $ref: '#/components/schemas/UserRole'
+        expires_at:
+          type: string
+          format: date-time
+    DashboardStaff:
+      type: object
+      additionalProperties: false
+      required: [active, mfa_enrolled, pending_invites]
+      properties:
+        active:
+          type: integer
+          minimum: 0
+        mfa_enrolled:
+          type: integer
+          minimum: 0
+        pending_invites:
+          type: array
+          items:
+            $ref: '#/components/schemas/DashboardPendingInvite'
+    DashboardActivity:
+      type: object
+      additionalProperties: false
+      required: [publishes, edits, contributors, last_change_at]
+      properties:
+        publishes:
+          type: integer
+          minimum: 0
+        edits:
+          type: integer
+          minimum: 0
+        contributors:
+          type: integer
+          minimum: 0
+        last_change_at:
+          type: [string, 'null']
+          format: date-time
+    DashboardRecentActivity:
+      type: object
+      additionalProperties: false
+      required: [id, summary, actor, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        summary:
+          type: string
+        actor:
+          type: [string, 'null']
+        created_at:
+          type: string
+          format: date-time
     ActionLink:
       type: object
       required: [label, href]
