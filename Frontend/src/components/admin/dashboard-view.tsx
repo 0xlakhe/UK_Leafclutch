@@ -357,11 +357,11 @@ function ContentLedger({ content }: { content: Dashboard["content"] }) {
                 >
                   <th
                     scope="row"
-                    className="py-3 pr-4 text-left font-normal max-md:block max-md:py-0"
+                    className="pr-4 text-left font-normal max-md:block max-md:py-0"
                   >
                     <Link
                       href={`/admin/content/${counts.collection}`}
-                      className="font-medium underline-offset-4 hover:underline focus-visible:underline"
+                      className="inline-flex min-h-11 items-center font-medium underline-offset-4 hover:underline focus-visible:underline"
                     >
                       {meta.label}
                     </Link>
