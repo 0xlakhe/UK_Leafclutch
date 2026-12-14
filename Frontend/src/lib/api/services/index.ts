@@ -3,6 +3,7 @@ export * from "./admin-enquiries";
 export * from "./approvals";
 export * from "./audit";
 export * from "./auth";
+export * from "./dashboard";
 export * from "./health";
 export * from "./media";
 export * from "./preview";
@@ -47,6 +48,7 @@ import {
   getInvite,
   getMe,
 } from "./auth";
+import { getDashboard } from "./dashboard";
 import { getHealth, getReady } from "./health";
 import {
   completeMediaUpload,
@@ -93,6 +95,7 @@ export const serviceCoverage = {
   "GET /api/v1/public/landing": getPublicLanding,
   "GET /api/v1/public/legal/{key}": getPublicLegalPage,
   "POST /api/v1/public/enquiries": createEnquiry,
+  "GET /api/v1/admin/dashboard": getDashboard,
   "GET /api/v1/admin/content/{collection}": listContent,
   "POST /api/v1/admin/content/{collection}": createContent,
   "POST /api/v1/admin/content/{collection}/order": reorderContent,

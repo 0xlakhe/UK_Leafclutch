@@ -2348,6 +2348,215 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/dashboard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the role-aware admin dashboard summary
+         * @description One aggregate read for the admin dashboard. Requires `aal2` and a
+         *     staff role (Admin or Editor); the role is read only from
+         *     `public.users`. Admins receive every block. Editors receive
+         *     `content`, `approvals` and `media`, with `enquiries`, `staff`,
+         *     `activity` and `recent_activity` present as JSON `null`; no
+         *     Admin-only query runs for an Editor, and no query parameter or header
+         *     changes the role.
+         *
+         *     `window_days` applies only to the activity block, from now -
+         *     `window_days` days through now. Content counts cover the seven
+         *     reviewed collections (page-sections, services, service-categories,
+         *     projects, proof-items, faqs, legal-pages), excluding products,
+         *     site-settings and soft-deleted rows. The pipeline buckets are
+         *     exclusive. `by_section` is always six zero-filled rows in fixed
+         *     order; the services row merges services and service-categories.
+         *     `review_queue` holds the newest 50 non-published records ordered by
+         *     identity `updated_at` then `id`, descending, with the full
+         *     non-published total.
+         *
+         *     Approvals use the Europe/London civil date: active means unrevoked,
+         *     approved on or before today and not expired; `next_expiry` is the
+         *     earliest non-null `expires_on` among active approvals; `expiring`
+         *     lists every active approval expiring from today through today + 14
+         *     days, ordered by `days_left` then id. Record kinds are
+         *     `Project approval` and `Proof approval`. Media counts live rows by
+         *     visibility. Admin blocks never include enquiry contents or contacts,
+         *     storage keys or URLs, or audit changes, IP addresses or user agents.
+         *     Invite emails and audit summary/actor are Admin-only and match the
+         *     existing Admin endpoints. Responses carry `Cache-Control: no-store`,
+         *     `X-Robots-Tag: noindex` and `X-Request-ID`.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Activity window in days. Applies only to the activity block. */
+                    window_days?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Dashboard summary for the caller's role. */
+                200: {
+                    headers: {
+                        "Cache-Control"?: string;
+                        "X-Robots-Tag"?: string;
+                        "X-Request-ID"?: string;
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        /**
+                         * @example {
+                         *       "generated_at": "2026-12-15T12:00:00Z",
+                         *       "window_days": 30,
+                         *       "content": {
+                         *         "pipeline": {
+                         *           "draft": 10,
+                         *           "in_review": 1,
+                         *           "unpublished_changes": 2,
+                         *           "published": 4,
+                         *           "total": 17
+                         *         },
+                         *         "by_section": [
+                         *           {
+                         *             "id": "sections",
+                         *             "label": "Page sections",
+                         *             "section": "Page section",
+                         *             "href": "/sections",
+                         *             "total": 10,
+                         *             "to_review": 8
+                         *           },
+                         *           {
+                         *             "id": "services",
+                         *             "label": "Services",
+                         *             "section": "Service",
+                         *             "href": "/services",
+                         *             "total": 4,
+                         *             "to_review": 3
+                         *           },
+                         *           {
+                         *             "id": "projects",
+                         *             "label": "Projects",
+                         *             "section": "Project",
+                         *             "href": "/projects",
+                         *             "total": 2,
+                         *             "to_review": 1
+                         *           },
+                         *           {
+                         *             "id": "proof-items",
+                         *             "label": "Proof items",
+                         *             "section": "Proof item",
+                         *             "href": "/proof-items",
+                         *             "total": 0,
+                         *             "to_review": 0
+                         *           },
+                         *           {
+                         *             "id": "faqs",
+                         *             "label": "FAQs",
+                         *             "section": "FAQ",
+                         *             "href": "/faqs",
+                         *             "total": 1,
+                         *             "to_review": 1
+                         *           },
+                         *           {
+                         *             "id": "legal-pages",
+                         *             "label": "Legal pages",
+                         *             "section": "Legal page",
+                         *             "href": "/legal-pages",
+                         *             "total": 0,
+                         *             "to_review": 0
+                         *           }
+                         *         ],
+                         *         "review_queue": {
+                         *           "total": 13,
+                         *           "items": [
+                         *             {
+                         *               "id": "00000000-0000-7000-8000-000000000001",
+                         *               "title": "Hero",
+                         *               "collection": "page-sections",
+                         *               "href": "/sections",
+                         *               "status": "draft",
+                         *               "section": "Page section",
+                         *               "owner": "Jane Doe",
+                         *               "updated_at": "2026-12-15T11:00:00Z"
+                         *             }
+                         *           ]
+                         *         }
+                         *       },
+                         *       "approvals": {
+                         *         "active": 2,
+                         *         "next_expiry": "2026-12-20",
+                         *         "expiring": [
+                         *           {
+                         *             "id": "00000000-0000-7000-8000-000000000002",
+                         *             "record_title": "Acme rebrand",
+                         *             "record_kind": "Project approval",
+                         *             "href": "/projects/00000000-0000-7000-8000-000000000003",
+                         *             "expires_on": "2026-12-20",
+                         *             "days_left": 5
+                         *           }
+                         *         ]
+                         *       },
+                         *       "media": {
+                         *         "total": 8,
+                         *         "private": 3
+                         *       },
+                         *       "enquiries": {
+                         *         "total": 10,
+                         *         "new": 4,
+                         *         "in_progress": 2,
+                         *         "closed": 4,
+                         *         "oldest_unanswered_days": 9
+                         *       },
+                         *       "staff": {
+                         *         "active": 4,
+                         *         "mfa_enrolled": 3,
+                         *         "pending_invites": [
+                         *           {
+                         *             "id": "00000000-0000-7000-8000-000000000004",
+                         *             "name": "Sam Reed",
+                         *             "email": "sam@example.com",
+                         *             "role": "Editor",
+                         *             "expires_at": "2026-12-20T12:00:00Z"
+                         *           }
+                         *         ]
+                         *       },
+                         *       "activity": {
+                         *         "publishes": 12,
+                         *         "edits": 31,
+                         *         "contributors": 3,
+                         *         "last_change_at": "2026-12-15T11:30:00Z"
+                         *       },
+                         *       "recent_activity": [
+                         *         {
+                         *           "id": "00000000-0000-7000-8000-000000000005",
+                         *           "summary": "Published About",
+                         *           "actor": "Jane Doe",
+                         *           "created_at": "2026-12-15T11:30:00Z"
+                         *         }
+                         *       ]
+                         *     }
+                         */
+                        "application/json": components["schemas"]["DashboardSummary"];
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                422: components["responses"]["Validation"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/preview/{collection}/{id}": {
         parameters: {
             query?: never;
@@ -3056,6 +3265,123 @@ export interface components {
         AuditList: {
             items: components["schemas"]["AuditEntry"][];
             next_cursor: string | null;
+        };
+        DashboardSummary: {
+            /**
+             * Format: date-time
+             * @description UTC generation instant in ISO-8601 Z form.
+             */
+            generated_at: string;
+            window_days: number;
+            content: components["schemas"]["DashboardContent"];
+            approvals: components["schemas"]["DashboardApprovals"];
+            media: components["schemas"]["DashboardMedia"];
+            /** @description Admin only; null for Editors. */
+            enquiries: components["schemas"]["DashboardEnquiries"] | null;
+            /** @description Admin only; null for Editors. */
+            staff: components["schemas"]["DashboardStaff"] | null;
+            /** @description Admin only; null for Editors. */
+            activity: components["schemas"]["DashboardActivity"] | null;
+            /** @description Admin only; null for Editors. */
+            recent_activity: components["schemas"]["DashboardRecentActivity"][] | null;
+        };
+        DashboardPipeline: {
+            draft: number;
+            in_review: number;
+            unpublished_changes: number;
+            published: number;
+            total: number;
+        };
+        DashboardSectionRow: {
+            /** @enum {string} */
+            id: "sections" | "services" | "projects" | "proof-items" | "faqs" | "legal-pages";
+            label: string;
+            /** @description Singular screen label for the section. */
+            section: string;
+            href: string;
+            total: number;
+            to_review: number;
+        };
+        DashboardReviewQueueItem: {
+            /** Format: uuid */
+            id: string;
+            title: string;
+            /** @enum {string} */
+            collection: "page-sections" | "services" | "service-categories" | "projects" | "proof-items" | "faqs" | "legal-pages";
+            href: string;
+            /** @enum {string} */
+            status: "draft" | "in_review";
+            section: string;
+            owner: string | null;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        DashboardReviewQueue: {
+            total: number;
+            items: components["schemas"]["DashboardReviewQueueItem"][];
+        };
+        DashboardContent: {
+            pipeline: components["schemas"]["DashboardPipeline"];
+            by_section: components["schemas"]["DashboardSectionRow"][];
+            review_queue: components["schemas"]["DashboardReviewQueue"];
+        };
+        DashboardExpiringApproval: {
+            /** Format: uuid */
+            id: string;
+            record_title: string;
+            /** @enum {string} */
+            record_kind: "Project approval" | "Proof approval";
+            href: string;
+            /** Format: date */
+            expires_on: string;
+            days_left: number;
+        };
+        DashboardApprovals: {
+            active: number;
+            /** Format: date */
+            next_expiry: string | null;
+            expiring: components["schemas"]["DashboardExpiringApproval"][];
+        };
+        DashboardMedia: {
+            total: number;
+            private: number;
+        };
+        DashboardEnquiries: {
+            total: number;
+            new: number;
+            in_progress: number;
+            closed: number;
+            oldest_unanswered_days: number | null;
+        };
+        DashboardPendingInvite: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** Format: email */
+            email: string;
+            role: components["schemas"]["UserRole"];
+            /** Format: date-time */
+            expires_at: string;
+        };
+        DashboardStaff: {
+            active: number;
+            mfa_enrolled: number;
+            pending_invites: components["schemas"]["DashboardPendingInvite"][];
+        };
+        DashboardActivity: {
+            publishes: number;
+            edits: number;
+            contributors: number;
+            /** Format: date-time */
+            last_change_at: string | null;
+        };
+        DashboardRecentActivity: {
+            /** Format: uuid */
+            id: string;
+            summary: string;
+            actor: string | null;
+            /** Format: date-time */
+            created_at: string;
         };
         ActionLink: {
             label: string;
