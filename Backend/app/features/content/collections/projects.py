@@ -19,6 +19,12 @@ from sqlalchemy import Select, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import APIError
+from app.db.models import (
+    Project,
+    ProjectMedia,
+    ProjectVersion,
+    ServiceCategory,
+)
 from app.features.approvals.service import require_active_approval
 from app.features.content.collections.base import (
     BaseAdapter,
@@ -33,12 +39,6 @@ from app.features.content.schemas import (
     Collection,
     ProjectData,
     ProjectMediaInput,
-)
-from app.models import (
-    Project,
-    ProjectMedia,
-    ProjectVersion,
-    ServiceCategory,
 )
 
 

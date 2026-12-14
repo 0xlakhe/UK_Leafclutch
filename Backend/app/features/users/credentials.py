@@ -17,9 +17,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.adapters.supabase_admin import SupabaseAdminClient, SupabaseAdminError
 from app.core.config import get_settings
 from app.core.errors import APIError
+from app.db.models import EmailOutbox, User
 from app.features.audit.service import record_audit
 from app.features.users.service import get_user
-from app.models import EmailOutbox, User
 
 
 async def send_password_reset(

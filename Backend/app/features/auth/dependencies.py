@@ -19,9 +19,9 @@ from app.core.security import (
     TokenVerificationError,
     VerifiedToken,
 )
+from app.db.models import User
 from app.db.session import get_session
 from app.features.auth.service import load_profile, touch_session
-from app.models import User
 
 bearer_scheme = HTTPBearer(auto_error=False)
 

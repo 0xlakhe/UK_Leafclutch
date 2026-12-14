@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import APIError
 from app.core.pagination import decode_cursor, encode_cursor
+from app.db.models import Enquiry, EnquiryNote, User
 from app.features.enquiries.schemas import (
     EnquiryDetail,
     EnquiryStatus,
@@ -19,7 +20,6 @@ from app.features.enquiries.schemas import (
     EnquiryNote as EnquiryNoteSchema,
 )
 from app.features.users.schemas import UserSummary
-from app.models import Enquiry, EnquiryNote, User
 
 
 def _escape_like(value: str) -> str:

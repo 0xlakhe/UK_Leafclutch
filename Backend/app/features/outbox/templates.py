@@ -12,7 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from html import escape
 
-from app.models import Enquiry
+from app.db.models import Enquiry
 
 VISITOR_SUBJECT = "We received your enquiry"
 INTERNAL_SUBJECT_PREFIX = "New enquiry"

@@ -9,10 +9,10 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.db.models import Enquiry, User
 from app.features.audit.service import record_audit
 from app.features.enquiries.queries import _filtered_query
 from app.features.enquiries.schemas import EnquiryStatus
-from app.models import Enquiry, User
 
 CSV_COLUMNS = (
     "id",

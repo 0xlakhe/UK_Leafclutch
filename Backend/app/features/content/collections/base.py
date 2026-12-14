@@ -20,12 +20,12 @@ from sqlalchemy import Select, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import APIError
+from app.db.models import (
+    Media,
+)
 from app.features.content.schemas import (
     Collection,
     ContentStatus,
-)
-from app.models import (
-    Media,
 )
 
 

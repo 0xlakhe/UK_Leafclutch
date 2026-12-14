@@ -17,6 +17,7 @@ from fastapi import APIRouter, Depends, Path, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.supabase_admin import SupabaseAdminClient
+from app.db.models import User
 from app.db.session import get_session
 from app.features.auth.dependencies import get_supabase_admin_client, require_admin
 from app.features.auth.schemas import Accepted, InvitePublic
@@ -35,7 +36,6 @@ from app.features.users.schemas import (
     UserPatch,
 )
 from app.features.users.service import get_user, list_users, update_user
-from app.models import User
 
 router = APIRouter(prefix="/api/v1/admin/users", tags=["Admin users"])
 

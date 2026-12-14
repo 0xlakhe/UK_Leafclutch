@@ -18,6 +18,10 @@ from sqlalchemy import Select, case, func, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import APIError
+from app.db.models import (
+    LegalPage,
+    LegalPageVersion,
+)
 from app.features.content.collections.base import (
     BaseAdapter,
     _as_date,
@@ -28,10 +32,6 @@ from app.features.content.collections.base import (
 from app.features.content.schemas import (
     Collection,
     LegalPageData,
-)
-from app.models import (
-    LegalPage,
-    LegalPageVersion,
 )
 
 

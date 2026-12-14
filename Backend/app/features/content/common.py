@@ -17,6 +17,7 @@ from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import APIError
+from app.db.models import User
 from app.features.approvals.service import load_approval_summaries
 from app.features.content.collections.base import CollectionAdapter
 from app.features.content.schemas import (
@@ -29,7 +30,6 @@ from app.features.content.schemas import (
     ContentVersionSummary,
     UserSummary,
 )
-from app.models import User
 
 
 def _now() -> datetime:

@@ -22,6 +22,16 @@ from sqlalchemy import and_, case, func, literal, or_, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.time import utc_now
+from app.db.models import (
+    Approval,
+    AuditLog,
+    Enquiry,
+    Invite,
+    Media,
+    ProjectVersion,
+    ProofItemVersion,
+    User,
+)
 from app.features.approvals.policy import LONDON
 from app.features.audit.service import audit_cutoff
 from app.features.content.collections.registry import list_collection_adapters
@@ -40,16 +50,6 @@ from app.features.dashboard.schemas import (
     StaffSection,
 )
 from app.features.enquiries.schemas import EnquiryStatus
-from app.models import (
-    Approval,
-    AuditLog,
-    Enquiry,
-    Invite,
-    Media,
-    ProjectVersion,
-    ProofItemVersion,
-    User,
-)
 
 EXPIRY_WINDOW_DAYS = 30
 INVITE_EXPIRY_WINDOW = timedelta(hours=48)

@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import UTC, date, datetime
 from zoneinfo import ZoneInfo
 
-from app.models import Approval
+from app.db.models import Approval
 
 LONDON = ZoneInfo("Europe/London")
 PROJECT_SUBJECT = "project_version_id"

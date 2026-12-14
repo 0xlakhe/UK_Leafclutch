@@ -17,7 +17,7 @@ from sqlalchemy import and_, delete, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.time import utc_now
-from app.models import EmailOutbox
+from app.db.models import EmailOutbox
 
 OUTBOX_LINK_KINDS = ("staff_invite", "staff_password_reset")
 OUTBOX_LINK_RETENTION_HOURS = 24

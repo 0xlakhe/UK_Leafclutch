@@ -17,6 +17,10 @@ from pydantic import ValidationError
 from sqlalchemy import Select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.db.models import (
+    SiteSettings,
+    SiteSettingVersion,
+)
 from app.features.content.collections.base import (
     BaseAdapter,
     _invalid_stored,
@@ -31,10 +35,6 @@ from app.features.content.payloads import (
 from app.features.content.schemas import (
     Collection,
     SiteSettingsData,
-)
-from app.models import (
-    SiteSettings,
-    SiteSettingVersion,
 )
 
 

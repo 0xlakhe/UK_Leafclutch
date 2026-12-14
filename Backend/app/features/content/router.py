@@ -15,6 +15,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Header, Path, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.db.models import User
 from app.db.session import get_session
 from app.features.auth.dependencies import require_admin, require_staff
 from app.features.content import approvals, drafting, publishing, queries
@@ -34,7 +35,6 @@ from app.features.content.schemas import (
     PublishRequest,
     RollbackRequest,
 )
-from app.models import User
 
 router = APIRouter(prefix="/api/v1/admin", tags=["Admin content"])
 

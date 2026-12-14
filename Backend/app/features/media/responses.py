@@ -8,9 +8,9 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.db.models import Media, User
 from app.features.media.schemas import MediaOut, Visibility
 from app.features.users.schemas import UserSummary
-from app.models import Media, User
 
 
 def _media_response(media: Media, uploader: UserSummary | None) -> MediaOut:

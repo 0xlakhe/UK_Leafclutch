@@ -18,6 +18,10 @@ from sqlalchemy import Select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import APIError
+from app.db.models import (
+    PageSection,
+    PageSectionVersion,
+)
 from app.features.content.collections.base import (
     BaseAdapter,
     _needle,
@@ -28,10 +32,6 @@ from app.features.content.payloads import (
 from app.features.content.schemas import (
     Collection,
     PageSectionData,
-)
-from app.models import (
-    PageSection,
-    PageSectionVersion,
 )
 
 

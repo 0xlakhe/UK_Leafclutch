@@ -11,12 +11,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
 from app.core.errors import APIError
+from app.db.models import Media
 from app.features.media.storage import (
     ObjectInfo,
     StorageAdapter,
     StorageUnavailableError,
 )
-from app.models import Media
 
 logger = logging.getLogger(__name__)
 

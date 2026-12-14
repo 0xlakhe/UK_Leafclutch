@@ -16,6 +16,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import APIError
+from app.db.models import User
 from app.features.audit.service import record_audit
 from app.features.content.collections.base import CollectionAdapter
 from app.features.content.common import (
@@ -36,7 +37,6 @@ from app.features.content.schemas import (
     ContentVersion,
     UserSummary,
 )
-from app.models import User
 
 
 async def create_content(

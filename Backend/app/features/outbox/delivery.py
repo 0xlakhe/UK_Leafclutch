@@ -11,13 +11,13 @@ from sqlalchemy import and_, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.observability import capture_permanent_outbox_failure
+from app.db.models import EmailOutbox
 from app.features.outbox.sender import (
     DeliveryReport,
     EmailDeliveryError,
     EmailMessage,
     EmailSender,
 )
-from app.models import EmailOutbox
 
 logger = logging.getLogger(__name__)
 

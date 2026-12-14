@@ -17,6 +17,10 @@ from pydantic import ValidationError
 from sqlalchemy import Select, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.db.models import (
+    FAQ,
+    FAQVersion,
+)
 from app.features.content.collections.base import (
     BaseAdapter,
     _invalid_stored,
@@ -26,10 +30,6 @@ from app.features.content.collections.base import (
 from app.features.content.schemas import (
     Collection,
     FaqData,
-)
-from app.models import (
-    FAQ,
-    FAQVersion,
 )
 
 

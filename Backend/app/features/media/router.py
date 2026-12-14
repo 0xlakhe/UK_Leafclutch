@@ -15,6 +15,7 @@ from fastapi import APIRouter, Depends, Path, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings, get_settings
+from app.db.models import User
 from app.db.session import get_session
 from app.features.auth.dependencies import require_admin, require_staff
 from app.features.media import manage, queries, upload
@@ -30,7 +31,6 @@ from app.features.media.schemas import (
     Visibility,
 )
 from app.features.media.storage import StorageAdapter
-from app.models import User
 
 router = APIRouter(prefix="/api/v1/admin/media", tags=["Admin media"])
 

@@ -8,13 +8,13 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
+from app.db.models import EmailOutbox, Enquiry
 from app.features.outbox.sender import OutboxConfigurationError
 from app.features.outbox.templates import (
     RenderedEmail,
     render_internal_alert,
     render_visitor_confirmation,
 )
-from app.models import EmailOutbox, Enquiry
 
 
 def _now() -> datetime:

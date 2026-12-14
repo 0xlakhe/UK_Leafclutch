@@ -12,11 +12,11 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.db.models import User
 from app.db.session import get_session
 from app.features.auth.dependencies import require_staff
 from app.features.dashboard.schemas import Dashboard
 from app.features.dashboard.service import get_dashboard
-from app.models import User
 
 router = APIRouter(prefix="/api/v1/admin/dashboard", tags=["Admin dashboard"])
 

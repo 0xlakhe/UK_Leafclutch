@@ -6,9 +6,9 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.db.models import User
 from app.features.audit.service import record_audit
 from app.features.enquiries.queries import _locked_enquiry
-from app.models import User
 
 
 async def delete_enquiry(

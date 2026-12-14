@@ -10,6 +10,7 @@ import pytest
 from sqlalchemy import text
 
 from app.db.ids import uuid7
+from app.db.models import Enquiry
 from app.features.enquiries.turnstile import (
     CloudflareTurnstileVerifier,
     TurnstileUnavailable,
@@ -24,7 +25,6 @@ from app.features.outbox.templates import (
     render_internal_alert,
     render_visitor_confirmation,
 )
-from app.models import Enquiry
 from tests.enquiry_helpers import (
     create_enquiry,
     create_outbox,

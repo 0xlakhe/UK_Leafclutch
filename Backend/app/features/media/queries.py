@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import APIError
 from app.core.pagination import decode_cursor, encode_cursor
+from app.db.models import Media
 from app.features.media.responses import (
     _media_response,
     _uploader_map,
@@ -17,7 +18,6 @@ from app.features.media.responses import (
 )
 from app.features.media.schemas import MediaList, MediaOut, SignedUrl, Visibility
 from app.features.media.storage import StorageAdapter, StorageUnavailableError
-from app.models import Media
 
 
 async def get_signed_url(

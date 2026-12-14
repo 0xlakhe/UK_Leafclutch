@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.supabase_admin import SupabaseAdminClient
 from app.core.security import VerifiedToken
+from app.db.models import User
 from app.db.session import get_session
 from app.features.audit.service import record_audit
 from app.features.auth.dependencies import (
@@ -34,7 +35,6 @@ from app.features.auth.service import (
     register_sign_in,
     touch_session,
 )
-from app.models import User
 
 router = APIRouter(prefix="/api/v1/auth", tags=["Auth"])
 

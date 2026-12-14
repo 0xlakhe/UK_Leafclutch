@@ -14,6 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import APIError
+from app.db.models import User
 from app.features.audit.service import record_audit
 from app.features.content.collections.base import CollectionAdapter
 from app.features.content.common import (
@@ -32,7 +33,6 @@ from app.features.content.schemas import (
     ContentItemList,
     OrderItem,
 )
-from app.models import User
 
 
 async def publish_content(

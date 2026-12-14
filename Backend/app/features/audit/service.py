@@ -23,9 +23,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.pagination import decode_cursor, encode_cursor
 from app.core.time import months_before, utc_now
+from app.db.models import AuditLog, User
 from app.features.audit.schemas import AuditEntry
 from app.features.users.schemas import UserSummary
-from app.models import AuditLog, User
 
 AUDIT_RETENTION_MONTHS = 12
 _REDACTED = "[Filtered]"

@@ -9,9 +9,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
 from app.core.errors import APIError
+from app.db.models import Media
 from app.features.media.storage import StorageAdapter
 from app.features.media.storage_ops import _bucket_for
-from app.models import Media
 
 REPAIR_CONSISTENT = "consistent"
 REPAIR_OTHER_COPY_REMOVED = "other_copy_removed"

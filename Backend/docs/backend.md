@@ -89,8 +89,7 @@ The application is feature-first. A feature package owns its router, Pydantic sc
 app/
 ├── main.py
 ├── core/              # config, errors, security, pagination, time, middleware, validation
-├── db/                # session, IDs, public-read SQL
-├── models/            # shared SQLAlchemy tables
+├── db/                # session, IDs, public-read SQL, models/
 ├── adapters/          # external providers (Supabase Admin)
 └── features/
     ├── auth/          # router, schemas, service, invite acceptance, dependencies
@@ -106,7 +105,7 @@ app/
     └── health/        # router
 ```
 
-`content/collections/` holds one adapter per collection (`pages`, `services`, `categories`, `projects`, `proof_items`, `products`, `faqs`, `legal_pages`, `site_settings`) behind the `CollectionAdapter` seam. `app/models/` is the only shared persistence package; moving models into features would create circular imports around the shared foreign keys.
+`content/collections/` holds one adapter per collection (`pages`, `services`, `categories`, `projects`, `proof_items`, `products`, `faqs`, `legal_pages`, `site_settings`) behind the `CollectionAdapter` seam. `app/db/models/` is the only shared persistence package; moving models into features would create circular imports around the shared foreign keys.
 
 ### Environments and topology
 

@@ -18,6 +18,14 @@ from sqlalchemy import Select, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import APIError
+from app.db.models import (
+    Project,
+    ProjectVersion,
+    Service,
+    ServiceCategory,
+    ServiceCategoryVersion,
+    ServiceVersion,
+)
 from app.features.content.collections.base import (
     BaseAdapter,
     _invalid_stored,
@@ -27,14 +35,6 @@ from app.features.content.collections.base import (
 from app.features.content.schemas import (
     Collection,
     ServiceCategoryData,
-)
-from app.models import (
-    Project,
-    ProjectVersion,
-    Service,
-    ServiceCategory,
-    ServiceCategoryVersion,
-    ServiceVersion,
 )
 
 

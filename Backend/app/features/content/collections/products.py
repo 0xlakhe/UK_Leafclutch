@@ -18,6 +18,10 @@ from sqlalchemy import Select, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import APIError
+from app.db.models import (
+    Product,
+    ProductVersion,
+)
 from app.features.content.collections.base import (
     BaseAdapter,
     _as_uuid_or_none,
@@ -29,10 +33,6 @@ from app.features.content.collections.base import (
 from app.features.content.schemas import (
     Collection,
     ProductData,
-)
-from app.models import (
-    Product,
-    ProductVersion,
 )
 
 

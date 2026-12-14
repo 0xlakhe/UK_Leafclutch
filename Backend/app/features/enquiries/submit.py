@@ -16,11 +16,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_settings
 from app.core.errors import APIError
 from app.core.rate_limit import RateLimiter, denied_headers, rate_limit_headers
+from app.db.models import Enquiry, LegalPage, LegalPageVersion, Service, ServiceVersion
 from app.features.enquiries.schemas import EnquiryCreate, EnquiryCreated
 from app.features.enquiries.turnstile import TurnstileUnavailable, TurnstileVerifier
 from app.features.outbox.enqueue import enqueue_enquiry_emails
 from app.features.outbox.sender import OutboxConfigurationError
-from app.models import Enquiry, LegalPage, LegalPageVersion, Service, ServiceVersion
 
 logger = logging.getLogger(__name__)
 

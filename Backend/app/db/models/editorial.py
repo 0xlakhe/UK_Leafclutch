@@ -21,7 +21,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
 from app.db.ids import uuid7
-from app.models.common import (
+from app.db.models.common import (
     IdentityMixin,
     OrderedIdentityMixin,
     VersionMixin,

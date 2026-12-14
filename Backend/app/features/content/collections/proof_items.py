@@ -20,6 +20,10 @@ from sqlalchemy import cast as sql_cast
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import APIError
+from app.db.models import (
+    ProofItem,
+    ProofItemVersion,
+)
 from app.features.approvals.service import require_active_approval
 from app.features.content.collections.base import (
     BaseAdapter,
@@ -34,10 +38,6 @@ from app.features.content.payloads import (
 from app.features.content.schemas import (
     Collection,
     ProofItemData,
-)
-from app.models import (
-    ProofItem,
-    ProofItemVersion,
 )
 
 

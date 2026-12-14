@@ -8,6 +8,7 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import APIError
+from app.db.models import EnquiryNote, User
 from app.features.audit.service import record_audit
 from app.features.enquiries.queries import (
     _detail,
@@ -22,7 +23,6 @@ from app.features.enquiries.schemas import (
 from app.features.enquiries.schemas import (
     EnquiryNote as EnquiryNoteSchema,
 )
-from app.models import EnquiryNote, User
 
 
 async def update_enquiry(

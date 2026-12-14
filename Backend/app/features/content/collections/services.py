@@ -19,6 +19,11 @@ from sqlalchemy import Select, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import APIError
+from app.db.models import (
+    Service,
+    ServiceCategory,
+    ServiceVersion,
+)
 from app.features.content.collections.base import (
     BaseAdapter,
     _as_uuid,
@@ -30,11 +35,6 @@ from app.features.content.collections.base import (
 from app.features.content.schemas import (
     Collection,
     ServiceData,
-)
-from app.models import (
-    Service,
-    ServiceCategory,
-    ServiceVersion,
 )
 
 

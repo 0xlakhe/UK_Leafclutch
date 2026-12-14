@@ -10,9 +10,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import APIError
 from app.core.security import VerifiedToken
+from app.db.models import User
 from app.features.audit.service import record_audit
 from app.features.auth.schemas import AuthSessionResponse, AuthUser, SessionInfo
-from app.models import User
 
 IDLE_TIMEOUT = timedelta(hours=12)
 
