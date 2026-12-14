@@ -31,7 +31,7 @@ describe("service coverage", () => {
     const expected = contractOperations();
     const covered = Object.keys(serviceCoverage);
 
-    expect(expected).toHaveLength(53);
+    expect(expected).toHaveLength(52);
     expect(new Set(covered)).toEqual(new Set(expected));
     expect(covered).toHaveLength(new Set(covered).size);
   });

@@ -2,7 +2,6 @@ export * from "./admin-content";
 export * from "./admin-enquiries";
 export * from "./approvals";
 export * from "./audit";
-export * from "./dashboard";
 export * from "./auth";
 export * from "./health";
 export * from "./media";
@@ -41,7 +40,6 @@ import {
   revokeApproval,
 } from "./approvals";
 import { listAudit } from "./audit";
-import { getDashboard } from "./dashboard";
 import {
   acceptInvite,
   auditAuthEvent,
@@ -138,6 +136,5 @@ export const serviceCoverage = {
   "POST /api/v1/admin/users/{id}/password-reset": requestPasswordReset,
   "POST /api/v1/admin/users/{id}/mfa/reset": resetUserMfa,
   "GET /api/v1/admin/audit": listAudit,
-  "GET /api/v1/admin/dashboard": getDashboard,
   "GET /api/v1/admin/preview/{collection}/{id}": getPreview,
 } as const;

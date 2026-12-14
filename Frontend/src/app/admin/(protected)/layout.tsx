@@ -45,7 +45,7 @@ export default async function ProtectedAdminLayout({
     );
   }
 
-  const { profile } = access;
+  const { profile, session } = access;
 
   return (
     <div className="min-h-screen">
@@ -54,15 +54,15 @@ export default async function ProtectedAdminLayout({
           <div>
             <Link
               href="/admin"
-              className="text-sm font-semibold tracking-tight underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 hover:underline"
+              className="text-sm font-medium uppercase tracking-[0.18em] text-muted focus-visible:outline-2 focus-visible:outline-offset-2"
             >
               Leafclutch UK admin
             </Link>
-            <p className="mt-0.5 text-sm text-muted">
-              {profile.name},{" "}
-              <span className="font-medium text-foreground">
-                {profile.role}
-              </span>
+            <p className="mt-1 text-sm">
+              {profile.name} <span className="text-muted">·</span>{" "}
+              <span className="font-medium">{profile.role}</span>{" "}
+              <span className="text-muted">·</span>{" "}
+              <span className="font-mono text-xs">{session.aal}</span>
             </p>
           </div>
           <form action={signOutAction}>
@@ -73,8 +73,10 @@ export default async function ProtectedAdminLayout({
 
       <div className="mx-auto grid w-full max-w-7xl gap-6 px-4 py-6 sm:px-6 lg:grid-cols-[16rem_minmax(0,1fr)] lg:py-10">
         <aside aria-label="Admin navigation" className="lg:sticky lg:top-6 lg:self-start">
-          <AdminNav role={profile.role} />
-          <p className="mt-4 px-3 text-xs leading-5 text-muted">
+          <div className="rounded-xl border border-border bg-card p-2">
+            <AdminNav role={profile.role} />
+          </div>
+          <p className="mt-3 px-2 text-xs text-muted">
             Hidden controls are not a security boundary. FastAPI checks the role
             and aal2 on every request.
           </p>

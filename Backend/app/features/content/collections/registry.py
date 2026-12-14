@@ -32,11 +32,6 @@ _register(LegalPageAdapter())
 _register(SiteSettingsAdapter())
 
 
-def list_collection_adapters() -> tuple[CollectionAdapter, ...]:
-    """All registered adapters in registration (registry) order."""
-    return tuple(_ADAPTERS.values())
-
-
 def get_collection_adapter(collection: str) -> CollectionAdapter:
     adapter = _ADAPTERS.get(collection)
     if adapter is None:

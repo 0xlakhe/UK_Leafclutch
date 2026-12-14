@@ -17,7 +17,6 @@ app/
     ├── outbox/        # email templates, enqueue, sender, delivery, link retention
     ├── approvals/     # client approval policy and lifecycle
     ├── audit/         # append-only audit write, read and retention
-    ├── dashboard/     # admin aggregate read
     └── health/        # liveness and readiness
 ```
 
