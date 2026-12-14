@@ -205,7 +205,7 @@ function AttentionBand({
                 <Link
                   key={item.href}
                   href={item.href}
-                  className="inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4 decoration-background/40 hover:decoration-background dark:decoration-foreground/40 dark:hover:decoration-foreground"
+                  className="inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4 decoration-background/40 hover:decoration-background focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-background dark:decoration-foreground/40 dark:hover:decoration-foreground dark:focus-visible:outline-foreground"
                 >
                   {item.action}
                 </Link>
@@ -253,7 +253,7 @@ function AttentionBand({
                     ? `${item.count} ${item.label}. ${item.action}.`
                     : `All clear. ${item.label}. ${item.action}.`
                 }
-                className="group flex flex-col justify-between gap-8 bg-foreground p-5 hover:bg-stone-800 focus-visible:outline-2 focus-visible:outline-offset-[-4px] sm:p-6 dark:bg-border dark:hover:bg-stone-700"
+                className="group flex flex-col justify-between gap-8 bg-foreground p-5 hover:bg-stone-800 focus-visible:outline-2 focus-visible:outline-offset-[-4px] focus-visible:outline-background sm:p-6 dark:bg-border dark:hover:bg-stone-700 dark:focus-visible:outline-foreground"
               >
                 {body}
               </Link>
