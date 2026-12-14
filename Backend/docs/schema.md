@@ -325,22 +325,22 @@ erDiagram
 
 #### `media`
 
-| Column                | Type                         | NULL | Default         | References   |
-| --------------------- | ---------------------------- | ---- | --------------- | ------------- |
-| `id`                | `UUID`                     | no   | `app uuid7()` | —            |
-| `bucket`            | `TEXT`                     | no   | `—`          | —            |
-| `object_key`        | `TEXT`                     | no   | `—`          | —            |
-| `original_filename` | `TEXT`                     | no   | `—`          | —            |
-| `mime_type`         | `TEXT`                     | no   | `—`          | —            |
-| `byte_size`         | `BIGINT`                   | no   | `—`          | —            |
-| `width`             | `INTEGER`                  | yes  | `—`          | —            |
-| `height`            | `INTEGER`                  | yes  | `—`          | —            |
-| `checksum`          | `TEXT`                     | no   | `—`          | —            |
-| `alt_text`          | `TEXT`                     | yes  | `—`          | —            |
-| `visibility`        | `VARCHAR(20)`              | no   | `—`          | —            |
-| `uploader_user_id`  | `UUID`                     | yes  | `—`          | users.id      |
-| `created_at`        | `TIMESTAMP WITH TIME ZONE` | no   | `now()`       | —            |
-| `deleted_at`        | `TIMESTAMP WITH TIME ZONE` | yes  | `—`          | —            |
+| Column                | Type                         | NULL | Default         | References |
+| --------------------- | ---------------------------- | ---- | --------------- | ---------- |
+| `id`                | `UUID`                     | no   | `app uuid7()` | —         |
+| `bucket`            | `TEXT`                     | no   | `—`          | —         |
+| `object_key`        | `TEXT`                     | no   | `—`          | —         |
+| `original_filename` | `TEXT`                     | no   | `—`          | —         |
+| `mime_type`         | `TEXT`                     | no   | `—`          | —         |
+| `byte_size`         | `BIGINT`                   | no   | `—`          | —         |
+| `width`             | `INTEGER`                  | yes  | `—`          | —         |
+| `height`            | `INTEGER`                  | yes  | `—`          | —         |
+| `checksum`          | `TEXT`                     | no   | `—`          | —         |
+| `alt_text`          | `TEXT`                     | yes  | `—`          | —         |
+| `visibility`        | `VARCHAR(20)`              | no   | `—`          | —         |
+| `uploader_user_id`  | `UUID`                     | yes  | `—`          | users.id   |
+| `created_at`        | `TIMESTAMP WITH TIME ZONE` | no   | `now()`       | —         |
+| `deleted_at`        | `TIMESTAMP WITH TIME ZONE` | yes  | `—`          | —         |
 
 - CHECK `ck_media_byte_size`: `byte_size >= 0`.
 - CHECK `ck_media_public_image_alt`: `visibility = 'private' OR lower(mime_type) NOT LIKE 'image/%' OR (alt_text IS NOT NULL AND btrim(alt_text) <> '')`.
