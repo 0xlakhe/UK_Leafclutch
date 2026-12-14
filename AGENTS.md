@@ -60,6 +60,7 @@ If tool work has already started without the gate, stop, load the skill, then co
 
 ## Shared standards
 
+- State what the source says — the contract, code, schema or PRD. Where it says nothing about a value, route, label, mapping or behaviour, leave it open, say it is unknown, and ask the owner. Label any inference as an inference and confirm it before it reaches code, docs or a contract.
 - British English. No invented prices, client names, logos, figures, testimonials or certifications.
 - FastAPI is the only database client. The public site reads published content only; Admin/Editor checks happen on the server; enquiries are Admin-only.
 - Secrets live in the environment or a secret manager, never in the repository, browser code or logs.
