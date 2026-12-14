@@ -103,9 +103,10 @@ class _CollectionSpec:
     identity_model: Any
     section: str
     href: str
-    title_kind: Literal["page_section", "proof_kind", "version", "legal_version"]
+    title_kind: Literal["page_section", "proof_kind", "version"]
     version_model: Any | None = None
     title_column: str | None = None
+    fallback_column: str | None = None
 
 
 @dataclass(frozen=True)
@@ -133,6 +134,7 @@ COLLECTION_SPECS: tuple[_CollectionSpec, ...] = (
         title_kind="version",
         version_model=ServiceVersion,
         title_column="title",
+        fallback_column="slug",
     ),
     _CollectionSpec(
         key="service-categories",
@@ -142,6 +144,7 @@ COLLECTION_SPECS: tuple[_CollectionSpec, ...] = (
         title_kind="version",
         version_model=ServiceCategoryVersion,
         title_column="name",
+        fallback_column="slug",
     ),
     _CollectionSpec(
         key="projects",
@@ -151,6 +154,7 @@ COLLECTION_SPECS: tuple[_CollectionSpec, ...] = (
         title_kind="version",
         version_model=ProjectVersion,
         title_column="title",
+        fallback_column="slug",
     ),
     _CollectionSpec(
         key="proof-items",
@@ -173,9 +177,10 @@ COLLECTION_SPECS: tuple[_CollectionSpec, ...] = (
         identity_model=LegalPage,
         section="Legal page",
         href="/legal-pages",
-        title_kind="legal_version",
+        title_kind="version",
         version_model=LegalPageVersion,
         title_column="title",
+        fallback_column="page_key",
     ),
 )
 
@@ -324,8 +329,16 @@ async def _review_queue_items(
             published_version = aliased(version_model)
             draft_title = getattr(draft_version, title_column)
             published_title = getattr(published_version, title_column)
-            if spec.title_kind == "legal_version":
-                raw_title = func.coalesce(draft_title, published_title, model.page_key)
+            # Versionless identities still appear in the non-published queue.
+            # Use the identity key where one exists (services, categories and
+            # projects: slug; legal-pages: page_key); a versionless FAQ has no
+            # non-version identifier and falls back to an empty title.
+            if spec.fallback_column is not None:
+                raw_title = func.coalesce(
+                    draft_title,
+                    published_title,
+                    getattr(model, spec.fallback_column),
+                )
             else:
                 raw_title = func.coalesce(draft_title, published_title)
             query = (

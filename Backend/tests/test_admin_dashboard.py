@@ -24,6 +24,19 @@ from tests.test_admin_users import bearer, staff_headers
 BASE = "/api/v1/admin/dashboard"
 SPEC_PATH = Path(__file__).parents[1] / "docs" / "openapi.yaml"
 LONDON = ZoneInfo("Europe/London")
+# 2026-07-01 23:30 UTC is 2026-07-02 00:30 BST in Europe/London.
+LONDON_DIFFERENT_DAY = date(2026, 7, 2)
+FROZEN_UTC = datetime(2026, 7, 1, 23, 30, tzinfo=UTC)
+
+
+def _freeze_london_today(
+    monkeypatch, day: date = LONDON_DIFFERENT_DAY
+) -> date:
+    assert FROZEN_UTC.date() != day
+    assert FROZEN_UTC.astimezone(LONDON).date() == day
+    monkeypatch.setattr(dashboard_service, "london_today", lambda: day)
+    monkeypatch.setattr(dashboard_service, "utc_now", lambda: FROZEN_UTC)
+    return day
 
 
 async def _hide_seed_content(session: AsyncSession) -> None:
@@ -740,7 +753,7 @@ async def test_dashboard_window_days_default_custom_and_validation(
 
 
 async def test_dashboard_role_scoping_and_editor_queries(
-    api, db_session, keypair
+    api, db_session, keypair, monkeypatch
 ) -> None:
     private_key, _ = keypair
     editor_id, _ = await staff_headers(
@@ -762,6 +775,36 @@ async def test_dashboard_role_scoping_and_editor_queries(
         "X-Role": "Admin",
         "X-Required-Role": "Admin",
     }
+    await _hide_seed_content(db_session)
+    base = datetime(2026, 7, 1, 12, 0, tzinfo=UTC)
+    draft_faq_id, _, _ = await _faq(
+        db_session,
+        draft_question="Editor draft FAQ",
+        updated_at=base + timedelta(minutes=1),
+        updated_by=editor_id,
+    )
+    _, _, _ = await _faq(
+        db_session,
+        draft_question="Editor published FAQ",
+        same_version=True,
+        updated_at=base + timedelta(minutes=2),
+    )
+    project_id, project_version_id, _ = await _project(
+        db_session,
+        draft_title="Editor project",
+        updated_at=base + timedelta(minutes=3),
+    )
+    assert project_version_id is not None
+    evidence_id = await _media(db_session, "private")
+    await _media(db_session, "public")
+    today = _freeze_london_today(monkeypatch)
+    approval_id = await _approval(
+        db_session,
+        evidence_id=evidence_id,
+        approved_on=today - timedelta(days=1),
+        expires_on=today + timedelta(days=5),
+        project_version_id=project_version_id,
+    )
 
     statements: list[str] = []
 
@@ -796,9 +839,103 @@ async def test_dashboard_role_scoping_and_editor_queries(
     assert editor_body["staff"] is None
     assert editor_body["activity"] is None
     assert editor_body["recent_activity"] is None
-    assert editor_body["content"]["pipeline"]["total"] >= 0
-    assert editor_body["approvals"]["expiring"] == []
-    assert editor_body["media"]["total"] >= 0
+    assert editor_body["content"]["pipeline"] == {
+        "draft": 2,
+        "in_review": 0,
+        "unpublished_changes": 0,
+        "published": 1,
+        "total": 3,
+    }
+    assert editor_body["content"]["by_section"] == [
+        {
+            "id": "sections",
+            "label": "Page sections",
+            "section": "Page section",
+            "href": "/sections",
+            "total": 0,
+            "to_review": 0,
+        },
+        {
+            "id": "services",
+            "label": "Services",
+            "section": "Service",
+            "href": "/services",
+            "total": 0,
+            "to_review": 0,
+        },
+        {
+            "id": "projects",
+            "label": "Projects",
+            "section": "Project",
+            "href": "/projects",
+            "total": 1,
+            "to_review": 1,
+        },
+        {
+            "id": "proof-items",
+            "label": "Proof items",
+            "section": "Proof item",
+            "href": "/proof-items",
+            "total": 0,
+            "to_review": 0,
+        },
+        {
+            "id": "faqs",
+            "label": "FAQs",
+            "section": "FAQ",
+            "href": "/faqs",
+            "total": 2,
+            "to_review": 1,
+        },
+        {
+            "id": "legal-pages",
+            "label": "Legal pages",
+            "section": "Legal page",
+            "href": "/legal-pages",
+            "total": 0,
+            "to_review": 0,
+        },
+    ]
+    assert editor_body["content"]["review_queue"] == {
+        "total": 2,
+        "items": [
+            {
+                "id": str(project_id),
+                "title": "Editor project",
+                "collection": "projects",
+                "href": "/projects",
+                "status": "draft",
+                "section": "Project",
+                "owner": None,
+                "updated_at": "2026-07-01T12:03:00Z",
+            },
+            {
+                "id": str(draft_faq_id),
+                "title": "Editor draft FAQ",
+                "collection": "faqs",
+                "href": "/faqs",
+                "status": "draft",
+                "section": "FAQ",
+                "owner": "Test user",
+                "updated_at": "2026-07-01T12:01:00Z",
+            },
+        ],
+    }
+    assert editor_body["approvals"] == {
+        "active": 1,
+        "next_expiry": (today + timedelta(days=5)).isoformat(),
+        "expiring": [
+            {
+                "id": str(approval_id),
+                "record_title": "Editor project",
+                "record_kind": "Project approval",
+                "href": f"/projects/{project_id}",
+                "expires_on": (today + timedelta(days=5)).isoformat(),
+                "days_left": 5,
+            }
+        ],
+    }
+    assert editor_body["media"] == {"total": 2, "private": 1}
 
     for statement in statements:
         assert "from enquiries" not in statement
@@ -1356,8 +1493,139 @@ async def test_dashboard_review_queue_cap_order_and_total(
         assert str(item_id) not in shown
 
 
-async def test_dashboard_approvals_boundaries_and_record_fields(
+async def test_dashboard_review_queue_seeded_versionless_legal_titles(
     api, db_session, keypair
+) -> None:
+    private_key, _ = keypair
+    _, headers = await staff_headers(
+        db_session,
+        private_key,
+        role="Editor",
+        mfa_enrolled_at=datetime.now(UTC),
+    )
+    rows = (
+        await db_session.execute(
+            text(
+                "SELECT id, page_key FROM legal_pages "
+                "WHERE page_key IN ('privacy', 'cookies', 'terms', 'accessibility') "
+                "AND deleted_at IS NULL"
+            )
+        )
+    ).all()
+    assert {row.page_key for row in rows} == {
+        "privacy",
+        "cookies",
+        "terms",
+        "accessibility",
+    }
+
+    response = await api.client.get(BASE, headers=headers)
+    assert response.status_code == 200
+    queue = response.json()["content"]["review_queue"]
+    by_id = {item["id"]: item for item in queue["items"]}
+    for row in rows:
+        item = by_id[str(row.id)]
+        assert item["title"] == row.page_key
+        assert item["collection"] == "legal-pages"
+        assert item["href"] == "/legal-pages"
+        assert item["section"] == "Legal page"
+        assert item["status"] == "draft"
+
+
+async def test_dashboard_review_queue_versionless_identity_fallbacks(
+    api, db_session, keypair
+) -> None:
+    private_key, _ = keypair
+    _, headers = await staff_headers(
+        db_session,
+        private_key,
+        role="Editor",
+        mfa_enrolled_at=datetime.now(UTC),
+    )
+    await _hide_seed_content(db_session)
+    base = datetime(2026, 7, 1, 12, 0, tzinfo=UTC)
+
+    service_id = uuid7()
+    service_slug = f"versionless-service-{service_id.hex}"
+    category_id = uuid7()
+    category_slug = f"versionless-category-{category_id.hex}"
+    project_id = uuid7()
+    project_slug = f"versionless-project-{project_id.hex}"
+    faq_id = uuid7()
+    section_id = uuid7()
+    proof_id = uuid7()
+
+    await db_session.execute(
+        text(
+            "INSERT INTO services (id, slug, updated_at) "
+            "VALUES (:id, :slug, :updated_at)"
+        ),
+        {
+            "id": service_id,
+            "slug": service_slug,
+            "updated_at": base + timedelta(minutes=1),
+        },
+    )
+    await db_session.execute(
+        text(
+            "INSERT INTO service_categories (id, slug, updated_at) "
+            "VALUES (:id, :slug, :updated_at)"
+        ),
+        {
+            "id": category_id,
+            "slug": category_slug,
+            "updated_at": base + timedelta(minutes=2),
+        },
+    )
+    await db_session.execute(
+        text(
+            "INSERT INTO projects (id, slug, updated_at) "
+            "VALUES (:id, :slug, :updated_at)"
+        ),
+        {
+            "id": project_id,
+            "slug": project_slug,
+            "updated_at": base + timedelta(minutes=3),
+        },
+    )
+    await db_session.execute(
+        text("INSERT INTO faqs (id, updated_at) VALUES (:id, :updated_at)"),
+        {"id": faq_id, "updated_at": base + timedelta(minutes=4)},
+    )
+    await db_session.execute(
+        text(
+            "INSERT INTO page_sections (id, section_key, position, updated_at) "
+            "VALUES (:id, 'hero', 1, :updated_at)"
+        ),
+        {"id": section_id, "updated_at": base + timedelta(minutes=5)},
+    )
+    await db_session.execute(
+        text(
+            "INSERT INTO proof_items (id, kind, updated_at) "
+            "VALUES (:id, 'figure', :updated_at)"
+        ),
+        {"id": proof_id, "updated_at": base + timedelta(minutes=6)},
+    )
+
+    response = await api.client.get(BASE, headers=headers)
+    assert response.status_code == 200
+    queue = response.json()["content"]["review_queue"]
+    assert queue["total"] == 6
+    by_id = {item["id"]: item for item in queue["items"]}
+    expected_titles = {
+        str(service_id): service_slug,
+        str(category_id): category_slug,
+        str(project_id): project_slug,
+        str(faq_id): "",
+        str(section_id): "Hero",
+        str(proof_id): "Figure",
+    }
+    for item_id, title in expected_titles.items():
+        assert by_id[item_id]["title"] == title
+
+
+async def test_dashboard_approvals_boundaries_and_record_fields(
+    api, db_session, keypair, monkeypatch
 ) -> None:
     private_key, _ = keypair
     _, headers = await staff_headers(
@@ -1365,7 +1633,9 @@ async def test_dashboard_approvals_boundaries_and_record_fields(
         private_key,
         mfa_enrolled_at=datetime.now(UTC),
     )
-    today = datetime.now(UTC).astimezone(LONDON).date()
+    today = _freeze_london_today(monkeypatch)
+    assert today == date(2026, 7, 2)
+    assert FROZEN_UTC.date() == date(2026, 7, 1)
     evidence_id = await _media(db_session, "private")
 
     project_id, approved_version_id, _ = await _project(
@@ -1482,7 +1752,7 @@ async def test_dashboard_approvals_boundaries_and_record_fields(
 
 
 async def test_dashboard_approvals_next_expiry_is_null_without_dated_active(
-    api, db_session, keypair
+    api, db_session, keypair, monkeypatch
 ) -> None:
     private_key, _ = keypair
     _, headers = await staff_headers(
@@ -1490,7 +1760,7 @@ async def test_dashboard_approvals_next_expiry_is_null_without_dated_active(
         private_key,
         mfa_enrolled_at=datetime.now(UTC),
     )
-    today = datetime.now(UTC).astimezone(LONDON).date()
+    today = _freeze_london_today(monkeypatch)
     evidence_id = await _media(db_session, "private")
     _, version_id, _ = await _project(
         db_session, draft_title="Open ended project"
@@ -1514,7 +1784,7 @@ async def test_dashboard_approvals_next_expiry_is_null_without_dated_active(
 
 
 async def test_dashboard_approvals_expiring_order_and_uncapped(
-    api, db_session, keypair
+    api, db_session, keypair, monkeypatch
 ) -> None:
     private_key, _ = keypair
     _, headers = await staff_headers(
@@ -1522,7 +1792,7 @@ async def test_dashboard_approvals_expiring_order_and_uncapped(
         private_key,
         mfa_enrolled_at=datetime.now(UTC),
     )
-    today = datetime.now(UTC).astimezone(LONDON).date()
+    today = _freeze_london_today(monkeypatch)
     evidence_id = await _media(db_session, "private")
     specs = [
         ("00000000-0000-7000-8000-000000000007", 1),
@@ -2034,6 +2304,13 @@ async def test_dashboard_recent_activity_latest_cutoff_actor_and_privacy(
         summary="Fourth recent summary",
         created_at=fixed_now - timedelta(hours=3),
     )
+    fifth = await create_audit_entry(
+        db_session,
+        action="content.submit",
+        actor_user_id=None,
+        summary="Fifth recent summary",
+        created_at=fixed_now - timedelta(hours=4),
+    )
     boundary = await create_audit_entry(
         db_session,
         action="content.draft",
@@ -2053,6 +2330,7 @@ async def test_dashboard_recent_activity_latest_cutoff_actor_and_privacy(
         (fixed_now - timedelta(hours=2), second),
         (fixed_now - timedelta(hours=2), third),
         (fixed_now - timedelta(hours=3), fourth),
+        (fixed_now - timedelta(hours=4), fifth),
         (cutoff, boundary),
     ]
     expected = sorted(
@@ -2066,16 +2344,18 @@ async def test_dashboard_recent_activity_latest_cutoff_actor_and_privacy(
     recent = response.json()["recent_activity"]
     assert len(recent) == 5
     assert [item["id"] for item in recent] == [
-        str(item_id) for _, item_id in expected
+        str(item_id) for _, item_id in expected[:5]
     ]
+    assert str(boundary) not in {
+        item["id"] for item in recent
+    }
     for item in recent:
         assert set(item) == {"id", "summary", "actor", "created_at"}
     by_id = {item["id"]: item for item in recent}
     assert by_id[str(first)]["actor"] == "Recent Actor"
     assert by_id[str(second)]["actor"] is None
-    assert by_id[str(boundary)]["created_at"] == (
-        cutoff.isoformat().replace("+00:00", "Z")
-    )
+    assert by_id[str(fifth)]["actor"] is None
+    assert str(boundary) not in response.text
     assert str(old) not in response.text
     assert "Too old summary marker" not in response.text
     assert "audit changes marker" not in response.text
