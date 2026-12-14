@@ -27,6 +27,7 @@ describe("admin navigation", () => {
     render(<AdminNav role="Admin" />);
 
     for (const label of [
+      "Today",
       "Content",
       "Media",
       "Approvals",
@@ -46,6 +47,7 @@ describe("admin navigation", () => {
   it("hides Admin-only screens from an Editor", () => {
     render(<AdminNav role="Editor" />);
 
+    expect(screen.getByText("Today")).toBeInTheDocument();
     expect(screen.getByText("Content")).toBeInTheDocument();
     expect(screen.getByText("Media")).toBeInTheDocument();
     expect(screen.queryByText("Approvals")).toBeNull();
