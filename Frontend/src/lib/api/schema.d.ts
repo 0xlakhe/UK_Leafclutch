@@ -3305,6 +3305,14 @@ export interface components {
         DashboardReviewQueueItem: {
             /** Format: uuid */
             id: string;
+            /**
+             * @description Resolved from the draft version, falling back to the published
+             *     version, then to an identity fallback where one exists: `slug` for
+             *     services, service-categories and projects; `page_key` for
+             *     legal-pages (including seeded identities with no version). Page
+             *     sections derive from `section_key` and proof items from `kind`
+             *     without a version. A versionless FAQ returns an empty string.
+             */
             title: string;
             /** @enum {string} */
             collection: "page-sections" | "services" | "service-categories" | "projects" | "proof-items" | "faqs" | "legal-pages";
