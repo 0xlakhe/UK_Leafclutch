@@ -119,6 +119,7 @@ Public reads return published content only. These slices can use seeded publishe
   - Delivered invite/recovery outbox history is removed after 24 hours; delivery history is not retained beyond that.
 - [x] **P6.3 Observability** — Sentry with no default PII, event scrubbing, request-id tags, permanent outbox failures; no DSN is a no-op. Proof: `c26aea7`.
   - Production Sentry project, DSN, issue alert rule, uptime monitor and alert owner remain human setup actions. Optional JSON log shipping is still not configured.
+- [ ] **P6.3b Admin dashboard** — `GET /admin/dashboard`: staff/aal2 aggregate in one call; Admins get content, approvals, media, enquiries, staff and audit sections, Editors get content/approvals/media with the Admin-only sections as JSON null and no Admin-only query. No PII (no enquiry contents or contacts, no audit summary/changes/actor). Implemented with backend and harness tests in this commit; proof SHA to be recorded on merge.
 - [ ] **P6.4 Backups and restore** — documented in `docs/deployment.md` §8, including the owner and procedure. No Supabase restore has been tested; blocked on the London production project.
 - [ ] **P6.5 Deployment** — runbook complete in `docs/deployment.md` §10, including London staging/production, secrets, workers, smoke checks and rollback. No London deployment exists; blocked on infrastructure.
 

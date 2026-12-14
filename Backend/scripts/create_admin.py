@@ -23,8 +23,8 @@ import httpx
 from sqlalchemy import select
 
 from app.core.config import get_settings
+from app.db.models import User
 from app.db.session import SessionLocal
-from app.models import User
 
 MIN_PASSWORD_LENGTH = 12
 

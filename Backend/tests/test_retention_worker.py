@@ -6,9 +6,9 @@ from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import text
 
-from app.services.audit import purge_expired_audit
-from app.services.enquiries import months_before
-from app.services.retention import purge_outbox_links
+from app.core.time import months_before
+from app.features.audit.service import purge_expired_audit
+from app.features.outbox.retention import purge_outbox_links
 from app.workers.retention import run_pass
 from tests.audit_helpers import create_audit_entry
 from tests.conftest import expect_db_error

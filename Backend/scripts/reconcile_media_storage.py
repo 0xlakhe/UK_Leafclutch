@@ -34,15 +34,15 @@ from uuid import UUID
 from sqlalchemy import select
 
 from app.core.config import get_settings
+from app.db.models import Media
 from app.db.session import SessionLocal
-from app.models import Media
-from app.services.media import (
+from app.features.media.reconcile import (
     REPAIR_MISSING,
     REPAIR_OTHER_COPY_REMOVED,
     REPAIR_RESTORED,
     reconcile_media_object,
 )
-from app.services.storage import StorageUnavailableError, SupabaseStorageAdapter
+from app.features.media.storage import StorageUnavailableError, SupabaseStorageAdapter
 
 
 def parse_args() -> argparse.Namespace:

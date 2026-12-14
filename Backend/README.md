@@ -80,9 +80,10 @@ The API, email worker and retention job use `DATABASE_URL` (the `leafclutch_api`
 - `docs/deployment.md`: the self-hosted FastAPI, Supabase, backup/restore and production launch runbook.
 - `docs/security-review.md`: the Phase 1 security review, findings, launch blockers and accepted risks.
 - `docs/research/supabase-auth.md`: the researched Supabase Auth behaviour behind ADR 0007.
-- `app/models/`: all 27 SQLAlchemy tables; `app/models/supabase_auth.py` is a metadata-only stub for Supabase's `auth.users`.
-- `app/schemas/content.py`: strict section/proof JSONB unions and settings JSON models.
-- `app/db/public_reads.py`: canonical approval-aware public project/proof SQL.
+- `app/features/`: feature packages. Each package owns its router, Pydantic schemas, use cases and focused query/adapter modules; `content/collections/` holds one adapter per collection.
+- `app/adapters/`: external provider adapters shared across features (Supabase Admin).
+- `app/core/`, `app/db/`: cross-cutting configuration, errors, security, pagination, time, sessions and public-read SQL.
+- `app/db/models/`: all 27 SQLAlchemy tables; `app/db/models/supabase_auth.py` is a metadata-only stub for Supabase's `auth.users`.
 - `migrations/versions/`: schema/guards, structural identity seeds and the Supabase Auth profile rewrite.
 - `tests/`: health, payload validation, auth (JWKS verifier, session, audit, invites), the Admin audit read, retention, Sentry redaction and real-Postgres invariant proofs.
 

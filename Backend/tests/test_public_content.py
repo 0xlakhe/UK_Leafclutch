@@ -1470,9 +1470,16 @@ async def test_social_image_url_is_null_without_a_supabase_url(
         position=1,
         payload={"section_key": "hero", "headline": "Hero headline"},
     )
+    def settings():
+        return Settings(supabase_url=None, _env_file=None)
+
     monkeypatch.setattr(
-        "app.services.public_content.get_settings",
-        lambda: Settings(supabase_url=None, _env_file=None),
+        "app.features.public_site.helpers.get_settings",
+        settings,
+    )
+    monkeypatch.setattr(
+        "app.features.public_site.loaders.get_settings",
+        settings,
     )
 
     response = await api.client.get("/api/v1/public/landing")

@@ -267,15 +267,17 @@ class ApiHarness:
 
 @pytest_asyncio.fixture
 async def api(db_session: AsyncSession, verifier) -> AsyncIterator[ApiHarness]:
-    from app.api.deps import (
-        get_rate_limiter,
-        get_storage_adapter,
-        get_supabase_admin_client,
-        get_token_verifier,
-        get_turnstile_verifier,
-    )
     from app.core.rate_limit import FixedWindowRateLimiter
     from app.db.session import get_session
+    from app.features.auth.dependencies import (
+        get_supabase_admin_client,
+        get_token_verifier,
+    )
+    from app.features.enquiries.dependencies import (
+        get_rate_limiter,
+        get_turnstile_verifier,
+    )
+    from app.features.media.dependencies import get_storage_adapter
     from app.main import app
     from tests.auth_helpers import FakeSupabaseAdmin
     from tests.enquiry_helpers import FakeTurnstileVerifier

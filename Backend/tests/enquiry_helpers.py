@@ -25,7 +25,7 @@ class FakeTurnstileVerifier:
         self.unavailable = False
 
     async def verify(self, token: str, remote_ip: str | None = None) -> bool:
-        from app.services.turnstile import TurnstileUnavailable
+        from app.features.enquiries.turnstile import TurnstileUnavailable
 
         self.calls.append((token, remote_ip))
         if self.unavailable:

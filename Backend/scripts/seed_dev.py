@@ -39,14 +39,14 @@ from sqlalchemy import ARRAY, String, bindparam, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import Settings, get_settings
-from app.db.ids import uuid7
-from app.db.session import SessionLocal
-from app.services.supabase_admin import (
+from app.adapters.supabase_admin import (
     HttpSupabaseAdminClient,
     SupabaseAdminError,
     SupabaseUserExistsError,
 )
+from app.core.config import Settings, get_settings
+from app.db.ids import uuid7
+from app.db.session import SessionLocal
 
 SEED_NAMESPACE = UUID("7b1c9f60-6f3a-4a1e-9f65-2d4b8a7c1e30")
 SEED_EDITOR_EMAIL = "seed.editor@leafclutch.test"
@@ -528,7 +528,7 @@ def build_dataset(
     private_bucket: str = "proof-evidence",
 ) -> SeedDataset:
     """Build the deterministic demo dataset without touching the database."""
-    from app.schemas.content import (
+    from app.features.content.payloads import (
         footer_links_adapter,
         proof_payload_adapter,
         section_payload_adapter,

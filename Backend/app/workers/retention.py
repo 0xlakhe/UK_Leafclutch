@@ -23,9 +23,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.observability import capture_exception, init_sentry
 from app.db.session import SessionLocal
-from app.services.audit import purge_expired_audit
-from app.services.enquiries import purge_expired_enquiries
-from app.services.retention import purge_outbox_links
+from app.features.audit.service import purge_expired_audit
+from app.features.enquiries.retention import purge_expired_enquiries
+from app.features.outbox.retention import purge_outbox_links
 
 logger = logging.getLogger(__name__)
 

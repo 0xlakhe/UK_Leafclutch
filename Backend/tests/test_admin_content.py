@@ -741,7 +741,7 @@ async def test_create_is_refused_for_the_fixed_collection(
 async def test_configured_revalidation_hook_runs_after_publish_unpublish_and_rollback(
     api, db_session, keypair
 ) -> None:
-    from app.api.deps import get_revalidator
+    from app.features.content.dependencies import get_revalidator
     from app.main import app
 
     private_key, _ = keypair
@@ -790,7 +790,7 @@ async def test_unconfigured_revalidation_is_a_logged_noop(
     await save_draft(api, hero, headers, headline="No hook")
 
     with caplog.at_level(
-        logging.INFO, logger="app.services.revalidation"
+        logging.INFO, logger="app.features.content.revalidation"
     ):
         response = await publish(api, hero, headers)
 

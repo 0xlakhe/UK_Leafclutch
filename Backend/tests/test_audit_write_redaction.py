@@ -7,7 +7,7 @@ from uuid import uuid4
 
 from sqlalchemy import text
 
-from app.services.audit import record_audit
+from app.features.audit.service import record_audit
 
 
 async def test_record_audit_redacts_sensitive_values_before_insert(
