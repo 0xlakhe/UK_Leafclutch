@@ -428,6 +428,8 @@ Admin-only blocks:
 
 Privacy: invite emails and audit summaries/actors appear only in Admin-only blocks and match the existing Admin invites and audit endpoints. The response never includes enquiry contents or contacts, storage keys, object paths or media URLs, or audit `changes`, IP addresses or user agents. Query results are never logged. The service executes a fixed set of aggregate queries independent of row count (one union aggregate for content counts, one joined limit-50 query per reviewed collection for the review queue merged to 50, and one query each for approvals, media, enquiries, staff counts, pending invites, activity and recent activity); Admin-only queries are skipped for Editors.
 
+See [dashboard-endpoint.md](dashboard-endpoint.md) for the standalone field-by-field reference and illustrative Admin and Editor response bodies.
+
 ### 4.12 Admin audit
 
 | Method | Path                    | Role  | Success                      | Notes                                                                                                  |
