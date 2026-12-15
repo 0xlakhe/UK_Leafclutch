@@ -114,6 +114,9 @@ describe("admin dashboard page", () => {
     ).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Content" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Approvals" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "All approvals" }),
+    ).toHaveAttribute("href", "/admin/approvals");
     expect(screen.getByRole("region", { name: "Media" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Enquiries" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Staff" })).toBeInTheDocument();
@@ -155,6 +158,8 @@ describe("admin dashboard page", () => {
 
     expect(screen.queryByText("new.staff@example.org")).toBeNull();
     expect(screen.queryByText("Oldest unanswered")).toBeNull();
+    expect(screen.queryByRole("link", { name: "All approvals" })).toBeNull();
+    expect(screen.getByText("Admin-managed")).toBeInTheDocument();
   });
 
   it("shows the issue panel when the dashboard call fails", async () => {

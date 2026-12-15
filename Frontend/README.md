@@ -122,7 +122,7 @@ Browser
 - `src/lib/api/bff-audit.ts` sends `POST /auth/audit` with `X-BFF-Secret`.
 - `src/lib/api/errors.ts` normalises the backend `{error:{code,message,fields,details,request_id}}` envelope, plus network and non-envelope 5xx failures, into `ApiError`.
 - Every service function returns `ApiResult<T>`: `{ok:true,data,status,headers}` or `{ok:false,error,status}`. HTTP and network failures are values, not thrown exceptions.
-- `src/lib/api/services/` groups one function per OpenAPI operation: health, auth, public content, public enquiries, admin content, approvals, media, admin enquiries, users, audit and preview. `serviceCoverage` maps all 52 operations and is checked against the YAML contract by `coverage.test.ts`.
+- `src/lib/api/services/` groups one function per OpenAPI operation: health, auth, public content, public enquiries, admin dashboard, admin content, approvals, media, admin enquiries, users, audit and preview. `serviceCoverage` maps all 53 operations and is checked against the YAML contract by `coverage.test.ts`.
 - `src/lib/auth/` owns the server-only Supabase client, cookie flags, sign-in/TOTP/invite/reset flows, CSRF check, failed-login throttle, audit hashing and the protected-shell guard. There is no browser Supabase client.
 - `src/proxy.ts` refreshes the Supabase session on `/admin/:path*` before a server component renders.
 - `src/app/admin/(protected)/` is the guarded area. `/admin/content` lists the nine collections, `/admin/content/[collection]` filters and paginates, `/admin/content/[collection]/[id]` edits drafts and versions, and `/admin/preview/[collection]/[id]` reads the typed preview endpoint. `/admin/media`, `/admin/approvals`, `/admin/enquiries`, `/admin/users` and `/admin/audit` are the F5 screens. `src/app/admin/(auth)/` holds the public auth screens.
@@ -209,7 +209,7 @@ docs/auth.md             BFF auth design and manual Supabase steps
 
 ## Tests
 
-`pnpm test` runs 358 Vitest tests with mocked `fetch` or mocked service functions; no test calls FastAPI or Supabase. Component view tests add `// @vitest-environment jsdom` and use the helpers in `src/test/react.tsx`; `src/test/site.ts` holds neutral public fixtures and `src/test/admin.ts` holds admin fixtures. `src/lib/site/boundary.test.ts` checks the public site for secrets, direct FastAPI calls, client-side server imports and raw HTML injection. `src/lib/admin/boundary.test.ts` checks that no admin client component imports the typed services, server client, auth runtime or token marker. `src/lib/security-headers.test.ts` covers the production/development CSP split and header set.
+`pnpm test` runs 392 Vitest tests with mocked `fetch` or mocked service functions; no test calls FastAPI or Supabase. Component view tests add `// @vitest-environment jsdom` and use the helpers in `src/test/react.tsx`; `src/test/site.ts` holds neutral public fixtures and `src/test/admin.ts` holds admin fixtures. `src/lib/site/boundary.test.ts` checks the public site for secrets, direct FastAPI calls, client-side server imports and raw HTML injection. `src/lib/admin/boundary.test.ts` checks that no admin client component imports the typed services, server client, auth runtime or token marker. `src/lib/security-headers.test.ts` covers the production/development CSP split and header set.
 
 `pnpm test:e2e` runs 12 Playwright smoke tests against `e2e/stub-api.mjs` and a stubbed Turnstile. See "End-to-end smoke suite" above.
 

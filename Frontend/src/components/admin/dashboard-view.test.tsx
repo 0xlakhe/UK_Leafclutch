@@ -258,9 +258,8 @@ describe("admin dashboard view", () => {
     expect(screen.queryByText("Last 30 days")).toBeNull();
     expect(screen.queryByText("Version published.")).toBeNull();
 
-    expect(
-      screen.getByRole("link", { name: "All approvals" }),
-    ).toHaveAttribute("href", "/admin/approvals");
+    expect(screen.queryByRole("link", { name: "All approvals" })).toBeNull();
+    expect(screen.getByText("Admin-managed")).toBeInTheDocument();
     expect(
       screen.getByRole("link", { name: "Open media library" }),
     ).toHaveAttribute("href", "/admin/media");
@@ -323,6 +322,43 @@ describe("admin dashboard view", () => {
 
     const recent = screen.getByRole("region", { name: "Recent activity" });
     expect(within(recent).getByText("No recent activity.")).toBeInTheDocument();
+  });
+
+  it("falls back to Untitled for an empty review queue item title", () => {
+    const base = dashboardSummary();
+
+    render(
+      <DashboardView
+        data={dashboardSummary({
+          content: {
+            ...base.content,
+            review_queue: {
+              total: 1,
+              items: [
+                {
+                  id: "f1234567-89ab-7cde-8f01-23456789abcd",
+                  title: "",
+                  collection: "faqs",
+                  href: "/faqs",
+                  status: "draft",
+                  section: "FAQ",
+                  owner: null,
+                  updated_at: "2026-12-15T10:00:00Z",
+                },
+              ],
+            },
+          },
+        })}
+        profile={TEST_ADMIN}
+        session={session}
+      />,
+    );
+
+    const queue = screen.getByRole("list", { name: "Review queue" });
+    expect(within(queue).getByRole("link", { name: "Untitled" })).toHaveAttribute(
+      "href",
+      "/admin/content/faqs/f1234567-89ab-7cde-8f01-23456789abcd",
+    );
   });
 
   it("shows the uncapped review queue total when the items are capped at 50", () => {

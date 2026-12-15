@@ -246,8 +246,10 @@ function ContentSection({
 
 function ApprovalsSection({
   approvals,
+  canManage,
 }: {
   approvals: DashboardSummary["approvals"];
+  canManage: boolean;
 }) {
   return (
     <section
@@ -261,9 +263,13 @@ function ApprovalsSection({
         >
           Approvals
         </h2>
-        <Link href="/admin/approvals" className={LINK_CLASS}>
-          All approvals
-        </Link>
+        {canManage ? (
+          <Link href="/admin/approvals" className={LINK_CLASS}>
+            All approvals
+          </Link>
+        ) : (
+          <span className="text-xs text-muted">Admin-managed</span>
+        )}
       </div>
 
       <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted tabular-nums">
@@ -585,6 +591,8 @@ export function DashboardView({
   profile: AdminProfile;
   session: AdminSession;
 }) {
+  const canManageApprovals = profile.role === "Admin";
+
   return (
     <main className="space-y-10">
       <header className="flex flex-wrap items-end justify-between gap-x-10 gap-y-4 border-b border-border pb-6">
@@ -609,7 +617,10 @@ export function DashboardView({
       <div className="grid gap-10 xl:grid-cols-[minmax(0,1fr)_19rem] xl:gap-12">
         <div className="min-w-0 space-y-10">
           <ContentSection content={data.content} />
-          <ApprovalsSection approvals={data.approvals} />
+          <ApprovalsSection
+            approvals={data.approvals}
+            canManage={canManageApprovals}
+          />
         </div>
 
         <aside

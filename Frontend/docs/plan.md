@@ -4,10 +4,10 @@ Status: F0-F6 complete in code on `prabesh-00`; F2 manual Supabase verification,
 
 ## Current baseline
 
-- Backend contract: `Backend/docs/openapi.yaml`, 52 operations.
+- Backend contract: `Backend/docs/openapi.yaml`, 53 operations.
 - Generated types: `src/lib/api/schema.d.ts` (openapi-typescript 7.13).
-- Service layer: 11 domain modules, one typed function per operation, all returning `ApiResult<T>`.
-- Tests: 358 Vitest tests with React Testing Library and jsdom for component views; mocked `fetch` or mocked service calls, no backend or Supabase calls.
+- Service layer: 12 domain modules, one typed function per operation, all returning `ApiResult<T>`.
+- Tests: 392 Vitest tests with React Testing Library and jsdom for component views; mocked `fetch` or mocked service calls, no backend or Supabase calls.
 - E2E: 12 Playwright smoke tests against a deterministic stub API; no real backend, Supabase or Turnstile call.
 - CI: `.github/workflows/frontend-ci.yml` runs lint, typecheck, test, api:check and build on changes to `Frontend/` or the backend contract.
 - Security headers: HSTS in production, nosniff, referrer policy, frame denial, permissions policy and a CSP limited to self, Turnstile and the Supabase project origin.
@@ -41,8 +41,8 @@ Status: Done.
 - [x] `ApiError` normalises the backend envelope, request ids, field errors, retry hints, network failures and non-envelope 5xx responses.
 - [x] `ApiResult<T>` is the one return shape for all services.
 - [x] BFF audit helper sends `X-BFF-Secret`.
-- [x] Services for health, auth, public content, public enquiries, admin content, approvals, media, admin enquiries, users, audit and preview.
-- [x] Contract coverage test parses the YAML and checks all 52 path + method pairs.
+- [x] Services for health, auth, public content, public enquiries, admin dashboard, admin content, approvals, media, admin enquiries, users, audit and preview.
+- [x] Contract coverage test parses the YAML and checks all 53 path + method pairs.
 
 Acceptance: the coverage test fails when a contract operation is added or removed without a matching service change.
 
