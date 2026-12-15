@@ -51,7 +51,7 @@ pnpm test:e2e
 | `/admin/reset-password` | Public / recovery session | Request a reset email or set a new password. |
 | `/auth/confirm` | Public | Server-side code/token exchange, then redirect. |
 | `/auth/session-expired` | Session holder | Clear cookies after an idle/invalid backend 401. |
-| `/admin` | Signed admin session + `aal2` | Protected shell with profile, navigation, sign-out and the collection dashboard. |
+| `/admin` | Signed admin session + `aal2` | Protected shell with profile, navigation, sign-out and the role-aware summary dashboard. |
 | `/admin/content` | Signed admin session + `aal2` | Collection index and descriptions. |
 | `/admin/content/[collection]` | Signed admin session + `aal2` | Status/`q` filters, cursor pagination, create and Admin ordering. |
 | `/admin/content/[collection]/[id]` | Signed admin session + `aal2` | Draft/published tabs, JSON editor, version history and lifecycle actions. |

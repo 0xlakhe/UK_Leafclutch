@@ -188,6 +188,163 @@ export function adminInvite(
   };
 }
 
+export function dashboardSummary(
+  overrides: Partial<components["schemas"]["DashboardSummary"]> = {},
+): components["schemas"]["DashboardSummary"] {
+  return {
+    generated_at: "2026-12-15T12:00:00Z",
+    window_days: 30,
+    content: {
+      pipeline: {
+        draft: 4,
+        in_review: 2,
+        unpublished_changes: 3,
+        published: 9,
+        total: 18,
+      },
+      by_section: [
+        {
+          id: "sections",
+          label: "Page sections",
+          section: "Page section",
+          href: "/sections",
+          total: 6,
+          to_review: 2,
+        },
+        {
+          id: "services",
+          label: "Services",
+          section: "Service",
+          href: "/services",
+          total: 3,
+          to_review: 2,
+        },
+        {
+          id: "projects",
+          label: "Projects",
+          section: "Project",
+          href: "/projects",
+          total: 2,
+          to_review: 2,
+        },
+        {
+          id: "proof-items",
+          label: "Proof items",
+          section: "Proof item",
+          href: "/proof-items",
+          total: 2,
+          to_review: 1,
+        },
+        {
+          id: "faqs",
+          label: "FAQs",
+          section: "FAQ",
+          href: "/faqs",
+          total: 3,
+          to_review: 1,
+        },
+        {
+          id: "legal-pages",
+          label: "Legal pages",
+          section: "Legal page",
+          href: "/legal-pages",
+          total: 2,
+          to_review: 1,
+        },
+      ],
+      review_queue: {
+        total: 9,
+        items: [
+          {
+            id: "d1234567-89ab-7cde-8f01-23456789abcd",
+            title: "Brand strategy",
+            collection: "services",
+            href: "/services",
+            status: "in_review",
+            section: "Service",
+            owner: "Alex Admin",
+            updated_at: "2026-12-15T10:30:00Z",
+          },
+          {
+            id: "e1234567-89ab-7cde-8f01-23456789abcd",
+            title: "Discovery",
+            collection: "service-categories",
+            href: "/services",
+            status: "draft",
+            section: "Service",
+            owner: null,
+            updated_at: "2026-12-14T09:00:00Z",
+          },
+        ],
+      },
+    },
+    approvals: {
+      active: 3,
+      next_expiry: "2026-12-18",
+      expiring: [
+        {
+          id: "11234567-89ab-7cde-8f01-23456789abcd",
+          record_title: "Example project",
+          record_kind: "Project approval",
+          href: "/projects/81234567-89ab-7cde-8f01-23456789abcd",
+          expires_on: "2026-12-18",
+          days_left: 3,
+        },
+        {
+          id: "21234567-89ab-7cde-8f01-23456789abcd",
+          record_title: "Testimonial",
+          record_kind: "Proof approval",
+          href: "/proof-items/91234567-89ab-7cde-8f01-23456789abcd",
+          expires_on: "2026-12-29",
+          days_left: 14,
+        },
+      ],
+    },
+    media: { total: 7, private: 2 },
+    enquiries: {
+      total: 12,
+      new: 2,
+      in_progress: 3,
+      closed: 7,
+      oldest_unanswered_days: 4,
+    },
+    staff: {
+      active: 4,
+      mfa_enrolled: 3,
+      pending_invites: [
+        {
+          id: INVITE_ID,
+          name: "New Staff",
+          email: "new.staff@example.org",
+          role: "Editor",
+          expires_at: "2026-12-22T10:00:00Z",
+        },
+      ],
+    },
+    activity: {
+      publishes: 5,
+      edits: 9,
+      contributors: 3,
+      last_change_at: "2026-12-15T11:45:00Z",
+    },
+    recent_activity: [
+      {
+        id: "c1234567-89ab-7cde-8f01-23456789abcd",
+        summary: "Version published.",
+        actor: "Alex Admin",
+        created_at: "2026-12-15T11:45:00Z",
+      },
+      {
+        id: "f1234567-89ab-7cde-8f01-23456789abcd",
+        summary: "Media metadata updated.",
+        actor: null,
+        created_at: "2026-12-14T16:20:00Z",
+      },
+    ],
+    ...overrides,
+  };
+}
+
 export function auditEntry(
   overrides: Partial<components["schemas"]["AuditEntry"]> = {},
 ): components["schemas"]["AuditEntry"] {
