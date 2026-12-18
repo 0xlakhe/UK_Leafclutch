@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from typing import cast
+from typing import Any, cast
 from uuid import UUID
 
 from pydantic import ValidationError
@@ -45,6 +45,7 @@ from app.db.models import (
     PageSection as PageSectionModel,
 )
 from app.features.approvals.policy import active_approval_condition
+from app.features.content.collections.registry import get_collection_adapter
 from app.features.content.payloads import (
     FooterLink,
     WorkingHour,
@@ -82,6 +83,22 @@ logger = logging.getLogger(__name__)
 class PublishedPrivacyVersion:
     version_id: UUID
     version_number: int
+
+
+def _read_path(value: Any, path: tuple[str, ...] | None) -> Any:
+    if path is None:
+        return None
+    current = value
+    for part in path:
+        if isinstance(current, dict):
+            if part not in current:
+                return None
+            current = current[part]
+        else:
+            if not hasattr(current, part):
+                return None
+            current = getattr(current, part)
+    return current
 
 
 async def _public_media_refs(
@@ -134,12 +151,18 @@ def published_proof_items_query():
             active_approval_condition(),
         )
     )
+    media_attr = get_collection_adapter("proof-items").rules.media_references[
+        0
+    ].version_attr
+    if media_attr is None:
+        raise RuntimeError("proof-items media reference needs a version attribute")
+    media_column = getattr(ProofItemVersion, media_attr).label(media_attr)
     return (
         select(
             ProofItem.id.label("proof_item_id"),
             ProofItem.kind,
             ProofItemVersion.id.label("version_id"),
-            ProofItemVersion.media_id,
+            media_column,
             ProofItemVersion.payload,
         )
         .join(
@@ -190,6 +213,9 @@ async def _load_published_categories(
 
 
 async def load_published_sections(session: AsyncSession) -> list[PageSection]:
+    adapter = get_collection_adapter("page-sections")
+    identity_rule = adapter.rules.payload_identity[0]
+    media_ref = adapter.rules.media_references[0]
     rows = (
         await session.execute(
             select(
@@ -220,7 +246,10 @@ async def load_published_sections(session: AsyncSession) -> list[PageSection]:
                 row.section_key,
             )
             continue
-        if payload.section_key != row.section_key:
+        if (
+            _read_path(payload, identity_rule.stored_payload_path)
+            != getattr(row, identity_rule.identity_attr)
+        ):
             logger.warning(
                 "public page section skipped section_key=%s reason=key_mismatch",
                 row.section_key,
@@ -237,17 +266,28 @@ async def load_published_sections(session: AsyncSession) -> list[PageSection]:
     media_ids = {
         media_id
         for section in sections
-        if (media_id := getattr(section.payload, "media_id", None)) is not None
+        if (
+            media_id := _read_path(
+                section.payload, media_ref.stored_payload_path
+            )
+        )
+        is not None
     }
     media = await _public_media_refs(session, media_ids)
+    media_path = media_ref.stored_payload_path
     for section in sections:
-        media_id = getattr(section.payload, "media_id", None)
+        media_id = _read_path(section.payload, media_path)
         if media_id is not None and media_id not in media:
             logger.warning(
                 "public page section media omitted section_key=%s reason=not_public",
                 section.key,
             )
-            setattr(section.payload, "media_id", None)
+            if (
+                media_path is not None
+                and len(media_path) == 1
+                and hasattr(section.payload, media_path[0])
+            ):
+                setattr(section.payload, media_path[0], None)
     return sections
 
 
@@ -258,6 +298,12 @@ async def load_published_service_groups(
         category.id: ServiceGroup(category=category, items=[])
         for category in await _load_published_categories(session)
     }
+    media_attr = get_collection_adapter("services").rules.media_references[
+        0
+    ].version_attr
+    if media_attr is None:
+        raise RuntimeError("services media reference needs a version attribute")
+    media_column = getattr(ServiceVersion, media_attr).label("media_id")
     service_rows = (
         await session.execute(
             select(
@@ -266,7 +312,7 @@ async def load_published_service_groups(
                 ServiceVersion.service_category_id,
                 ServiceVersion.title,
                 ServiceVersion.short_description,
-                ServiceVersion.icon_media_id,
+                media_column,
             )
             .join(
                 ServiceVersion,
@@ -281,11 +327,7 @@ async def load_published_service_groups(
     ).all()
     media = await _public_media_refs(
         session,
-        {
-            row.icon_media_id
-            for row in service_rows
-            if row.icon_media_id is not None
-        },
+        {row.media_id for row in service_rows if row.media_id is not None},
     )
     for row in service_rows:
         group = groups.get(row.service_category_id)
@@ -297,7 +339,7 @@ async def load_published_service_groups(
                 slug=row.slug,
                 title=row.title,
                 short_description=row.short_description,
-                icon=media.get(row.icon_media_id),
+                icon=media.get(row.media_id),
             )
         )
     return [group for group in groups.values() if group.items]
@@ -364,13 +406,19 @@ async def load_published_projects(session: AsyncSession) -> list[ProjectPublic]:
 async def load_published_proof_items(
     session: AsyncSession,
 ) -> tuple[list[ProofFigure], list[Testimonial], list[ClientLogo]]:
+    adapter = get_collection_adapter("proof-items")
+    identity_rule = adapter.rules.payload_identity[0]
+    proof_media_attr = adapter.rules.media_references[0].version_attr
+    if proof_media_attr is None:
+        raise RuntimeError("proof-items media reference needs a version attribute")
     rows = (await session.execute(published_proof_items_query())).all()
     media = await _public_media_refs(
         session,
         {
-            row.media_id
+            getattr(row, proof_media_attr)
             for row in rows
-            if row.kind == "logo" and row.media_id is not None
+            if row.kind == "logo"
+            and getattr(row, proof_media_attr) is not None
         },
     )
 
@@ -386,7 +434,8 @@ async def load_published_proof_items(
                 row.proof_item_id,
             )
             continue
-        if payload.kind != row.kind:
+        stored_kind = _read_path(payload, identity_rule.stored_payload_path)
+        if stored_kind != getattr(row, identity_rule.identity_attr):
             logger.warning(
                 "public proof item skipped proof_item_id=%s reason=kind_mismatch",
                 row.proof_item_id,
@@ -412,7 +461,7 @@ async def load_published_proof_items(
                 )
             )
         else:
-            logo_media = media.get(row.media_id)
+            logo_media = media.get(getattr(row, proof_media_attr))
             if logo_media is None:
                 logger.warning(
                     "public proof item skipped proof_item_id=%s reason=no_public_media",
@@ -465,7 +514,15 @@ async def _hydrate_seo_defaults(
     except ValidationError:
         logger.warning("public seo defaults are invalid; using empty defaults")
         return PublicSEODefaults()
-    media_id = defaults.default_social_image_media_id
+    media_path = (
+        get_collection_adapter("site-settings")
+        .rules.media_references[0]
+        .stored_payload_path
+    )
+    if media_path is None or len(media_path) != 1:
+        raise RuntimeError("site-settings media reference needs one stored field")
+    media_field = media_path[0]
+    media_id = _read_path(defaults, media_path)
     if media_id is not None:
         media = await _public_media_refs(session, {media_id})
         ref = media.get(media_id)
@@ -473,7 +530,7 @@ async def _hydrate_seo_defaults(
             logger.warning(
                 "public seo default social image is not public; omitted"
             )
-            defaults.default_social_image_media_id = None
+            setattr(defaults, media_field, None)
         elif (get_settings().supabase_url or "").strip():
             # A relative path is not a valid Open Graph URL; only emit an
             # absolute URL built from the public media reference.
