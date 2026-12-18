@@ -126,9 +126,9 @@ Browser
 - `src/lib/auth/` owns the server-only Supabase client, cookie flags, sign-in/TOTP/invite/reset flows, CSRF check, failed-login throttle, audit hashing and the protected-shell guard. There is no browser Supabase client.
 - `src/proxy.ts` refreshes the Supabase session on `/admin/:path*` before a server component renders.
 - `src/app/admin/(protected)/` is the guarded area. `/admin/content` lists the nine collections, `/admin/content/[collection]` filters and paginates, `/admin/content/[collection]/[id]` edits drafts and versions, and `/admin/preview/[collection]/[id]` reads the typed preview endpoint. `/admin/media`, `/admin/approvals`, `/admin/enquiries`, `/admin/users` and `/admin/audit` are the F5 screens. `src/app/admin/(auth)/` holds the public auth screens.
-- `src/lib/admin/access.ts` resolves the cached admin profile and injects the Supabase access token into the server-only Bearer client. `src/lib/admin/data.ts` wraps the typed list/detail/version/preview services. `src/lib/admin/dashboard.ts` groups the data-only dashboard response and derives group labels from `COLLECTIONS`. `src/lib/admin/actions-core.ts` holds the testable lifecycle handlers; `src/app/admin/(protected)/content/actions.ts` adds same-origin checks, redirects and revalidation.
-- `src/lib/admin/collections.ts`, `query.ts`, `payload.ts`, `issue.ts` and `action-state.ts` are shared with the client. They contain no token, server client or auth import. `src/lib/admin/boundary.test.ts` enforces that split.
-- `src/components/admin/` holds the shell navigation, list, editor, action forms, feedback and preview. The JSON editor validates syntax, the collection discriminator and obvious required fields locally; server-side 422 field errors are authoritative and rendered with the request id.
+- `src/lib/admin/access.ts` resolves the cached admin profile and injects the Supabase access token into the server-only Bearer client. `src/lib/admin/data.ts` wraps the typed list/detail/version/preview services. `src/lib/admin/dashboard.ts` groups the data-only dashboard response and derives group labels from `COLLECTIONS`. `src/lib/admin/action-shell.ts` is the one server action shell: it runs same-origin/session preconditions, decodes FormData, calls the typed service, maps FastAPI errors through `issueFromError`, then redirects/revalidates. The route `actions.ts` files are small per-domain input adapters over that shell; role and field rules stay on FastAPI.
+- `src/lib/admin/collections.ts`, `query.ts`, `payload.ts`, `media-rules.ts`, `issue.ts` and `action-state.ts` are shared with the client. They contain no token, server client or auth import. `src/lib/admin/boundary.test.ts` enforces that split. `payload.ts` checks only JSON syntax and the collection discriminator; `media-rules.ts` is the browser upload preflight.
+- `src/components/admin/` holds the shell navigation, list, editor, action forms, feedback and preview. The JSON editor checks only JSON syntax and the collection discriminator locally; FastAPI's 422 field errors are authoritative and rendered with the request id.
 - The staff preview lists `Cache-Control: no-store` and `X-Robots-Tag: noindex, nofollow` in `next.config.ts`; the preview read also uses the no-store authenticated client.
 
 The browser never calls FastAPI directly and never receives a Supabase key, an access token, `BFF_SHARED_SECRET` or a database credential. The BFF owns two host-only HttpOnly cookie sets: the Supabase session (`lc-sb-auth…`) and a signed admin session with no Supabase token. FastAPI accepts only Bearer JWTs. See `docs/auth.md` for the exact cookie model and the wording difference from the backend handoff.
@@ -195,7 +195,7 @@ src/components/site/     Public header, footer, landings, Markdown, enquiry form
 src/components/admin/    Admin nav, lists, editor, action forms, preview
 src/lib/api/             Generated types, clients, errors, services
 src/lib/api/services/    One function per OpenAPI operation
-src/lib/admin/           Server access/data/actions plus shared collection, query, payload and issue helpers
+src/lib/admin/           Server access/data/action shell plus shared collection, query, payload, media, issue and state helpers
 src/lib/auth/            Server-only BFF auth, cookies, CSRF, throttle, guard
 src/lib/site/            Public loaders, metadata, links, enquiry state and action
 src/components/          Small shared form and UI components
@@ -209,7 +209,7 @@ docs/auth.md             BFF auth design and manual Supabase steps
 
 ## Tests
 
-`pnpm test` runs 392 Vitest tests with mocked `fetch` or mocked service functions; no test calls FastAPI or Supabase. Component view tests add `// @vitest-environment jsdom` and use the helpers in `src/test/react.tsx`; `src/test/site.ts` holds neutral public fixtures and `src/test/admin.ts` holds admin fixtures. `src/lib/site/boundary.test.ts` checks the public site for secrets, direct FastAPI calls, client-side server imports and raw HTML injection. `src/lib/admin/boundary.test.ts` checks that no admin client component imports the typed services, server client, auth runtime or token marker. `src/lib/security-headers.test.ts` covers the production/development CSP split and header set.
+`pnpm test` runs 383 Vitest tests with mocked `fetch` or mocked service functions; no test calls FastAPI or Supabase. Component view tests add `// @vitest-environment jsdom` and use the helpers in `src/test/react.tsx`; `src/test/site.ts` holds neutral public fixtures and `src/test/admin.ts` holds admin fixtures. `src/lib/site/boundary.test.ts` checks the public site for secrets, direct FastAPI calls, client-side server imports and raw HTML injection. `src/lib/admin/boundary.test.ts` checks that no admin client component imports the typed services, server client, auth runtime or token marker. `src/lib/security-headers.test.ts` covers the production/development CSP split and header set.
 
 `pnpm test:e2e` runs 12 Playwright smoke tests against `e2e/stub-api.mjs` and a stubbed Turnstile. See "End-to-end smoke suite" above.
 

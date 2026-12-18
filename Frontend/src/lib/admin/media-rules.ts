@@ -27,14 +27,6 @@ export type MediaMetadataInput = {
   height?: number | null;
 };
 
-export type MediaEditInput = {
-  visibility: MediaVisibility;
-  altText: string | null;
-  originalFilename: string;
-  width?: number | null;
-  height?: number | null;
-};
-
 const CONTROL_CHARACTERS = /[\x00-\x1f\x7f]/;
 
 function invalidFilename(value: string): string | null {
@@ -58,7 +50,7 @@ function invalidDimension(value: number | null | undefined): boolean {
 }
 
 function validateText(
-  input: Pick<MediaEditInput, "visibility" | "altText" | "originalFilename">,
+  input: Pick<MediaMetadataInput, "visibility" | "altText" | "originalFilename">,
 ): MediaFieldIssue[] {
   const issues: MediaFieldIssue[] = [];
 
@@ -88,7 +80,7 @@ function validateText(
 }
 
 function validateDimensions(
-  input: Pick<MediaEditInput, "width" | "height">,
+  input: Pick<MediaMetadataInput, "width" | "height">,
 ): MediaFieldIssue[] {
   const issues: MediaFieldIssue[] = [];
 
@@ -148,9 +140,4 @@ export function validateMediaMetadata(
   issues.push(...validateDimensions(input));
 
   return issues;
-}
-
-/** Edits carry no new bytes, so type and size are not re-checked locally. */
-export function validateMediaEdit(input: MediaEditInput): MediaFieldIssue[] {
-  return [...validateText(input), ...validateDimensions(input)];
 }

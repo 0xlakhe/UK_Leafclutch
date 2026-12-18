@@ -82,14 +82,13 @@ describe("admin browser boundary", () => {
   });
 
   it("keeps the admin token and service loaders server-only", () => {
-    for (const name of ["access.ts", "data.ts", "action-guard.ts", "actions-core.ts"]) {
-      expect(
-        readFileSync(join(ADMIN_LIB, name), "utf8"),
-        `${name} must import server-only`,
-      ).toContain('import "server-only"');
-    }
-
-    for (const name of ["service-data.ts", "service-actions.ts"]) {
+    for (const name of [
+      "access.ts",
+      "data.ts",
+      "action-guard.ts",
+      "action-shell.ts",
+      "service-data.ts",
+    ]) {
       expect(
         readFileSync(join(ADMIN_LIB, name), "utf8"),
         `${name} must import server-only`,

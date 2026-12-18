@@ -87,7 +87,7 @@ describe("fixed and singleton starter payloads", () => {
       });
       expect(text).not.toBeNull();
       expect(
-        validatePayloadText(text ?? "", "page-sections", { key }),
+        validatePayloadText(text ?? "", "page-sections"),
       ).toMatchObject({ ok: true });
     }
   });
@@ -145,7 +145,7 @@ describe("fixed and singleton starter payloads", () => {
     expect(starterPayloadFor("legal-pages")).toBeNull();
   });
 
-  it("local validation still blocks empty required values, as FastAPI would", () => {
+  it("accepts empty starter values locally and leaves field checks to FastAPI", () => {
     const settings = starterPayloadText("site-settings", { key: "site" });
     const legal = starterPayloadText("legal-pages", {
       key: "privacy",
@@ -153,10 +153,10 @@ describe("fixed and singleton starter payloads", () => {
     });
 
     expect(validatePayloadText(settings ?? "", "site-settings")).toMatchObject({
-      ok: false,
+      ok: true,
     });
     expect(validatePayloadText(legal ?? "", "legal-pages")).toMatchObject({
-      ok: false,
+      ok: true,
     });
   });
 });

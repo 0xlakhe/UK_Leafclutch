@@ -206,7 +206,7 @@ FastAPI code is organised as feature packages under `app/features/<feature>/`. E
 
 External adapters: `EmailSender` (Resend or console in development), `Storage` (Supabase or local fake), `TurnstileVerifier`, `SupabaseAdmin` (secret-key calls for user creation, ban and factor reset), `Clock` for expiry tests, `AuditWriter`. Introduce an adapter only where a real second implementation exists (test/dev or provider swap). Do not wrap SQLAlchemy in a second generic repository layer.
 
-Next.js modules: generated API client, auth/session, admin feature modules, design system, preview, public section renderers and the enquiry form. The frontend does not reimplement approval, publishing or role rules; it renders the API's answers and errors. The Admin dashboard groups the data-only summary response and derives its collection group labels from `COLLECTIONS`.
+Next.js modules: generated API client, auth/session, admin feature modules, design system, preview, public section renderers and the enquiry form. Admin mutations use one server action shell (`Frontend/src/lib/admin/action-shell.ts`) for same-origin/session preconditions, FormData decoding, typed service calls, error-envelope mapping and success redirect/revalidation; route `actions.ts` files are small input adapters. The frontend does not reimplement approval, publishing or role rules; local checks stay limited to JSON syntax/discriminator parsing and browser upload preflight. The Admin dashboard groups the data-only summary response and derives its collection group labels from `COLLECTIONS`.
 
 ## 7. Security, privacy and compliance
 

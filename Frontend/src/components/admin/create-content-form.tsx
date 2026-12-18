@@ -77,6 +77,11 @@ export function CreateContentForm({
   categoryOptions?: { id: string; label: string }[];
 }) {
   const meta = collectionMeta(collection);
+  const needsSlug =
+    collection === "services" ||
+    collection === "service-categories" ||
+    collection === "projects" ||
+    collection === "products";
   const [kind, setKind] = useState<ProofKind>("figure");
   const [text, setText] = useState(() =>
     JSON.stringify(templateFor(collection, "figure"), null, 2),
@@ -98,31 +103,14 @@ export function CreateContentForm({
       })()
     : "";
 
-  const needsSlug =
-    collection === "services" ||
-    collection === "service-categories" ||
-    collection === "projects" ||
-    collection === "products";
-
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
-    const checked = validatePayloadText(text, collection, {
-      kind: meta.identityKind ? kind : null,
-    });
+    const checked = validatePayloadText(text, collection);
 
     if (!checked.ok) {
       event.preventDefault();
       setLocalError(checked.message);
       textareaRef.current?.focus();
       return;
-    }
-
-    const form = event.currentTarget;
-    const slug = form.elements.namedItem("slug");
-
-    if (needsSlug && slug instanceof HTMLInputElement && !slug.value.trim()) {
-      event.preventDefault();
-      setLocalError("Enter a slug before creating the item.");
-      slug.focus();
     }
   }
 

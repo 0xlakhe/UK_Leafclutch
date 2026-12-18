@@ -120,10 +120,7 @@ export function DraftEditorForm({
   const categoryValue = meta.categoryField ? readField(text, meta.categoryField) : "";
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
-    const checked = validatePayloadText(text, collection, {
-      key: identityKey,
-      kind: identityKind,
-    });
+    const checked = validatePayloadText(text, collection);
 
     if (!checked.ok) {
       event.preventDefault();

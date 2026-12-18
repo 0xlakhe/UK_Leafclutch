@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import {
   MEDIA_ACCEPT,
   PUBLIC_IMAGE_TYPES,
-  validateMediaEdit,
   validateMediaMetadata,
 } from "./media-rules";
 
@@ -87,30 +86,6 @@ describe("media metadata rules", () => {
       "width",
       "height",
     ]);
-  });
-
-  it("checks only text and dimensions when editing existing media", () => {
-    expect(
-      validateMediaEdit({
-        visibility: "public",
-        altText: "",
-        originalFilename: "team.png",
-        width: null,
-        height: null,
-      }),
-    ).toEqual([
-      { field: "alt_text", message: "Alt text is required for public images." },
-    ]);
-
-    expect(
-      validateMediaEdit({
-        visibility: "private",
-        altText: null,
-        originalFilename: "evidence.pdf",
-        width: null,
-        height: null,
-      }),
-    ).toEqual([]);
   });
 
   it("requires a checksum when one is expected and publishes the accept list", () => {

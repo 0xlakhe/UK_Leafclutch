@@ -1,77 +1,76 @@
 "use server";
 
+import { createApproval, revokeApproval } from "@/lib/api/services";
 import type { AdminActionState } from "@/lib/admin/action-state";
-import { beginContentAction, finishAction } from "@/lib/admin/action-guard";
 import {
-  DEFAULT_SERVICE_ACTION_API,
-  handleRecordApproval,
-  handleRevokeApproval,
-} from "@/lib/admin/service-actions";
+  accept,
+  reject,
+  runAdminAction,
+} from "@/lib/admin/action-shell";
 
-function readString(formData: FormData, name: string): string {
-  const value = formData.get(name);
-  return typeof value === "string" ? value.trim() : "";
-}
-
-function validation(message: string, field: string): AdminActionState {
-  return {
-    status: "error",
-    issue: {
-      kind: "validation",
-      code: "validation_error",
-      message: "Check the highlighted fields.",
-      fields: { [field]: message },
-    },
-  };
-}
+type ApprovalSubject = "project" | "proof-item";
 
 export async function recordApprovalAction(
   _previous: AdminActionState,
   formData: FormData,
 ): Promise<AdminActionState> {
-  const begin = await beginContentAction();
+  return runAdminAction({
+    formData,
+    decode: (form) => {
+      const projectVersion =
+        form.text("project_version_id") || form.text("project_version_manual");
+      const proofVersion =
+        form.text("proof_item_version_id") ||
+        form.text("proof_item_version_manual");
 
-  if (!begin.ok) {
-    return finishAction(begin.state);
-  }
+      if (projectVersion && proofVersion) {
+        return reject(
+          "Check the highlighted fields.",
+          {
+            project_version_id:
+              "Choose one version only: a project version or a proof-item version.",
+          },
+        );
+      }
+      if (!projectVersion && !proofVersion) {
+        return reject("Choose a project or proof-item version.", {
+          version_id: "Choose a project or proof-item version.",
+        });
+      }
 
-  const projectVersion =
-    readString(formData, "project_version_id") ||
-    readString(formData, "project_version_manual");
-  const proofVersion =
-    readString(formData, "proof_item_version_id") ||
-    readString(formData, "proof_item_version_manual");
-
-  if (projectVersion && proofVersion) {
-    return finishAction(
-      validation(
-        "Choose one version only: a project version or a proof-item version.",
-        "project_version_id",
-      ),
-    );
-  }
-
-  if (!projectVersion && !proofVersion) {
-    return finishAction(
-      validation("Choose a project or proof-item version.", "version_id"),
-    );
-  }
-
-  const state = await handleRecordApproval({
-    client: begin.access.client,
-    api: DEFAULT_SERVICE_ACTION_API,
-    role: begin.access.profile.role,
-    subject: projectVersion ? "project" : "proof-item",
-    versionId: projectVersion || proofVersion,
-    approvedBy: readString(formData, "approved_by"),
-    approvedOn: readString(formData, "approved_on"),
-    expiresOn: readString(formData, "expires_on") || null,
-    evidenceMediaId: readString(formData, "evidence_media_id"),
-  });
-
-  return finishAction(state, {
-    redirectTo: "/admin/approvals?notice=approval-recorded",
-    revalidate: ["/admin/approvals"],
+      const subject: ApprovalSubject = projectVersion
+        ? "project"
+        : "proof-item";
+      return accept({
+        subject,
+        versionId: projectVersion || proofVersion,
+        approvedBy: form.text("approved_by"),
+        approvedOn: form.text("approved_on"),
+        expiresOn: form.optional("expires_on"),
+        evidenceMediaId: form.text("evidence_media_id"),
+      });
+    },
+    execute: (client, input) =>
+      input.subject === "project"
+        ? createApproval(client, {
+            project_version_id: input.versionId,
+            approved_by: input.approvedBy,
+            approved_on: input.approvedOn,
+            expires_on: input.expiresOn,
+            evidence_media_id: input.evidenceMediaId,
+          })
+        : createApproval(client, {
+            proof_item_version_id: input.versionId,
+            approved_by: input.approvedBy,
+            approved_on: input.approvedOn,
+            expires_on: input.expiresOn,
+            evidence_media_id: input.evidenceMediaId,
+          }),
+    success: () => ({
+      message: "Client approval recorded.",
+      redirectTo: "/admin/approvals?notice=approval-recorded",
+      revalidate: ["/admin/approvals"],
+    }),
   });
 }
 
@@ -80,22 +79,14 @@ export async function revokeApprovalAction(
   _previous: AdminActionState,
   formData: FormData,
 ): Promise<AdminActionState> {
-  void formData;
-  const begin = await beginContentAction();
-
-  if (!begin.ok) {
-    return finishAction(begin.state);
-  }
-
-  const state = await handleRevokeApproval({
-    client: begin.access.client,
-    api: DEFAULT_SERVICE_ACTION_API,
-    role: begin.access.profile.role,
-    id,
-  });
-
-  return finishAction(state, {
-    redirectTo: "/admin/approvals?notice=approval-revoked",
-    revalidate: ["/admin/approvals"],
+  return runAdminAction({
+    formData,
+    decode: () => accept(undefined),
+    execute: (client) => revokeApproval(client, { path: { id } }),
+    success: () => ({
+      message: "Client approval revoked.",
+      redirectTo: "/admin/approvals?notice=approval-revoked",
+      revalidate: ["/admin/approvals"],
+    }),
   });
 }

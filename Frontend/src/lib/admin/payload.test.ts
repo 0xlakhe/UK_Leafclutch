@@ -2,10 +2,11 @@ import { describe, expect, it } from "vitest";
 
 import {
   formatPayloadText,
+  parseProofKind,
   updatePayloadField,
   validatePayloadText,
 } from "./payload";
-import { CATEGORY_ID, MEDIA_ID } from "@/test/admin";
+import { CATEGORY_ID } from "@/test/admin";
 
 const service = {
   collection: "services",
@@ -25,7 +26,7 @@ describe("JSON payload validation", () => {
     });
   });
 
-  it("requires the collection discriminator to match the route", () => {
+  it("requires only the collection discriminator locally", () => {
     expect(
       validatePayloadText(
         JSON.stringify({ ...service, collection: "faqs" }),
@@ -35,70 +36,22 @@ describe("JSON payload validation", () => {
       ok: false,
       field: "data.collection",
     });
-  });
 
-  it("catches the main required fields and category id", () => {
     expect(
       validatePayloadText(
         JSON.stringify({ collection: "services", title: "" }),
         "services",
       ),
-    ).toMatchObject({ ok: false });
-
+    ).toMatchObject({ ok: true });
     expect(validatePayloadText(JSON.stringify(service), "services")).toMatchObject(
       { ok: true },
     );
   });
 
-  it("checks a fixed page-section key against the payload", () => {
-    const payload = {
-      collection: "page-sections",
-      payload: { section_key: "hero", headline: "Hello" },
-    };
-
-    expect(
-      validatePayloadText(JSON.stringify(payload), "page-sections", {
-        key: "hero",
-      }).ok,
-    ).toBe(true);
-
-    expect(
-      validatePayloadText(JSON.stringify(payload), "page-sections", {
-        key: "about",
-      }),
-    ).toMatchObject({ ok: false, message: expect.stringContaining("payload.section_key") });
-  });
-
-  it("checks the fixed proof kind and the proof payload fields", () => {
-    const payload = {
-      collection: "proof-items",
-      media_id: null,
-      payload: { kind: "logo", organisation_name: "Example" },
-    };
-
-    expect(
-      validatePayloadText(JSON.stringify(payload), "proof-items", {
-        kind: "logo",
-      }).ok,
-    ).toBe(true);
-
-    expect(
-      validatePayloadText(JSON.stringify(payload), "proof-items", {
-        kind: "figure",
-      }),
-    ).toMatchObject({ ok: false, message: expect.stringContaining("payload.kind") });
-  });
-
-  it("validates project media references and formats valid JSON", () => {
+  it("formats valid JSON and rejects a mismatched collection", () => {
     const project = {
       collection: "projects",
       title: "Example project",
-      client_need: "A need",
-      work_done: "The work",
-      technologies: ["TypeScript"],
-      media: [
-        { media_id: MEDIA_ID, role: "cover", sort_order: 0 },
-      ],
     };
 
     const formatted = formatPayloadText(JSON.stringify(project), "projects");
@@ -109,13 +62,7 @@ describe("JSON payload validation", () => {
     }
 
     expect(
-      validatePayloadText(
-        JSON.stringify({
-          ...project,
-          media: [{ media_id: "nope", role: "cover", sort_order: 0 }],
-        }),
-        "projects",
-      ),
+      formatPayloadText(JSON.stringify({ ...project, collection: "faqs" }), "projects"),
     ).toMatchObject({ ok: false });
   });
 
@@ -131,5 +78,12 @@ describe("JSON payload validation", () => {
     if (updated.ok) {
       expect(JSON.parse(updated.text).category_id).toBe(CATEGORY_ID);
     }
+  });
+
+  it("parses only known proof kinds", () => {
+    expect(parseProofKind("figure")).toBe("figure");
+    expect(parseProofKind("logo")).toBe("logo");
+    expect(parseProofKind("")).toBeNull();
+    expect(parseProofKind("bogus")).toBeNull();
   });
 });

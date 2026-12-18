@@ -1,43 +1,47 @@
 "use server";
 
-import { redirect } from "next/navigation";
-
-import { createMediaUpload } from "@/lib/api/services";
+import {
+  completeMediaUpload,
+  createMediaUpload,
+  deleteMedia,
+  updateMedia,
+} from "@/lib/api/services";
 import type { AdminActionState } from "@/lib/admin/action-state";
-import { beginContentAction, finishAction } from "@/lib/admin/action-guard";
-import { issueFromError } from "@/lib/admin/issue";
+import {
+  accept,
+  finishApiFailure,
+  FormDataReader,
+  reject,
+  runAdminAction,
+  runAdminRequest,
+} from "@/lib/admin/action-shell";
 import {
   validateMediaMetadata,
   type MediaVisibility,
 } from "@/lib/admin/media-rules";
 import type { PresignUploadState } from "@/lib/admin/media-upload";
-import {
-  DEFAULT_SERVICE_ACTION_API,
-  handleCompleteMediaUpload,
-  handleDeleteMedia,
-  handleUpdateMedia,
-} from "@/lib/admin/service-actions";
-
-function readString(formData: FormData, name: string): string {
-  const value = formData.get(name);
-  return typeof value === "string" ? value : "";
-}
 
 function readVisibility(value: string): MediaVisibility | null {
   return value === "public" || value === "private" ? value : null;
 }
 
-/** An empty number input means "not recorded". */
-function readOptionalInteger(value: string): number | null {
-  if (!value.trim()) {
-    return null;
-  }
-
-  return Number.parseInt(value, 10);
-}
-
 function revalidateMedia(id?: string): string[] {
   return ["/admin/media", ...(id ? [`/admin/media/${id}`] : [])];
+}
+
+function presignError(
+  message: string,
+  fields?: Record<string, string>,
+  requestId?: string,
+): PresignUploadState {
+  return {
+    status: "error",
+    error: {
+      message,
+      ...(fields ? { fields } : {}),
+      ...(requestId ? { requestId } : {}),
+    },
+  };
 }
 
 /**
@@ -48,148 +52,133 @@ export async function presignMediaUploadAction(
   _previous: PresignUploadState,
   formData: FormData,
 ): Promise<PresignUploadState> {
-  const begin = await beginContentAction();
+  return runAdminRequest(
+    async (client) => {
+      const form = new FormDataReader(formData);
+      const filename = form.text("filename");
+      const mimeType = form.text("mime_type").toLowerCase();
+      const byteSize = form.integer("byte_size") ?? 0;
+      const visibility = readVisibility(form.text("visibility"));
+      const altText = form.optional("alt_text");
 
-  if (!begin.ok) {
-    if (begin.state.status === "error" && begin.state.issue.redirectTo) {
-      redirect(begin.state.issue.redirectTo);
-    }
+      if (!visibility) {
+        return presignError(
+          "Choose public or private visibility.",
+          { visibility: "Choose public or private visibility." },
+        );
+      }
 
-    return {
-      status: "error",
-      error: {
-        message:
-          begin.state.status === "error"
-            ? begin.state.issue.message
-            : "Could not start the upload.",
-      },
-    };
-  }
+      const issues = validateMediaMetadata({
+        visibility,
+        mimeType,
+        byteSize,
+        altText,
+        originalFilename: filename,
+      });
 
-  const filename = readString(formData, "filename").trim();
-  const mimeType = readString(formData, "mime_type").trim().toLowerCase();
-  const byteSize = readOptionalInteger(readString(formData, "byte_size"));
-  const visibility = readVisibility(readString(formData, "visibility"));
-  const altText = readString(formData, "alt_text").trim() || null;
+      if (issues.length > 0) {
+        return presignError(
+          "Check the file before uploading.",
+          Object.fromEntries(
+            issues.map((issue) => [issue.field, issue.message]),
+          ),
+        );
+      }
 
-  if (!visibility) {
-    return {
-      status: "error",
-      error: {
-        message: "Choose public or private visibility.",
-        fields: { visibility: "Choose public or private visibility." },
-      },
-    };
-  }
+      const result = await createMediaUpload(client, {
+        filename,
+        mime_type: mimeType,
+        byte_size: byteSize,
+        visibility,
+        alt_text: altText,
+      });
 
-  const issues = validateMediaMetadata({
-    visibility,
-    mimeType,
-    byteSize: byteSize ?? 0,
-    altText,
-    originalFilename: filename,
-  });
+      if (!result.ok) {
+        const state = finishApiFailure(result.error);
+        if (state.status === "error") {
+          return presignError(
+            state.issue.message,
+            state.issue.fields,
+            state.issue.requestId,
+          );
+        }
+        return presignError("Could not start the upload.");
+      }
 
-  if (issues.length > 0) {
-    return {
-      status: "error",
-      error: {
-        message: "Check the file before uploading.",
-        fields: Object.fromEntries(
-          issues.map((issue) => [issue.field, issue.message]),
-        ),
-      },
-    };
-  }
-
-  const result = await createMediaUpload(begin.access.client, {
-    filename,
-    mime_type: mimeType,
-    byte_size: byteSize as number,
-    visibility,
-    alt_text: altText,
-  });
-
-  if (!result.ok) {
-    const issue = issueFromError(result.error);
-
-    if (issue.redirectTo) {
-      redirect(issue.redirectTo);
-    }
-
-    return {
-      status: "error",
-      error: {
-        message: issue.message,
-        fields: issue.fields,
-        requestId: issue.requestId,
-      },
-    };
-  }
-
-  return {
-    status: "ready",
-    target: {
-      uploadUrl: result.data.upload_url,
-      method: result.data.method,
-      headers: result.data.headers,
-      bucket: result.data.bucket,
-      objectKey: result.data.object_key,
-      expiresAt: result.data.expires_at,
+      return {
+        status: "ready",
+        target: {
+          uploadUrl: result.data.upload_url,
+          method: result.data.method,
+          headers: result.data.headers,
+          bucket: result.data.bucket,
+          objectKey: result.data.object_key,
+          expiresAt: result.data.expires_at,
+        },
+        file: {
+          filename,
+          mimeType,
+          byteSize,
+          visibility,
+          altText,
+        },
+      };
     },
-    file: {
-      filename,
-      mimeType,
-      byteSize: byteSize as number,
-      visibility,
-      altText,
-    },
-  };
+    (state) =>
+      state.status === "error"
+        ? presignError(
+            state.issue.message,
+            state.issue.fields,
+            state.issue.requestId,
+          )
+        : presignError("Could not start the upload."),
+  );
 }
 
 export async function completeMediaUploadAction(
   _previous: AdminActionState,
   formData: FormData,
 ): Promise<AdminActionState> {
-  const begin = await beginContentAction();
-
-  if (!begin.ok) {
-    return finishAction(begin.state);
-  }
-
-  const visibility = readVisibility(readString(formData, "visibility"));
-
-  if (!visibility) {
-    return finishAction({
-      status: "error",
-      issue: {
-        kind: "validation",
-        code: "validation_error",
-        message: "Check the highlighted fields.",
-        fields: { visibility: "Choose public or private visibility." },
-      },
-    });
-  }
-
-  const state = await handleCompleteMediaUpload({
-    client: begin.access.client,
-    api: DEFAULT_SERVICE_ACTION_API,
-    role: begin.access.profile.role,
-    bucket: readString(formData, "bucket"),
-    objectKey: readString(formData, "object_key"),
-    originalFilename: readString(formData, "original_filename"),
-    mimeType: readString(formData, "mime_type"),
-    byteSize: readOptionalInteger(readString(formData, "byte_size")) ?? 0,
-    checksum: readString(formData, "checksum"),
-    altText: readString(formData, "alt_text") || null,
-    visibility,
-    width: readOptionalInteger(readString(formData, "width")),
-    height: readOptionalInteger(readString(formData, "height")),
-  });
-
-  return finishAction(state, {
-    redirectTo: "/admin/media?notice=uploaded",
-    revalidate: revalidateMedia(),
+  return runAdminAction({
+    formData,
+    decode: (form) => {
+      const visibility = readVisibility(form.text("visibility"));
+      if (!visibility) {
+        return reject("Check the highlighted fields.", {
+          visibility: "Choose public or private visibility.",
+        });
+      }
+      return accept({
+        bucket: form.text("bucket"),
+        objectKey: form.text("object_key"),
+        originalFilename: form.text("original_filename"),
+        mimeType: form.text("mime_type").toLowerCase(),
+        byteSize: form.integer("byte_size") ?? 0,
+        checksum: form.text("checksum"),
+        altText: form.optional("alt_text"),
+        visibility,
+        width: form.integer("width"),
+        height: form.integer("height"),
+      });
+    },
+    execute: (client, input) =>
+      completeMediaUpload(client, {
+        bucket: input.bucket,
+        object_key: input.objectKey,
+        original_filename: input.originalFilename,
+        mime_type: input.mimeType,
+        byte_size: input.byteSize,
+        checksum: input.checksum,
+        width: input.width,
+        height: input.height,
+        alt_text: input.altText,
+        visibility: input.visibility,
+      }),
+    success: () => ({
+      message: "Media uploaded.",
+      redirectTo: "/admin/media?notice=uploaded",
+      revalidate: revalidateMedia(),
+    }),
   });
 }
 
@@ -198,41 +187,40 @@ export async function updateMediaAction(
   _previous: AdminActionState,
   formData: FormData,
 ): Promise<AdminActionState> {
-  const begin = await beginContentAction();
-
-  if (!begin.ok) {
-    return finishAction(begin.state);
-  }
-
-  const visibility = readVisibility(readString(formData, "visibility"));
-
-  if (!visibility) {
-    return finishAction({
-      status: "error",
-      issue: {
-        kind: "validation",
-        code: "validation_error",
-        message: "Check the highlighted fields.",
-        fields: { visibility: "Choose public or private visibility." },
-      },
-    });
-  }
-
-  const state = await handleUpdateMedia({
-    client: begin.access.client,
-    api: DEFAULT_SERVICE_ACTION_API,
-    role: begin.access.profile.role,
-    id,
-    originalFilename: readString(formData, "original_filename"),
-    altText: readString(formData, "alt_text") || null,
-    visibility,
-    width: readOptionalInteger(readString(formData, "width")),
-    height: readOptionalInteger(readString(formData, "height")),
-  });
-
-  return finishAction(state, {
-    redirectTo: `/admin/media/${id}?notice=media-saved`,
-    revalidate: revalidateMedia(id),
+  return runAdminAction({
+    formData,
+    decode: (form) => {
+      const visibility = readVisibility(form.text("visibility"));
+      if (!visibility) {
+        return reject("Check the highlighted fields.", {
+          visibility: "Choose public or private visibility.",
+        });
+      }
+      return accept({
+        originalFilename: form.text("original_filename"),
+        altText: form.optional("alt_text"),
+        visibility,
+        width: form.integer("width"),
+        height: form.integer("height"),
+      });
+    },
+    execute: (client, input) =>
+      updateMedia(
+        client,
+        { path: { id } },
+        {
+          alt_text: input.altText,
+          visibility: input.visibility,
+          original_filename: input.originalFilename,
+          width: input.width,
+          height: input.height,
+        },
+      ),
+    success: () => ({
+      message: "Media metadata updated.",
+      redirectTo: `/admin/media/${id}?notice=media-saved`,
+      revalidate: revalidateMedia(id),
+    }),
   });
 }
 
@@ -241,22 +229,22 @@ export async function deleteMediaAction(
   _previous: AdminActionState,
   formData: FormData,
 ): Promise<AdminActionState> {
-  const begin = await beginContentAction();
-
-  if (!begin.ok) {
-    return finishAction(begin.state);
-  }
-
-  const state = await handleDeleteMedia({
-    client: begin.access.client,
-    api: DEFAULT_SERVICE_ACTION_API,
-    role: begin.access.profile.role,
-    id,
-    confirmed: readString(formData, "confirm") === "yes",
-  });
-
-  return finishAction(state, {
-    redirectTo: "/admin/media?notice=media-deleted",
-    revalidate: revalidateMedia(id),
+  return runAdminAction({
+    formData,
+    decode: (form) => {
+      if (form.text("confirm") !== "yes") {
+        return reject("Check the highlighted fields.", {
+          confirm:
+            "Confirm the delete. Media referenced by content cannot be deleted.",
+        });
+      }
+      return accept(undefined);
+    },
+    execute: (client) => deleteMedia(client, { path: { id } }),
+    success: () => ({
+      message: "Media soft-deleted.",
+      redirectTo: "/admin/media?notice=media-deleted",
+      revalidate: revalidateMedia(id),
+    }),
   });
 }
