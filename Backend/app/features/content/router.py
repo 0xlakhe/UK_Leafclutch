@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.models import User
 from app.db.session import get_session
 from app.features.auth.dependencies import require_admin, require_staff
-from app.features.content import approvals, drafting, publishing, queries
+from app.features.content import queries, workflow
 from app.features.content.collections.registry import get_collection_adapter
 from app.features.content.dependencies import get_revalidator
 from app.features.content.revalidation import Revalidator
@@ -79,7 +79,7 @@ async def create_admin_content(
     session: AsyncSession = Depends(get_session),
 ) -> ContentItemDetail:
     adapter = get_collection_adapter(collection)
-    return await drafting.create_content(session, adapter, actor, payload)
+    return await workflow.create_content(session, adapter, actor, payload)
 
 
 @router.post("/content/{collection}/order", response_model=ContentItemList)
@@ -90,7 +90,7 @@ async def order_admin_content(
     session: AsyncSession = Depends(get_session),
 ) -> ContentItemList:
     adapter = get_collection_adapter(collection)
-    return await publishing.order_content(session, adapter, actor, payload.items)
+    return await workflow.order_content(session, adapter, actor, payload.items)
 
 
 @router.get(
@@ -117,7 +117,7 @@ async def delete_admin_content(
     session: AsyncSession = Depends(get_session),
 ) -> None:
     adapter = get_collection_adapter(collection)
-    await drafting.delete_content(session, adapter, actor, content_id)
+    await workflow.delete_content(session, adapter, actor, content_id)
 
 
 @router.put(
@@ -133,7 +133,7 @@ async def save_admin_content_draft(
     session: AsyncSession = Depends(get_session),
 ) -> ContentVersion:
     adapter = get_collection_adapter(collection)
-    return await drafting.save_draft(
+    return await workflow.save_draft(
         session,
         adapter,
         actor,
@@ -155,7 +155,7 @@ async def submit_admin_content(
     session: AsyncSession = Depends(get_session),
 ) -> ContentItemDetail:
     adapter = get_collection_adapter(collection)
-    return await drafting.submit_review(session, adapter, actor, content_id)
+    return await workflow.submit_review(session, adapter, actor, content_id)
 
 
 @router.post(
@@ -171,7 +171,7 @@ async def publish_admin_content(
     revalidator: Revalidator = Depends(get_revalidator),
 ) -> ContentItemDetail:
     adapter = get_collection_adapter(collection)
-    return await publishing.publish_content(
+    return await workflow.publish_content(
         session,
         adapter,
         revalidator,
@@ -193,7 +193,7 @@ async def unpublish_admin_content(
     revalidator: Revalidator = Depends(get_revalidator),
 ) -> ContentItemDetail:
     adapter = get_collection_adapter(collection)
-    return await publishing.unpublish_content(
+    return await workflow.unpublish_content(
         session, adapter, revalidator, actor, content_id
     )
 
@@ -211,7 +211,7 @@ async def rollback_admin_content(
     revalidator: Revalidator = Depends(get_revalidator),
 ) -> ContentItemDetail:
     adapter = get_collection_adapter(collection)
-    return await publishing.rollback_content(
+    return await workflow.rollback_content(
         session,
         adapter,
         revalidator,
@@ -232,7 +232,7 @@ async def approve_legal_page(
     session: AsyncSession = Depends(get_session),
 ) -> ContentItemDetail:
     adapter = get_collection_adapter("legal-pages")
-    return await approvals.approve_legal_version(
+    return await workflow.approve_legal_version(
         session, adapter, actor, content_id, payload.version_id
     )
 
@@ -248,7 +248,7 @@ async def approve_product(
     session: AsyncSession = Depends(get_session),
 ) -> ContentItemDetail:
     adapter = get_collection_adapter("products")
-    return await approvals.approve_product_version(
+    return await workflow.approve_product_version(
         session, adapter, actor, content_id, payload.version_id
     )
 

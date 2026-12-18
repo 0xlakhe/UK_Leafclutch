@@ -1,4 +1,4 @@
-"""Admin content workflow over the collection adapter seam.
+"""Shared content record hydration and transaction helpers.
 
 Draft versions are immutable inserts, the identity owns the draft and published
 pointers, and the published pointer only moves after the stored payload has been
@@ -34,7 +34,7 @@ from app.features.content.schemas import (
 )
 
 
-def _now() -> datetime:
+def now() -> datetime:
     return datetime.now(UTC)
 
 
@@ -53,7 +53,7 @@ def _parse_if_match(value: str) -> UUID:
         ) from exc
 
 
-def _expected_version(
+def expected_version(
     body_expected: UUID | None, if_match: str | None
 ) -> UUID | None:
     header = _parse_if_match(if_match) if if_match is not None else None
@@ -72,7 +72,7 @@ def _expected_version(
     return body_expected if body_expected is not None else header
 
 
-async def _user_map(
+async def user_map(
     session: AsyncSession, user_ids: set[UUID]
 ) -> dict[UUID, UserSummary]:
     if not user_ids:
@@ -87,7 +87,7 @@ async def _user_map(
     }
 
 
-async def _require_item(
+async def require_item(
     session: AsyncSession,
     adapter: CollectionAdapter,
     item_id: UUID,
@@ -106,7 +106,7 @@ async def _require_item(
     return item
 
 
-async def _load_version(
+async def load_version(
     session: AsyncSession,
     adapter: CollectionAdapter,
     item: Any,
@@ -122,7 +122,7 @@ async def _load_version(
     return version
 
 
-async def _next_version_number(
+async def next_version_number(
     session: AsyncSession, adapter: CollectionAdapter, item_id: UUID
 ) -> int:
     model = adapter.version_model
@@ -135,12 +135,12 @@ async def _next_version_number(
     return (current or 0) + 1
 
 
-def _touch(item: Any, actor: User) -> None:
-    item.updated_at = _now()
+def touch(item: Any, actor: User) -> None:
+    item.updated_at = now()
     item.updated_by_user_id = actor.id
 
 
-async def _store_version(
+async def store_version(
     session: AsyncSession,
     adapter: CollectionAdapter,
     identity: Any,
@@ -164,7 +164,7 @@ async def _store_version(
         raise
 
 
-def _version_summary(
+def version_summary(
     version: Any, users: dict[UUID, UserSummary]
 ) -> ContentVersionSummary:
     return ContentVersionSummary(
@@ -175,7 +175,7 @@ def _version_summary(
     )
 
 
-async def _content_version(
+async def content_version(
     session: AsyncSession,
     adapter: CollectionAdapter,
     item: Any,
@@ -193,7 +193,7 @@ async def _content_version(
     )
 
 
-def _item_summary(
+def item_summary(
     adapter: CollectionAdapter,
     item: Any,
     users: dict[UUID, UserSummary],
@@ -214,12 +214,12 @@ def _item_summary(
     )
 
 
-async def _item_summaries(
+async def item_summaries(
     session: AsyncSession,
     adapter: CollectionAdapter,
     rows: list[Any],
 ) -> list[ContentItemSummary]:
-    users = await _user_map(
+    users = await user_map(
         session,
         {
             row.updated_by_user_id
@@ -237,7 +237,7 @@ async def _item_summaries(
         session, adapter.subject_attr, version_ids
     )
     return [
-        _item_summary(
+        item_summary(
             adapter,
             row,
             users,
@@ -247,16 +247,16 @@ async def _item_summaries(
     ]
 
 
-async def _build_detail(
+async def build_detail(
     session: AsyncSession, adapter: CollectionAdapter, item: Any
 ) -> ContentItemDetail:
     draft = (
-        await _load_version(session, adapter, item, item.draft_version_id)
+        await load_version(session, adapter, item, item.draft_version_id)
         if item.draft_version_id is not None
         else None
     )
     published = (
-        await _load_version(
+        await load_version(
             session, adapter, item, item.published_version_id
         )
         if item.published_version_id is not None
@@ -271,32 +271,32 @@ async def _build_detail(
         )
         if value is not None
     }
-    users = await _user_map(session, user_ids)
+    users = await user_map(session, user_ids)
     approval_version_id = item.draft_version_id or item.published_version_id
     approvals = await load_approval_summaries(
         session,
         adapter.subject_attr,
         {approval_version_id} if approval_version_id is not None else set(),
     )
-    summary = _item_summary(
+    summary = item_summary(
         adapter, item, users, approvals.get(approval_version_id)
     )
     return ContentItemDetail(
         **summary.model_dump(),
         draft=(
-            await _content_version(session, adapter, item, draft, users)
+            await content_version(session, adapter, item, draft, users)
             if draft is not None
             else None
         ),
         published=(
-            await _content_version(session, adapter, item, published, users)
+            await content_version(session, adapter, item, published, users)
             if published is not None
             else None
         ),
     )
 
 
-async def _commit(session: AsyncSession) -> None:
+async def commit(session: AsyncSession) -> None:
     try:
         await session.commit()
     except IntegrityError as exc:
