@@ -88,8 +88,8 @@ Never expose a server-only value to the browser. Do not add `NEXT_PUBLIC_` Supab
 | `pnpm test` | Vitest with mocked `fetch`; component views use React Testing Library and jsdom. No real backend calls. |
 | `pnpm test:e2e` | Build, then Playwright smoke tests against the stub API and a stub Turnstile. No real backend or Supabase. |
 | `pnpm test:e2e:install` | Download the Playwright Chromium browser once per machine. |
-| `pnpm api:generate` | Regenerate `src/lib/api/schema.d.ts` from `../Backend/docs/openapi.yaml`. |
-| `pnpm api:check` | Regenerate in memory and fail if the committed types have drifted. |
+| `pnpm api:generate` | Regenerate `src/lib/api/schema.d.ts` from `../Backend/docs/openapi.yaml` and `src/lib/admin/collection-model.generated.ts` from `../Backend/docs/content-collections.json`. |
+| `pnpm api:check` | Regenerate both in memory and fail if the committed types or collection model have drifted. |
 
 ## Architecture
 
@@ -126,8 +126,8 @@ Browser
 - `src/lib/auth/` owns the server-only Supabase client, cookie flags, sign-in/TOTP/invite/reset flows, CSRF check, failed-login throttle, audit hashing and the protected-shell guard. There is no browser Supabase client.
 - `src/proxy.ts` refreshes the Supabase session on `/admin/:path*` before a server component renders.
 - `src/app/admin/(protected)/` is the guarded area. `/admin/content` lists the nine collections, `/admin/content/[collection]` filters and paginates, `/admin/content/[collection]/[id]` edits drafts and versions, and `/admin/preview/[collection]/[id]` reads the typed preview endpoint. `/admin/media`, `/admin/approvals`, `/admin/enquiries`, `/admin/users` and `/admin/audit` are the F5 screens. `src/app/admin/(auth)/` holds the public auth screens.
-- `src/lib/admin/access.ts` resolves the cached admin profile and injects the Supabase access token into the server-only Bearer client. `src/lib/admin/data.ts` wraps the typed list/detail/version/preview services. `src/lib/admin/dashboard.ts` groups the data-only dashboard response and derives group labels from `COLLECTIONS`. `src/lib/admin/action-shell.ts` is the one server action shell: it runs same-origin/session preconditions, decodes FormData, calls the typed service, maps FastAPI errors through `issueFromError`, then redirects/revalidates. The route `actions.ts` files are small per-domain input adapters over that shell; role and field rules stay on FastAPI.
-- `src/lib/admin/collections.ts`, `query.ts`, `payload.ts`, `media-rules.ts`, `issue.ts` and `action-state.ts` are shared with the client. They contain no token, server client or auth import. `src/lib/admin/boundary.test.ts` enforces that split. `payload.ts` checks only JSON syntax and the collection discriminator; `media-rules.ts` is the browser upload preflight.
+- `src/lib/admin/access.ts` resolves the cached admin profile and injects the Supabase access token into the server-only Bearer client. `src/lib/admin/data.ts` wraps the typed list/detail/version/preview services. `src/lib/admin/dashboard.ts` groups the data-only dashboard response using the generated collection model. `src/lib/admin/action-shell.ts` is the one server action shell: it runs same-origin/session preconditions, decodes FormData, calls the typed service, maps FastAPI errors through `issueFromError`, then redirects/revalidates. The route `actions.ts` files are small per-domain input adapters over that shell; role and field rules stay on FastAPI.
+- `src/lib/admin/collection-model.generated.ts` is generated from `Backend/docs/content-collections.json` (emitted from backend collection declarations), and `collections.ts`, `starter-payload.ts`, dashboard labels/groups and create-form templates derive from it; do not edit the generated file. `src/lib/admin/collections.ts`, `query.ts`, `payload.ts`, `media-rules.ts`, `issue.ts` and `action-state.ts` are shared with the client. They contain no token, server client or auth import. `src/lib/admin/boundary.test.ts` enforces that split. `payload.ts` checks only JSON syntax and the collection discriminator; `media-rules.ts` is the browser upload preflight.
 - `src/components/admin/` holds the shell navigation, list, editor, action forms, feedback and preview. The JSON editor checks only JSON syntax and the collection discriminator locally; FastAPI's 422 field errors are authoritative and rendered with the request id.
 - The staff preview lists `Cache-Control: no-store` and `X-Robots-Tag: noindex, nofollow` in `next.config.ts`; the preview read also uses the no-store authenticated client.
 
@@ -195,7 +195,7 @@ src/components/site/     Public header, footer, landings, Markdown, enquiry form
 src/components/admin/    Admin nav, lists, editor, action forms, preview
 src/lib/api/             Generated types, clients, errors, services
 src/lib/api/services/    One function per OpenAPI operation
-src/lib/admin/           Server access/data/action shell plus shared collection, query, payload, media, issue and state helpers
+src/lib/admin/           Server access/data/action shell plus shared collection, query, payload, media, issue and state helpers; generated collection model
 src/lib/auth/            Server-only BFF auth, cookies, CSRF, throttle, guard
 src/lib/site/            Public loaders, metadata, links, enquiry state and action
 src/components/          Small shared form and UI components

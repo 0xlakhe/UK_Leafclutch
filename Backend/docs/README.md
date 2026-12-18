@@ -11,7 +11,7 @@ Status date: 15 December 2026.
 | Item                   | Status                                                                                                                                                                                                             |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Backend code           | Phase 1 slices implemented locally: health, auth, public content, enquiries, admin content, approvals, media, users, audit, preview, email outbox and retention workers.                                           |
-| Test suite             | 486 tests pass against the local PostgreSQL database.                                                                                                                                                              |
+| Test suite             | 491 tests pass against the local PostgreSQL database.                                                                                                                                                              |
 | Schema                 | 27 application tables, RLS enabled on all 27, five Alembic revisions. Code head is `b4e7c2a9d1f5`.                                                                                                               |
 | API contract           | `docs/openapi.yaml` is valid OpenAPI 3.1; `tests/test_openapi_contract.py` enforces the contract shape, security and collection union.                                                                         |
 | Branch                 | `prabesh-00` is the single development branch (backend and the frontend harness); `prabesh-backend` is the Backend-only delivery branch; the follow-ups branch is retired. No production deployment.           |
@@ -74,6 +74,7 @@ The seed refuses any environment other than `development` and any database host 
 | [0009-bff-cookie-transport.md](adr/0009-bff-cookie-transport.md)                 | The BFF stores the Supabase session in an HttpOnly cookie plus a signed admin-session cookie; tokens are never exposed to browser JavaScript, and a server-side session store is future hardening. |
 | [0010-bff-client-ip-trust.md](adr/0010-bff-client-ip-trust.md)                   | The BFF forwards the visitor IP in a validated `X-Client-IP` behind the shared BFF secret; FastAPI does not trust `CF-Connecting-IP` or the socket peer, and fails closed.                     |
 | [0011-deep-module-seams-and-action-shell.md](adr/0011-deep-module-seams-and-action-shell.md) | Feature-owned dashboard summaries, declared collection facts over one content workflow, one Media lifecycle/visibility policy, one published-read seam and one Admin action shell; database guards remain the last line. |
+| [0012-collection-owned-facts-and-generated-admin-model.md](adr/0012-collection-owned-facts-and-generated-admin-model.md) | Enquiry uses the published-read seam, collection-owned Media declarations drive validation/reference/hydration, one content mutation workflow, and a generated Admin collection model. |
 
 ## How these documents stay in step
 
