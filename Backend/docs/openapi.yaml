@@ -1663,19 +1663,20 @@ paths:
         reviewed collections (page-sections, services, service-categories,
         projects, proof-items, faqs, legal-pages), excluding products,
         site-settings and soft-deleted rows. The pipeline buckets are
-        exclusive. `by_section` is always six zero-filled rows in fixed
-        order; the services row merges services and service-categories.
-        `review_queue` holds the newest 50 non-published records ordered by
-        identity `updated_at` then `id`, descending, with the full
-        non-published total.
+        exclusive. `by_collection` is always seven zero-filled rows in registry
+        order (page-sections, services, service-categories, projects,
+        proof-items, faqs, legal-pages); `to_review` is the non-published count
+        for that collection. `review_queue` holds the newest 50 non-published
+        records ordered by identity `updated_at` then `id`, descending, with the
+        full non-published total.
 
         Approvals use the Europe/London civil date: active means unrevoked,
         approved on or before today and not expired; `next_expiry` is the
         earliest non-null `expires_on` among active approvals; `expiring`
-        lists every active approval expiring from today through today + 14
-        days, ordered by `days_left` then id. Record kinds are
-        `Project approval` and `Proof approval`. Media counts live rows by
-        visibility. Admin blocks never include enquiry contents or contacts,
+        lists every active approval expiring from today through today +
+        `expiring_window_days` days, ordered by `days_left` then id. Record
+        kinds are `Project approval` and `Proof approval`. Media counts live
+        rows by visibility. Admin blocks never include enquiry contents or contacts,
         storage keys or URLs, or audit changes, IP addresses or user agents.
         Invite emails and audit summary/actor are Admin-only and match the
         existing Admin endpoints. Responses carry `Cache-Control: no-store`,
@@ -1721,52 +1722,35 @@ paths:
                     unpublished_changes: 2
                     published: 4
                     total: 17
-                  by_section:
-                    - id: sections
-                      label: Page sections
-                      section: Page section
-                      href: /sections
+                  by_collection:
+                    - collection: page-sections
                       total: 10
                       to_review: 8
-                    - id: services
-                      label: Services
-                      section: Service
-                      href: /services
-                      total: 4
-                      to_review: 3
-                    - id: projects
-                      label: Projects
-                      section: Project
-                      href: /projects
-                      total: 2
-                      to_review: 1
-                    - id: proof-items
-                      label: Proof items
-                      section: Proof item
-                      href: /proof-items
-                      total: 0
-                      to_review: 0
-                    - id: faqs
-                      label: FAQs
-                      section: FAQ
-                      href: /faqs
+                    - collection: services
+                      total: 3
+                      to_review: 2
+                    - collection: service-categories
                       total: 1
                       to_review: 1
-                    - id: legal-pages
-                      label: Legal pages
-                      section: Legal page
-                      href: /legal-pages
+                    - collection: projects
+                      total: 2
+                      to_review: 1
+                    - collection: proof-items
+                      total: 0
+                      to_review: 0
+                    - collection: faqs
+                      total: 1
+                      to_review: 1
+                    - collection: legal-pages
                       total: 0
                       to_review: 0
                   review_queue:
                     total: 13
                     items:
                       - id: '00000000-0000-7000-8000-000000000001'
-                        title: Hero
+                        title: hero
                         collection: page-sections
-                        href: /sections
                         status: draft
-                        section: Page section
                         owner: Jane Doe
                         updated_at: '2026-12-15T11:00:00Z'
                 approvals:
@@ -1774,11 +1758,12 @@ paths:
                   next_expiry: '2026-12-20'
                   expiring:
                     - id: '00000000-0000-7000-8000-000000000002'
+                      record_id: '00000000-0000-7000-8000-000000000003'
                       record_title: Acme rebrand
                       record_kind: Project approval
-                      href: '/projects/00000000-0000-7000-8000-000000000003'
                       expires_on: '2026-12-20'
                       days_left: 5
+                  expiring_window_days: 14
                 media:
                   total: 8
                   private: 3
@@ -3322,21 +3307,21 @@ components:
         total:
           type: integer
           minimum: 0
-    DashboardSectionRow:
+    DashboardCollectionCount:
       type: object
       additionalProperties: false
-      required: [id, label, section, href, total, to_review]
+      required: [collection, total, to_review]
       properties:
-        id:
+        collection:
           type: string
-          enum: [sections, services, projects, proof-items, faqs, legal-pages]
-        label:
-          type: string
-        section:
-          type: string
-          description: Singular screen label for the section.
-        href:
-          type: string
+          enum:
+            - page-sections
+            - services
+            - service-categories
+            - projects
+            - proof-items
+            - faqs
+            - legal-pages
         total:
           type: integer
           minimum: 0
@@ -3350,9 +3335,7 @@ components:
         - id
         - title
         - collection
-        - href
         - status
-        - section
         - owner
         - updated_at
       properties:
@@ -3366,8 +3349,8 @@ components:
             version, then to an identity fallback where one exists: `slug` for
             services, service-categories and projects; `page_key` for
             legal-pages (including seeded identities with no version). Page
-            sections derive from `section_key` and proof items from `kind`
-            without a version. A versionless FAQ returns an empty string.
+            sections return their raw `section_key` and proof items their raw
+            `kind` without a version. A versionless FAQ returns an empty string.
         collection:
           type: string
           enum:
@@ -3378,13 +3361,9 @@ components:
             - proof-items
             - faqs
             - legal-pages
-        href:
-          type: string
         status:
           type: string
           enum: [draft, in_review]
-        section:
-          type: string
         owner:
           type: [string, 'null']
         updated_at:
@@ -3406,33 +3385,36 @@ components:
     DashboardContent:
       type: object
       additionalProperties: false
-      required: [pipeline, by_section, review_queue]
+      required: [pipeline, by_collection, review_queue]
       properties:
         pipeline:
           $ref: '#/components/schemas/DashboardPipeline'
-        by_section:
+        by_collection:
           type: array
-          minItems: 6
-          maxItems: 6
+          minItems: 7
+          maxItems: 7
           items:
-            $ref: '#/components/schemas/DashboardSectionRow'
+            $ref: '#/components/schemas/DashboardCollectionCount'
         review_queue:
           $ref: '#/components/schemas/DashboardReviewQueue'
     DashboardExpiringApproval:
       type: object
       additionalProperties: false
-      required: [id, record_title, record_kind, href, expires_on, days_left]
+      required: [id, record_id, record_title, record_kind, expires_on, days_left]
       properties:
         id:
           type: string
           format: uuid
+        record_id:
+          type: string
+          format: uuid
+          description: The approved project id or proof-item id.
         record_title:
           type: string
+          description: Project title, or the raw proof kind for a proof approval.
         record_kind:
           type: string
           enum: [Project approval, Proof approval]
-        href:
-          type: string
         expires_on:
           type: string
           format: date
@@ -3442,7 +3424,7 @@ components:
     DashboardApprovals:
       type: object
       additionalProperties: false
-      required: [active, next_expiry, expiring]
+      required: [active, next_expiry, expiring, expiring_window_days]
       properties:
         active:
           type: integer
@@ -3454,6 +3436,10 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/DashboardExpiringApproval'
+        expiring_window_days:
+          type: integer
+          minimum: 1
+          description: Days from today that `expiring` includes.
     DashboardMedia:
       type: object
       additionalProperties: false

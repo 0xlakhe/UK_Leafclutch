@@ -275,7 +275,12 @@ describe("admin dashboard view", () => {
             ...base.content,
             review_queue: { total: 0, items: [] },
           },
-          approvals: { active: 0, next_expiry: null, expiring: [] },
+          approvals: {
+            active: 0,
+            next_expiry: null,
+            expiring: [],
+            expiring_window_days: 14,
+          },
           enquiries: {
             total: 0,
             new: 0,
@@ -339,9 +344,7 @@ describe("admin dashboard view", () => {
                   id: "f1234567-89ab-7cde-8f01-23456789abcd",
                   title: "",
                   collection: "faqs",
-                  href: "/faqs",
                   status: "draft",
-                  section: "FAQ",
                   owner: null,
                   updated_at: "2026-12-15T10:00:00Z",
                 },
@@ -367,9 +370,7 @@ describe("admin dashboard view", () => {
       id: `00000000-0000-0000-0000-${String(index).padStart(12, "0")}`,
       title: `Queue item ${index + 1}`,
       collection: "faqs" as const,
-      href: "/faqs",
       status: "draft" as const,
-      section: "FAQ",
       owner: null,
       updated_at: "2026-12-15T10:00:00Z",
     }));

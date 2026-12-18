@@ -49,6 +49,7 @@ from app.features.audit.service import audit_cutoff
 from app.features.dashboard.schemas import (
     DashboardActivity,
     DashboardApprovals,
+    DashboardCollectionCount,
     DashboardContent,
     DashboardEnquiries,
     DashboardExpiringApproval,
@@ -58,79 +59,35 @@ from app.features.dashboard.schemas import (
     DashboardRecentActivity,
     DashboardReviewQueue,
     DashboardReviewQueueItem,
-    DashboardSectionRow,
     DashboardStaff,
     DashboardSummary,
+    ReviewedCollection,
 )
 
 REVIEW_QUEUE_LIMIT = 50
 RECENT_ACTIVITY_LIMIT = 5
 EXPIRING_WINDOW_DAYS = 14
 
-PAGE_SECTION_LABELS: dict[str, str] = {
-    "hero": "Hero",
-    "proof_figures": "Proof figures",
-    "services": "Services",
-    "not_sure": "Not sure",
-    "featured_work": "Featured work",
-    "how_we_work": "How we work",
-    "about": "About",
-    "testimonials": "Testimonials",
-    "faqs": "FAQs",
-    "contact": "Contact",
-}
-
-PROOF_KIND_LABELS: dict[str, str] = {
-    "figure": "Figure",
-    "testimonial": "Testimonial",
-    "logo": "Logo",
-}
-
-_ReviewedCollection = Literal[
-    "page-sections",
-    "services",
-    "service-categories",
-    "projects",
-    "proof-items",
-    "faqs",
-    "legal-pages",
-]
-
 
 @dataclass(frozen=True)
 class _CollectionSpec:
-    key: _ReviewedCollection
+    key: ReviewedCollection
     identity_model: type[Any]
-    section: str
-    href: str
     title_kind: Literal["page_section", "proof_kind", "version"]
     version_model: type[Any] | None = None
     title_column: str | None = None
     fallback_column: str | None = None
 
 
-@dataclass(frozen=True)
-class _SectionGroup:
-    id: str
-    label: str
-    section: str
-    href: str
-    collections: tuple[_ReviewedCollection, ...]
-
-
 COLLECTION_SPECS: tuple[_CollectionSpec, ...] = (
     _CollectionSpec(
         key="page-sections",
         identity_model=PageSection,
-        section="Page section",
-        href="/sections",
         title_kind="page_section",
     ),
     _CollectionSpec(
         key="services",
         identity_model=Service,
-        section="Service",
-        href="/services",
         title_kind="version",
         version_model=ServiceVersion,
         title_column="title",
@@ -139,8 +96,6 @@ COLLECTION_SPECS: tuple[_CollectionSpec, ...] = (
     _CollectionSpec(
         key="service-categories",
         identity_model=ServiceCategory,
-        section="Service",
-        href="/services",
         title_kind="version",
         version_model=ServiceCategoryVersion,
         title_column="name",
@@ -149,8 +104,6 @@ COLLECTION_SPECS: tuple[_CollectionSpec, ...] = (
     _CollectionSpec(
         key="projects",
         identity_model=Project,
-        section="Project",
-        href="/projects",
         title_kind="version",
         version_model=ProjectVersion,
         title_column="title",
@@ -159,15 +112,11 @@ COLLECTION_SPECS: tuple[_CollectionSpec, ...] = (
     _CollectionSpec(
         key="proof-items",
         identity_model=ProofItem,
-        section="Proof item",
-        href="/proof-items",
         title_kind="proof_kind",
     ),
     _CollectionSpec(
         key="faqs",
         identity_model=FAQ,
-        section="FAQ",
-        href="/faqs",
         title_kind="version",
         version_model=FAQVersion,
         title_column="question",
@@ -175,57 +124,10 @@ COLLECTION_SPECS: tuple[_CollectionSpec, ...] = (
     _CollectionSpec(
         key="legal-pages",
         identity_model=LegalPage,
-        section="Legal page",
-        href="/legal-pages",
         title_kind="version",
         version_model=LegalPageVersion,
         title_column="title",
         fallback_column="page_key",
-    ),
-)
-
-SECTION_GROUPS: tuple[_SectionGroup, ...] = (
-    _SectionGroup(
-        id="sections",
-        label="Page sections",
-        section="Page section",
-        href="/sections",
-        collections=("page-sections",),
-    ),
-    _SectionGroup(
-        id="services",
-        label="Services",
-        section="Service",
-        href="/services",
-        collections=("services", "service-categories"),
-    ),
-    _SectionGroup(
-        id="projects",
-        label="Projects",
-        section="Project",
-        href="/projects",
-        collections=("projects",),
-    ),
-    _SectionGroup(
-        id="proof-items",
-        label="Proof items",
-        section="Proof item",
-        href="/proof-items",
-        collections=("proof-items",),
-    ),
-    _SectionGroup(
-        id="faqs",
-        label="FAQs",
-        section="FAQ",
-        href="/faqs",
-        collections=("faqs",),
-    ),
-    _SectionGroup(
-        id="legal-pages",
-        label="Legal pages",
-        section="Legal page",
-        href="/legal-pages",
-        collections=("legal-pages",),
     ),
 )
 
@@ -256,7 +158,7 @@ def _non_published_condition(model: Any) -> Any:
 
 async def _content_counts(
     session: AsyncSession,
-) -> dict[_ReviewedCollection, _Counts]:
+) -> dict[ReviewedCollection, _Counts]:
     selects = []
     for spec in COLLECTION_SPECS:
         model = spec.identity_model
@@ -288,11 +190,11 @@ async def _content_counts(
         )
     union = union_all(*selects).subquery()
     rows = (await session.execute(select(union))).all()
-    by_collection: dict[_ReviewedCollection, _Counts] = {
+    by_collection: dict[ReviewedCollection, _Counts] = {
         spec.key: _Counts(0, 0, 0, 0, 0) for spec in COLLECTION_SPECS
     }
     for row in rows:
-        key = cast(_ReviewedCollection, row.collection)
+        key = cast(ReviewedCollection, row.collection)
         by_collection[key] = _Counts(
             total=int(row.total),
             draft=int(row.draft),
@@ -366,21 +268,13 @@ async def _review_queue_items(
         )
         rows = (await session.execute(query)).all()
         for row in rows:
-            raw = row.raw_title
-            if spec.title_kind == "page_section":
-                title = PAGE_SECTION_LABELS.get(raw, raw)
-            elif spec.title_kind == "proof_kind":
-                title = PROOF_KIND_LABELS.get(raw, raw)
-            else:
-                title = raw if raw is not None else ""
+            title = row.raw_title if row.raw_title is not None else ""
             candidates.append(
                 DashboardReviewQueueItem(
                     id=row.id,
                     title=title,
                     collection=spec.key,
-                    href=spec.href,
                     status=cast(Literal["draft", "in_review"], row.draft_state),
-                    section=spec.section,
                     owner=row.owner,
                     updated_at=row.updated_at,
                 )
@@ -403,18 +297,13 @@ async def _content_section(session: AsyncSession) -> DashboardContent:
         published=sum(count.published for count in counts.values()),
         total=sum(count.total for count in counts.values()),
     )
-    by_section = [
-        DashboardSectionRow(
-            id=group.id,
-            label=group.label,
-            section=group.section,
-            href=group.href,
-            total=sum(counts[key].total for key in group.collections),
-            to_review=sum(
-                counts[key].non_published for key in group.collections
-            ),
+    by_collection = [
+        DashboardCollectionCount(
+            collection=spec.key,
+            total=counts[spec.key].total,
+            to_review=counts[spec.key].non_published,
         )
-        for group in SECTION_GROUPS
+        for spec in COLLECTION_SPECS
     ]
     items = await _review_queue_items(session)
     non_published_total = (
@@ -422,7 +311,7 @@ async def _content_section(session: AsyncSession) -> DashboardContent:
     )
     return DashboardContent(
         pipeline=pipeline,
-        by_section=by_section,
+        by_collection=by_collection,
         review_queue=DashboardReviewQueue(
             total=non_published_total,
             items=items,
@@ -485,22 +374,22 @@ async def _approvals_section(
     expiring: list[DashboardExpiringApproval] = []
     for row in expiring_rows:
         if row.project_version_id is not None:
+            record_id = row.project_id
             record_title = row.project_title
             record_kind: Literal["Project approval", "Proof approval"] = (
                 "Project approval"
             )
-            href = f"/projects/{row.project_id}"
         else:
-            record_title = PROOF_KIND_LABELS.get(row.proof_kind, row.proof_kind)
+            record_id = row.proof_item_id
+            record_title = row.proof_kind
             record_kind = "Proof approval"
-            href = f"/proof-items/{row.proof_item_id}"
         assert row.expires_on is not None
         expiring.append(
             DashboardExpiringApproval(
                 id=row.id,
+                record_id=record_id,
                 record_title=record_title,
                 record_kind=record_kind,
-                href=href,
                 expires_on=row.expires_on,
                 days_left=(row.expires_on - today).days,
             )
@@ -509,6 +398,7 @@ async def _approvals_section(
         active=len(rows),
         next_expiry=next_expiry,
         expiring=expiring,
+        expiring_window_days=EXPIRING_WINDOW_DAYS,
     )
 
 

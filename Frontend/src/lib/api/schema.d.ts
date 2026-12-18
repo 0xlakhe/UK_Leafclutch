@@ -2370,19 +2370,20 @@ export interface paths {
          *     reviewed collections (page-sections, services, service-categories,
          *     projects, proof-items, faqs, legal-pages), excluding products,
          *     site-settings and soft-deleted rows. The pipeline buckets are
-         *     exclusive. `by_section` is always six zero-filled rows in fixed
-         *     order; the services row merges services and service-categories.
-         *     `review_queue` holds the newest 50 non-published records ordered by
-         *     identity `updated_at` then `id`, descending, with the full
-         *     non-published total.
+         *     exclusive. `by_collection` is always seven zero-filled rows in registry
+         *     order (page-sections, services, service-categories, projects,
+         *     proof-items, faqs, legal-pages); `to_review` is the non-published count
+         *     for that collection. `review_queue` holds the newest 50 non-published
+         *     records ordered by identity `updated_at` then `id`, descending, with the
+         *     full non-published total.
          *
          *     Approvals use the Europe/London civil date: active means unrevoked,
          *     approved on or before today and not expired; `next_expiry` is the
          *     earliest non-null `expires_on` among active approvals; `expiring`
-         *     lists every active approval expiring from today through today + 14
-         *     days, ordered by `days_left` then id. Record kinds are
-         *     `Project approval` and `Proof approval`. Media counts live rows by
-         *     visibility. Admin blocks never include enquiry contents or contacts,
+         *     lists every active approval expiring from today through today +
+         *     `expiring_window_days` days, ordered by `days_left` then id. Record
+         *     kinds are `Project approval` and `Proof approval`. Media counts live
+         *     rows by visibility. Admin blocks never include enquiry contents or contacts,
          *     storage keys or URLs, or audit changes, IP addresses or user agents.
          *     Invite emails and audit summary/actor are Admin-only and match the
          *     existing Admin endpoints. Responses carry `Cache-Control: no-store`,
@@ -2421,52 +2422,39 @@ export interface paths {
                          *           "published": 4,
                          *           "total": 17
                          *         },
-                         *         "by_section": [
+                         *         "by_collection": [
                          *           {
-                         *             "id": "sections",
-                         *             "label": "Page sections",
-                         *             "section": "Page section",
-                         *             "href": "/sections",
+                         *             "collection": "page-sections",
                          *             "total": 10,
                          *             "to_review": 8
                          *           },
                          *           {
-                         *             "id": "services",
-                         *             "label": "Services",
-                         *             "section": "Service",
-                         *             "href": "/services",
-                         *             "total": 4,
-                         *             "to_review": 3
+                         *             "collection": "services",
+                         *             "total": 3,
+                         *             "to_review": 2
                          *           },
                          *           {
-                         *             "id": "projects",
-                         *             "label": "Projects",
-                         *             "section": "Project",
-                         *             "href": "/projects",
-                         *             "total": 2,
-                         *             "to_review": 1
-                         *           },
-                         *           {
-                         *             "id": "proof-items",
-                         *             "label": "Proof items",
-                         *             "section": "Proof item",
-                         *             "href": "/proof-items",
-                         *             "total": 0,
-                         *             "to_review": 0
-                         *           },
-                         *           {
-                         *             "id": "faqs",
-                         *             "label": "FAQs",
-                         *             "section": "FAQ",
-                         *             "href": "/faqs",
+                         *             "collection": "service-categories",
                          *             "total": 1,
                          *             "to_review": 1
                          *           },
                          *           {
-                         *             "id": "legal-pages",
-                         *             "label": "Legal pages",
-                         *             "section": "Legal page",
-                         *             "href": "/legal-pages",
+                         *             "collection": "projects",
+                         *             "total": 2,
+                         *             "to_review": 1
+                         *           },
+                         *           {
+                         *             "collection": "proof-items",
+                         *             "total": 0,
+                         *             "to_review": 0
+                         *           },
+                         *           {
+                         *             "collection": "faqs",
+                         *             "total": 1,
+                         *             "to_review": 1
+                         *           },
+                         *           {
+                         *             "collection": "legal-pages",
                          *             "total": 0,
                          *             "to_review": 0
                          *           }
@@ -2476,11 +2464,9 @@ export interface paths {
                          *           "items": [
                          *             {
                          *               "id": "00000000-0000-7000-8000-000000000001",
-                         *               "title": "Hero",
+                         *               "title": "hero",
                          *               "collection": "page-sections",
-                         *               "href": "/sections",
                          *               "status": "draft",
-                         *               "section": "Page section",
                          *               "owner": "Jane Doe",
                          *               "updated_at": "2026-12-15T11:00:00Z"
                          *             }
@@ -2493,13 +2479,14 @@ export interface paths {
                          *         "expiring": [
                          *           {
                          *             "id": "00000000-0000-7000-8000-000000000002",
+                         *             "record_id": "00000000-0000-7000-8000-000000000003",
                          *             "record_title": "Acme rebrand",
                          *             "record_kind": "Project approval",
-                         *             "href": "/projects/00000000-0000-7000-8000-000000000003",
                          *             "expires_on": "2026-12-20",
                          *             "days_left": 5
                          *           }
-                         *         ]
+                         *         ],
+                         *         "expiring_window_days": 14
                          *       },
                          *       "media": {
                          *         "total": 8,
@@ -3292,13 +3279,9 @@ export interface components {
             published: number;
             total: number;
         };
-        DashboardSectionRow: {
+        DashboardCollectionCount: {
             /** @enum {string} */
-            id: "sections" | "services" | "projects" | "proof-items" | "faqs" | "legal-pages";
-            label: string;
-            /** @description Singular screen label for the section. */
-            section: string;
-            href: string;
+            collection: "page-sections" | "services" | "service-categories" | "projects" | "proof-items" | "faqs" | "legal-pages";
             total: number;
             to_review: number;
         };
@@ -3310,16 +3293,14 @@ export interface components {
              *     version, then to an identity fallback where one exists: `slug` for
              *     services, service-categories and projects; `page_key` for
              *     legal-pages (including seeded identities with no version). Page
-             *     sections derive from `section_key` and proof items from `kind`
-             *     without a version. A versionless FAQ returns an empty string.
+             *     sections return their raw `section_key` and proof items their raw
+             *     `kind` without a version. A versionless FAQ returns an empty string.
              */
             title: string;
             /** @enum {string} */
             collection: "page-sections" | "services" | "service-categories" | "projects" | "proof-items" | "faqs" | "legal-pages";
-            href: string;
             /** @enum {string} */
             status: "draft" | "in_review";
-            section: string;
             owner: string | null;
             /** Format: date-time */
             updated_at: string;
@@ -3330,16 +3311,21 @@ export interface components {
         };
         DashboardContent: {
             pipeline: components["schemas"]["DashboardPipeline"];
-            by_section: components["schemas"]["DashboardSectionRow"][];
+            by_collection: components["schemas"]["DashboardCollectionCount"][];
             review_queue: components["schemas"]["DashboardReviewQueue"];
         };
         DashboardExpiringApproval: {
             /** Format: uuid */
             id: string;
+            /**
+             * Format: uuid
+             * @description The approved project id or proof-item id.
+             */
+            record_id: string;
+            /** @description Project title, or the raw proof kind for a proof approval. */
             record_title: string;
             /** @enum {string} */
             record_kind: "Project approval" | "Proof approval";
-            href: string;
             /** Format: date */
             expires_on: string;
             days_left: number;
@@ -3349,6 +3335,8 @@ export interface components {
             /** Format: date */
             next_expiry: string | null;
             expiring: components["schemas"]["DashboardExpiringApproval"][];
+            /** @description Days from today that `expiring` includes. */
+            expiring_window_days: number;
         };
         DashboardMedia: {
             total: number;

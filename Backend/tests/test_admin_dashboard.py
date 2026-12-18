@@ -846,55 +846,14 @@ async def test_dashboard_role_scoping_and_editor_queries(
         "published": 1,
         "total": 3,
     }
-    assert editor_body["content"]["by_section"] == [
-        {
-            "id": "sections",
-            "label": "Page sections",
-            "section": "Page section",
-            "href": "/sections",
-            "total": 0,
-            "to_review": 0,
-        },
-        {
-            "id": "services",
-            "label": "Services",
-            "section": "Service",
-            "href": "/services",
-            "total": 0,
-            "to_review": 0,
-        },
-        {
-            "id": "projects",
-            "label": "Projects",
-            "section": "Project",
-            "href": "/projects",
-            "total": 1,
-            "to_review": 1,
-        },
-        {
-            "id": "proof-items",
-            "label": "Proof items",
-            "section": "Proof item",
-            "href": "/proof-items",
-            "total": 0,
-            "to_review": 0,
-        },
-        {
-            "id": "faqs",
-            "label": "FAQs",
-            "section": "FAQ",
-            "href": "/faqs",
-            "total": 2,
-            "to_review": 1,
-        },
-        {
-            "id": "legal-pages",
-            "label": "Legal pages",
-            "section": "Legal page",
-            "href": "/legal-pages",
-            "total": 0,
-            "to_review": 0,
-        },
+    assert editor_body["content"]["by_collection"] == [
+        {"collection": "page-sections", "total": 0, "to_review": 0},
+        {"collection": "services", "total": 0, "to_review": 0},
+        {"collection": "service-categories", "total": 0, "to_review": 0},
+        {"collection": "projects", "total": 1, "to_review": 1},
+        {"collection": "proof-items", "total": 0, "to_review": 0},
+        {"collection": "faqs", "total": 2, "to_review": 1},
+        {"collection": "legal-pages", "total": 0, "to_review": 0},
     ]
     assert editor_body["content"]["review_queue"] == {
         "total": 2,
@@ -903,9 +862,7 @@ async def test_dashboard_role_scoping_and_editor_queries(
                 "id": str(project_id),
                 "title": "Editor project",
                 "collection": "projects",
-                "href": "/projects",
                 "status": "draft",
-                "section": "Project",
                 "owner": None,
                 "updated_at": "2026-07-01T12:03:00Z",
             },
@@ -913,9 +870,7 @@ async def test_dashboard_role_scoping_and_editor_queries(
                 "id": str(draft_faq_id),
                 "title": "Editor draft FAQ",
                 "collection": "faqs",
-                "href": "/faqs",
                 "status": "draft",
-                "section": "FAQ",
                 "owner": "Test user",
                 "updated_at": "2026-07-01T12:01:00Z",
             },
@@ -927,13 +882,14 @@ async def test_dashboard_role_scoping_and_editor_queries(
         "expiring": [
             {
                 "id": str(approval_id),
+                "record_id": str(project_id),
                 "record_title": "Editor project",
                 "record_kind": "Project approval",
-                "href": f"/projects/{project_id}",
                 "expires_on": (today + timedelta(days=5)).isoformat(),
                 "days_left": 5,
             }
         ],
+        "expiring_window_days": 14,
     }
     assert editor_body["media"] == {"total": 2, "private": 1}
 
@@ -962,13 +918,14 @@ async def test_dashboard_role_scoping_and_editor_queries(
     assert "collections" not in admin_body["content"]
     assert set(admin_body["content"]) == {
         "pipeline",
-        "by_section",
+        "by_collection",
         "review_queue",
     }
     assert set(admin_body["approvals"]) == {
         "active",
         "next_expiry",
         "expiring",
+        "expiring_window_days",
     }
     assert set(admin_body["media"]) == {"total", "private"}
     assert set(admin_body["enquiries"]) == {
@@ -1065,7 +1022,7 @@ async def test_dashboard_pipeline_buckets_and_exclusions(
     assert str(product_id) not in response.text
 
 
-async def test_dashboard_by_section_exact_rows_and_merged_counts(
+async def test_dashboard_by_collection_exact_rows(
     api, db_session, keypair
 ) -> None:
     private_key, _ = keypair
@@ -1119,65 +1076,17 @@ async def test_dashboard_by_section_exact_rows_and_merged_counts(
     response = await api.client.get(BASE, headers=headers)
     assert response.status_code == 200
     content = response.json()["content"]
-    assert content["by_section"] == [
-        {
-            "id": "sections",
-            "label": "Page sections",
-            "section": "Page section",
-            "href": "/sections",
-            "total": 1,
-            "to_review": 1,
-        },
-        {
-            "id": "services",
-            "label": "Services",
-            "section": "Service",
-            "href": "/services",
-            "total": 4,
-            "to_review": 2,
-        },
-        {
-            "id": "projects",
-            "label": "Projects",
-            "section": "Project",
-            "href": "/projects",
-            "total": 1,
-            "to_review": 1,
-        },
-        {
-            "id": "proof-items",
-            "label": "Proof items",
-            "section": "Proof item",
-            "href": "/proof-items",
-            "total": 0,
-            "to_review": 0,
-        },
-        {
-            "id": "faqs",
-            "label": "FAQs",
-            "section": "FAQ",
-            "href": "/faqs",
-            "total": 1,
-            "to_review": 1,
-        },
-        {
-            "id": "legal-pages",
-            "label": "Legal pages",
-            "section": "Legal page",
-            "href": "/legal-pages",
-            "total": 1,
-            "to_review": 1,
-        },
+    assert content["by_collection"] == [
+        {"collection": "page-sections", "total": 1, "to_review": 1},
+        {"collection": "services", "total": 2, "to_review": 1},
+        {"collection": "service-categories", "total": 2, "to_review": 1},
+        {"collection": "projects", "total": 1, "to_review": 1},
+        {"collection": "proof-items", "total": 0, "to_review": 0},
+        {"collection": "faqs", "total": 1, "to_review": 1},
+        {"collection": "legal-pages", "total": 1, "to_review": 1},
     ]
-    for row in content["by_section"]:
-        assert set(row) == {
-            "id",
-            "label",
-            "section",
-            "href",
-            "total",
-            "to_review",
-        }
+    for row in content["by_collection"]:
+        assert set(row) == {"collection", "total", "to_review"}
     pipeline = content["pipeline"]
     assert pipeline["total"] == 8
     assert pipeline["published"] == 2
@@ -1189,7 +1098,7 @@ async def test_dashboard_by_section_exact_rows_and_merged_counts(
         + pipeline["in_review"]
         + pipeline["unpublished_changes"]
     )
-    assert sum(row["to_review"] for row in content["by_section"]) == non_published
+    assert sum(row["to_review"] for row in content["by_collection"]) == non_published
     assert content["review_queue"]["total"] == non_published
 
 
@@ -1326,9 +1235,7 @@ async def test_dashboard_review_queue_titles_owner_status_and_scope(
             "id",
             "title",
             "collection",
-            "href",
             "status",
-            "section",
             "owner",
             "updated_at",
         }
@@ -1338,9 +1245,7 @@ async def test_dashboard_review_queue_titles_owner_status_and_scope(
         "id": str(category_id),
         "title": "Category draft name",
         "collection": "service-categories",
-        "href": "/services",
         "status": "draft",
-        "section": "Service",
         "owner": "Queue Owner",
         "updated_at": "2026-12-10T12:00:00Z",
     }
@@ -1348,9 +1253,7 @@ async def test_dashboard_review_queue_titles_owner_status_and_scope(
         "id": str(service_draft_id),
         "title": "Service draft title",
         "collection": "services",
-        "href": "/services",
         "status": "in_review",
-        "section": "Service",
         "owner": None,
         "updated_at": "2026-12-10T12:01:00Z",
     }
@@ -1360,39 +1263,28 @@ async def test_dashboard_review_queue_titles_owner_status_and_scope(
     assert by_id[str(service_fallback_id)]["collection"] == "services"
     assert by_id[str(service_fallback_id)]["status"] == "draft"
     assert by_id[str(project_draft_id)]["title"] == "Project draft title"
-    assert by_id[str(project_draft_id)]["section"] == "Project"
-    assert by_id[str(project_draft_id)]["href"] == "/projects"
     assert by_id[str(service_changes_id)]["title"] == (
         "Service newer draft title"
     )
     assert by_id[str(service_changes_id)]["collection"] == "services"
-    assert by_id[str(service_changes_id)]["section"] == "Service"
-    assert by_id[str(service_changes_id)]["href"] == "/services"
     assert by_id[str(service_changes_id)]["status"] == "in_review"
     assert by_id[str(service_changes_id)]["owner"] == "Queue Owner"
     proof_titles = sorted(
         by_id[str(item_id)]["title"]
         for item_id, _ in created[5:8]
     )
-    assert proof_titles == ["Figure", "Logo", "Testimonial"]
-    for item_id, _ in created[5:8]:
-        assert by_id[str(item_id)]["section"] == "Proof item"
-        assert by_id[str(item_id)]["href"] == "/proof-items"
+    assert proof_titles == ["figure", "logo", "testimonial"]
     assert by_id[str(faq_id)]["title"] == "FAQ draft question?"
     assert by_id[str(faq_id)]["owner"] == "Queue Owner"
     assert by_id[str(legal_id)]["title"] == "Terms draft title"
-    assert by_id[str(legal_id)]["section"] == "Legal page"
-    assert by_id[str(legal_id)]["href"] == "/legal-pages"
-    assert by_id[str(section_id)]["title"] == "Hero"
-    assert by_id[str(section_id)]["section"] == "Page section"
-    assert by_id[str(section_id)]["href"] == "/sections"
+    assert by_id[str(section_id)]["title"] == "hero"
     assert by_id[str(section_id)]["owner"] == "Queue Owner"
     assert str(published_clean_id) not in response.text
     assert str(deleted_id) not in response.text
     assert "queue.owner@example.test" not in response.text
 
 
-async def test_dashboard_review_queue_page_section_title_map(
+async def test_dashboard_review_queue_page_section_raw_titles(
     api, db_session, keypair
 ) -> None:
     private_key, _ = keypair
@@ -1430,18 +1322,15 @@ async def test_dashboard_review_queue_page_section_title_map(
     content = response.json()["content"]
     assert content["pipeline"]["draft"] == 10
     assert content["pipeline"]["total"] == 10
-    assert content["by_section"][0]["total"] == 10
-    assert content["by_section"][0]["to_review"] == 10
+    assert content["by_collection"][0] == {"collection": "page-sections", "total": 10, "to_review": 10}
     assert content["review_queue"]["total"] == 10
     by_id = {
         item["id"]: item for item in content["review_queue"]["items"]
     }
-    for key, label in labels.items():
+    for key in labels:
         item = by_id[str(created[key])]
-        assert item["title"] == label
+        assert item["title"] == key
         assert item["collection"] == "page-sections"
-        assert item["section"] == "Page section"
-        assert item["href"] == "/sections"
 
 
 async def test_dashboard_review_queue_cap_order_and_total(
@@ -1527,8 +1416,6 @@ async def test_dashboard_review_queue_seeded_versionless_legal_titles(
         item = by_id[str(row.id)]
         assert item["title"] == row.page_key
         assert item["collection"] == "legal-pages"
-        assert item["href"] == "/legal-pages"
-        assert item["section"] == "Legal page"
         assert item["status"] == "draft"
 
 
@@ -1617,8 +1504,8 @@ async def test_dashboard_review_queue_versionless_identity_fallbacks(
         str(category_id): category_slug,
         str(project_id): project_slug,
         str(faq_id): "",
-        str(section_id): "Hero",
-        str(proof_id): "Figure",
+        str(section_id): "hero",
+        str(proof_id): "figure",
     }
     for item_id, title in expected_titles.items():
         assert by_id[item_id]["title"] == title
@@ -1732,21 +1619,22 @@ async def test_dashboard_approvals_boundaries_and_record_fields(
     assert approvals["expiring"] == [
         {
             "id": str(today_project_approval),
+            "record_id": str(project_id),
             "record_title": "Approved project title",
             "record_kind": "Project approval",
-            "href": f"/projects/{project_id}",
             "expires_on": today.isoformat(),
             "days_left": 0,
         },
         {
             "id": str(expiring_proof_approval),
-            "record_title": "Testimonial",
+            "record_id": str(proof_id),
+            "record_title": "testimonial",
             "record_kind": "Proof approval",
-            "href": f"/proof-items/{proof_id}",
             "expires_on": (today + timedelta(days=14)).isoformat(),
             "days_left": 14,
         },
     ]
+    assert approvals["expiring_window_days"] == 14
     assert str(revoked_approval_id) not in response.text
     assert "Client approval" not in response.text
 
@@ -1780,6 +1668,7 @@ async def test_dashboard_approvals_next_expiry_is_null_without_dated_active(
         "active": 1,
         "next_expiry": None,
         "expiring": [],
+        "expiring_window_days": 14,
     }
 
 
@@ -2506,14 +2395,22 @@ async def test_dashboard_openapi_contract() -> None:
         "published",
         "total",
     }
-    section_row = schemas["DashboardSectionRow"]
-    assert set(section_row["required"]) == {
-        "id",
-        "label",
-        "section",
-        "href",
-        "total",
-        "to_review",
+    collection_row = schemas["DashboardCollectionCount"]
+    assert set(collection_row["required"]) == {"collection", "total", "to_review"}
+    assert set(collection_row["properties"]["collection"]["enum"]) == {
+        "page-sections",
+        "services",
+        "service-categories",
+        "projects",
+        "proof-items",
+        "faqs",
+        "legal-pages",
+    }
+    content_schema = schemas["DashboardContent"]
+    assert set(content_schema["required"]) == {
+        "pipeline",
+        "by_collection",
+        "review_queue",
     }
     queue = schemas["DashboardReviewQueue"]
     assert set(queue["required"]) == {"total", "items"}
@@ -2522,12 +2419,12 @@ async def test_dashboard_openapi_contract() -> None:
         "id",
         "title",
         "collection",
-        "href",
         "status",
-        "section",
         "owner",
         "updated_at",
     }
+    assert "href" not in queue_item["properties"]
+    assert "section" not in queue_item["properties"]
     assert set(queue_item["properties"]["collection"]["enum"]) == {
         "page-sections",
         "services",
@@ -2548,16 +2445,18 @@ async def test_dashboard_openapi_contract() -> None:
         "active",
         "next_expiry",
         "expiring",
+        "expiring_window_days",
     }
     expiring_item = schemas["DashboardExpiringApproval"]
     assert set(expiring_item["required"]) == {
         "id",
+        "record_id",
         "record_title",
         "record_kind",
-        "href",
         "expires_on",
         "days_left",
     }
+    assert "href" not in expiring_item["properties"]
     assert expiring_item["properties"]["record_kind"]["enum"] == [
         "Project approval",
         "Proof approval",

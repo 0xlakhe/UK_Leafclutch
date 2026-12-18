@@ -414,7 +414,7 @@ All paths and methods below exist in [`docs/openapi.yaml`](openapi.yaml). The ta
 
 | Method | Path | Auth or role | Purpose |
 |---|---|---|---|
-| GET | `/api/v1/admin/dashboard` | Editor/Admin | Read the role-aware summary: content (seven reviewed collections, pipeline, six-row `by_section`, 50-item `review_queue`), approvals and media for every staff member, plus enquiries, staff, activity (`window_days`, 1–365, default 30) and recent activity for Admins only (JSON `null` for Editors, with no Admin-only query). Never enquiry contents or contacts, media storage keys or URLs, or audit changes, IP addresses or user agents. |
+| GET | `/api/v1/admin/dashboard` | Editor/Admin | Read the role-aware summary: content (seven reviewed collections, pipeline, seven-row `by_collection`, 50-item `review_queue`), approvals and media for every staff member, plus enquiries, staff, activity (`window_days`, 1–365, default 30) and recent activity for Admins only (JSON `null` for Editors, with no Admin-only query). Never enquiry contents or contacts, media storage keys or URLs, or audit changes, IP addresses or user agents. |
 
 #### Preview
 

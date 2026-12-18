@@ -9,8 +9,11 @@ import {
 import { statusLabel } from "@/lib/admin/collections";
 import {
   dashboardApprovalHref,
+  dashboardApprovalTitle,
   dashboardReviewItemHref,
-  dashboardSectionHref,
+  dashboardReviewSection,
+  dashboardReviewTitle,
+  dashboardSections,
   type DashboardReviewQueueItem,
   type DashboardSectionRow,
   type DashboardSummary,
@@ -30,8 +33,6 @@ const RAIL_LINK_CLASS =
 
 const ITEM_LINK_CLASS =
   "inline-flex min-h-11 max-w-full items-center break-words text-left font-medium underline underline-offset-4 decoration-border hover:decoration-foreground focus-visible:outline-2 focus-visible:outline-offset-2";
-
-const APPROVAL_EXPIRY_WINDOW_DAYS = 14;
 
 function plural(count: number, singular: string, pluralForm?: string): string {
   const word = count === 1 ? singular : (pluralForm ?? `${singular}s`);
@@ -132,7 +133,7 @@ function SectionTable({ rows }: { rows: DashboardSectionRow[] }) {
               className="pr-4 text-left font-normal max-md:block max-md:py-0"
             >
               <Link
-                href={dashboardSectionHref(row.id)}
+                href={row.href}
                 className="inline-flex min-h-11 items-center font-medium underline-offset-4 hover:underline focus-visible:underline"
               >
                 {row.label}
@@ -156,10 +157,10 @@ function ReviewQueueItemRow({ item }: { item: DashboardReviewQueueItem }) {
     <li className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 p-4">
       <div className="min-w-0 space-y-1">
         <Link href={dashboardReviewItemHref(item)} className={ITEM_LINK_CLASS}>
-          {item.title || "Untitled"}
+          {dashboardReviewTitle(item) || "Untitled"}
         </Link>
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
-          <span>{item.section}</span>
+          <span>{dashboardReviewSection(item)}</span>
           <span aria-hidden="true">·</span>
           <Badge tone={item.status === "in_review" ? "info" : "neutral"}>
             {statusLabel(item.status)}
@@ -237,7 +238,7 @@ function ContentSection({
             All content
           </Link>
         </div>
-        <SectionTable rows={content.by_section} />
+        <SectionTable rows={dashboardSections(content)} />
       </div>
       <ReviewQueue queue={content.review_queue} />
     </section>
@@ -283,7 +284,7 @@ function ApprovalsSection({
 
       {approvals.expiring.length === 0 ? (
         <EmptyState>
-          No approvals expire within {APPROVAL_EXPIRY_WINDOW_DAYS} days.
+          No approvals expire within {approvals.expiring_window_days} days.
         </EmptyState>
       ) : (
         <ul
@@ -300,7 +301,7 @@ function ApprovalsSection({
                   href={dashboardApprovalHref(approval)}
                   className={ITEM_LINK_CLASS}
                 >
-                  {approval.record_title}
+                  {dashboardApprovalTitle(approval)}
                 </Link>
                 <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
                   <span>{approval.record_kind}</span>
