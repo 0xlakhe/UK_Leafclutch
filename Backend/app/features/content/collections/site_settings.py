@@ -59,9 +59,7 @@ class SiteSettingsAdapter(BaseAdapter):
         )
 
     def prepare_payload(self, identity: SiteSettings, data: Any) -> dict[str, Any]:
-        _require_data(data, SiteSettingsData, self.name)
-        assert isinstance(data, SiteSettingsData)
-        return data.model_dump(mode="json")
+        return _require_data(data, SiteSettingsData, self.name).model_dump(mode="json")
 
     def build_version(
         self,

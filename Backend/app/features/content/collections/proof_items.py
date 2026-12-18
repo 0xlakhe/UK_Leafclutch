@@ -53,8 +53,7 @@ class ProofItemAdapter(BaseAdapter):
     def prepare_payload(
         self, identity: ProofItem | None, data: Any
     ) -> dict[str, Any]:
-        _require_data(data, ProofItemData, self.name)
-        assert isinstance(data, ProofItemData)
+        data = _require_data(data, ProofItemData, self.name)
         if identity is not None and data.payload.kind != identity.kind:
             raise APIError(
                 422,

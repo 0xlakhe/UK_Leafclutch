@@ -42,9 +42,7 @@ class FaqAdapter(BaseAdapter):
     version_identity_attr = "faq_id"
 
     def prepare_payload(self, identity: FAQ, data: Any) -> dict[str, Any]:
-        _require_data(data, FaqData, self.name)
-        assert isinstance(data, FaqData)
-        return data.model_dump(mode="json")
+        return _require_data(data, FaqData, self.name).model_dump(mode="json")
 
     def build_identity(
         self, slug: str | None, actor_id: Any, kind: str | None = None

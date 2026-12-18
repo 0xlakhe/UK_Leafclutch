@@ -25,6 +25,7 @@ from app.db.models import (
 from app.features.content.collections.base import (
     BaseAdapter,
     _needle,
+    _require_data,
 )
 from app.features.content.payloads import (
     section_payload_adapter,
@@ -58,12 +59,7 @@ class PageSectionAdapter(BaseAdapter):
         )
 
     def prepare_payload(self, identity: PageSection, data: Any) -> dict[str, Any]:
-        if not isinstance(data, PageSectionData):
-            raise APIError(
-                422,
-                "validation_error",
-                fields={"data.collection": "The data collection must match the path."},
-            )
+        data = _require_data(data, PageSectionData, self.name)
         if data.payload.section_key != identity.section_key:
             raise APIError(
                 422,

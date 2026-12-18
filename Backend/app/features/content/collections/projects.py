@@ -11,7 +11,7 @@ identity columns. The content workflow works through this seam.
 
 from __future__ import annotations
 
-from typing import Any, cast
+from typing import Any, Literal, cast
 from uuid import UUID
 
 from pydantic import ValidationError
@@ -52,9 +52,7 @@ class ProjectAdapter(BaseAdapter):
     subject_attr: str | None = "project_version_id"
 
     def prepare_payload(self, identity: Project | None, data: Any) -> dict[str, Any]:
-        _require_data(data, ProjectData, self.name)
-        assert isinstance(data, ProjectData)
-        return data.model_dump(mode="json")
+        return _require_data(data, ProjectData, self.name).model_dump(mode="json")
 
     def build_identity(
         self, slug: str | None, actor_id: Any, kind: str | None = None
@@ -149,7 +147,7 @@ class ProjectAdapter(BaseAdapter):
                 media=[
                     ProjectMediaInput(
                         media_id=row.media_id,
-                        role=cast(Any, row.role),
+                        role=cast(Literal["cover", "screenshot"], row.role),
                         sort_order=row.sort_order,
                     )
                     for row in rows

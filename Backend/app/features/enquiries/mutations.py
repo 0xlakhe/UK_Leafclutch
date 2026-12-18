@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, cast
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -14,7 +14,6 @@ from app.features.enquiries.queries import (
     _detail,
     _locked_enquiry,
     _note_schema,
-    _status,
 )
 from app.features.enquiries.schemas import (
     EnquiryDetail,
@@ -47,8 +46,8 @@ async def update_enquiry(
                 },
             )
 
-    if "status" in payload.model_fields_set:
-        new_status = _status(cast(str, payload.status))
+    if payload.status is not None:
+        new_status = payload.status
         if new_status != enquiry.status:
             enquiry.status = new_status
             changes["status"] = new_status

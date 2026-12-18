@@ -100,11 +100,11 @@ _ReviewedCollection = Literal[
 @dataclass(frozen=True)
 class _CollectionSpec:
     key: _ReviewedCollection
-    identity_model: Any
+    identity_model: type[Any]
     section: str
     href: str
     title_kind: Literal["page_section", "proof_kind", "version"]
-    version_model: Any | None = None
+    version_model: type[Any] | None = None
     title_column: str | None = None
     fallback_column: str | None = None
 
@@ -294,11 +294,11 @@ async def _content_counts(
     for row in rows:
         key = cast(_ReviewedCollection, row.collection)
         by_collection[key] = _Counts(
-            total=int(row.total or 0),
-            draft=int(row.draft or 0),
-            in_review=int(row.in_review or 0),
-            unpublished_changes=int(row.unpublished_changes or 0),
-            published=int(row.published or 0),
+            total=int(row.total),
+            draft=int(row.draft),
+            in_review=int(row.in_review),
+            unpublished_changes=int(row.unpublished_changes),
+            published=int(row.published),
         )
     return by_collection
 
@@ -306,7 +306,7 @@ async def _content_counts(
 async def _review_queue_items(
     session: AsyncSession,
 ) -> list[DashboardReviewQueueItem]:
-    candidates: list[dict[str, Any]] = []
+    candidates: list[DashboardReviewQueueItem] = []
     for spec in COLLECTION_SPECS:
         model = spec.identity_model
         if spec.title_kind in {"page_section", "proof_kind"}:
@@ -374,34 +374,22 @@ async def _review_queue_items(
             else:
                 title = raw if raw is not None else ""
             candidates.append(
-                {
-                    "id": row.id,
-                    "title": title,
-                    "collection": spec.key,
-                    "href": spec.href,
-                    "status": row.draft_state,
-                    "section": spec.section,
-                    "owner": row.owner,
-                    "updated_at": row.updated_at,
-                }
+                DashboardReviewQueueItem(
+                    id=row.id,
+                    title=title,
+                    collection=spec.key,
+                    href=spec.href,
+                    status=cast(Literal["draft", "in_review"], row.draft_state),
+                    section=spec.section,
+                    owner=row.owner,
+                    updated_at=row.updated_at,
+                )
             )
     candidates.sort(
-        key=lambda item: (item["updated_at"], str(item["id"])),
+        key=lambda item: (item.updated_at, str(item.id)),
         reverse=True,
     )
-    return [
-        DashboardReviewQueueItem(
-            id=item["id"],
-            title=item["title"],
-            collection=cast(_ReviewedCollection, item["collection"]),
-            href=item["href"],
-            status=cast(Literal["draft", "in_review"], item["status"]),
-            section=item["section"],
-            owner=item["owner"],
-            updated_at=item["updated_at"],
-        )
-        for item in candidates[:REVIEW_QUEUE_LIMIT]
-    ]
+    return candidates[:REVIEW_QUEUE_LIMIT]
 
 
 async def _content_section(session: AsyncSession) -> DashboardContent:
@@ -536,8 +524,8 @@ async def _media_section(session: AsyncSession) -> DashboardMedia:
         )
     ).one()
     return DashboardMedia(
-        total=int(row.total or 0),
-        private=int(row.private or 0),
+        total=int(row.total),
+        private=int(row.private),
     )
 
 
@@ -562,9 +550,9 @@ async def _enquiries_section(
             )
         )
     ).one()
-    new = int(row.new or 0)
-    in_progress = int(row.in_progress or 0)
-    closed = int(row.closed or 0)
+    new = int(row.new)
+    in_progress = int(row.in_progress)
+    closed = int(row.closed)
     oldest_new = row.oldest_new
     return DashboardEnquiries(
         total=new + in_progress + closed,
@@ -607,8 +595,8 @@ async def _staff_section(session: AsyncSession, now: datetime) -> DashboardStaff
         )
     ).all()
     return DashboardStaff(
-        active=int(counts.active or 0),
-        mfa_enrolled=int(counts.mfa_enrolled or 0),
+        active=int(counts.active),
+        mfa_enrolled=int(counts.mfa_enrolled),
         pending_invites=[
             DashboardPendingInvite(
                 id=invite.id,
@@ -650,9 +638,9 @@ async def _activity_section(
         )
     ).one()
     return DashboardActivity(
-        publishes=int(row.publishes or 0),
-        edits=int(row.edits or 0),
-        contributors=int(row.contributors or 0),
+        publishes=int(row.publishes),
+        edits=int(row.edits),
+        contributors=int(row.contributors),
         last_change_at=row.last_change_at,
     )
 

@@ -248,7 +248,7 @@ export function validatePayloadText(
   let parsed: unknown;
 
   try {
-    parsed = JSON.parse(text) as unknown;
+    parsed = JSON.parse(text);
   } catch {
     return {
       ok: false,
@@ -304,7 +304,7 @@ export function formatPayloadText(
   let parsed: unknown;
 
   try {
-    parsed = JSON.parse(text) as unknown;
+    parsed = JSON.parse(text);
   } catch {
     return {
       ok: false,
@@ -340,7 +340,7 @@ export function updatePayloadField(
   let parsed: unknown;
 
   try {
-    parsed = JSON.parse(text) as unknown;
+    parsed = JSON.parse(text);
   } catch {
     return { ok: false, message: "Fix the JSON syntax before changing this field." };
   }

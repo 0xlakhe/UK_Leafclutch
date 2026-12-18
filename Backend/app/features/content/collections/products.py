@@ -50,9 +50,7 @@ class ProductAdapter(BaseAdapter):
         return identity.slug
 
     def prepare_payload(self, identity: Product | None, data: Any) -> dict[str, Any]:
-        _require_data(data, ProductData, self.name)
-        assert isinstance(data, ProductData)
-        return data.model_dump(mode="json")
+        return _require_data(data, ProductData, self.name).model_dump(mode="json")
 
     def build_identity(
         self, slug: str | None, actor_id: Any, kind: str | None = None

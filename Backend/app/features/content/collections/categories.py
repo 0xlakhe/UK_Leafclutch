@@ -49,9 +49,7 @@ class ServiceCategoryAdapter(BaseAdapter):
     def prepare_payload(
         self, identity: ServiceCategory, data: Any
     ) -> dict[str, Any]:
-        _require_data(data, ServiceCategoryData, self.name)
-        assert isinstance(data, ServiceCategoryData)
-        return data.model_dump(mode="json")
+        return _require_data(data, ServiceCategoryData, self.name).model_dump(mode="json")
 
     def build_identity(
         self, slug: str | None, actor_id: Any, kind: str | None = None

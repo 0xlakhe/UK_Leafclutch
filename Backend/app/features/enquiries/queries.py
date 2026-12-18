@@ -68,10 +68,6 @@ def _filtered_query(
     return query
 
 
-def _status(value: str) -> EnquiryStatus:
-    return cast(EnquiryStatus, value)
-
-
 def _base_detail(enquiry: Enquiry) -> EnquiryDetail:
     return EnquiryDetail(
         id=enquiry.id,
@@ -83,7 +79,7 @@ def _base_detail(enquiry: Enquiry) -> EnquiryDetail:
         message=enquiry.message,
         source_page=enquiry.source_page,
         consent_notice_version_label=enquiry.consent_notice_version_label,
-        status=_status(enquiry.status),
+        status=cast(EnquiryStatus, enquiry.status),
         first_replied_at=enquiry.first_replied_at,
         created_at=enquiry.created_at,
         notes=[],

@@ -67,9 +67,7 @@ class LegalPageAdapter(BaseAdapter):
         )
 
     def prepare_payload(self, identity: LegalPage, data: Any) -> dict[str, Any]:
-        _require_data(data, LegalPageData, self.name)
-        assert isinstance(data, LegalPageData)
-        return data.model_dump(mode="json")
+        return _require_data(data, LegalPageData, self.name).model_dump(mode="json")
 
     def build_version(
         self,

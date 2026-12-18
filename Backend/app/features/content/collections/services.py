@@ -47,9 +47,7 @@ class ServiceAdapter(BaseAdapter):
     version_identity_attr = "service_id"
 
     def prepare_payload(self, identity: Service, data: Any) -> dict[str, Any]:
-        _require_data(data, ServiceData, self.name)
-        assert isinstance(data, ServiceData)
-        return data.model_dump(mode="json")
+        return _require_data(data, ServiceData, self.name).model_dump(mode="json")
 
     def build_identity(
         self, slug: str | None, actor_id: Any, kind: str | None = None

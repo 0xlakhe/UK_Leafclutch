@@ -12,7 +12,7 @@ identity columns. The content workflow works through this seam.
 from __future__ import annotations
 
 from datetime import date
-from typing import Any, Protocol
+from typing import Any, Protocol, TypeVar
 from uuid import UUID
 
 from pydantic import BaseModel, ValidationError
@@ -131,13 +131,17 @@ def _as_date(value: Any) -> date:
     return value if isinstance(value, date) else date.fromisoformat(str(value))
 
 
-def _require_data(data: Any, model: type[BaseModel], collection: str) -> None:
+T = TypeVar("T", bound=BaseModel)
+
+
+def _require_data(data: Any, model: type[T], collection: str) -> T:
     if not isinstance(data, model) or getattr(data, "collection", None) != collection:
         raise APIError(
             422,
             "validation_error",
             fields={"data.collection": "The data collection must match the path."},
         )
+    return data
 
 
 def _invalid_stored(exc: ValidationError) -> APIError:
