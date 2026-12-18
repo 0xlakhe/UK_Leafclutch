@@ -17,6 +17,7 @@ from sqlalchemy import and_, case, exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
+from app.db.media_rules import load_live_public_media
 from app.db.models import (
     FAQ as FAQModel,
 )
@@ -53,7 +54,6 @@ from app.features.content.payloads import (
     working_hours_adapter,
 )
 from app.features.content.publication import legal_version_approved_condition
-from app.features.media.policy import load_live_public_media
 from app.features.public_site.helpers import _media_ref, legal_order, legal_path
 from app.features.public_site.schemas import (
     FAQ,

@@ -9,6 +9,7 @@ no-op validation rule.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
 from typing import Any, Literal, Protocol
@@ -55,11 +56,22 @@ class CategoryDependency:
 
 @dataclass(frozen=True)
 class MediaReference:
-    """A payload field whose Media references must be live and public."""
+    """One collection-owned Media-reference declaration.
 
-    field: str
+    The same declaration feeds admin draft validation (when
+    ``live_public_on_draft`` is true), the Media deletion/repair reference map,
+    public hydration and the guard-table parity test.
+    """
+
+    name: str
+    payload_path: tuple[str, ...]
+    guard_table: str
+    reference_query: Callable[[UUID], Select]
     many: bool = False
     item_field: str = "media_id"
+    live_public_on_draft: bool = False
+    version_attr: str | None = None
+    stored_payload_path: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -71,6 +83,7 @@ class PayloadIdentityRule:
     field: str
     draft_message: str
     stored_message: str
+    stored_payload_path: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True)

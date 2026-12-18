@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from pydantic import ValidationError
-from sqlalchemy import Select, func
+from sqlalchemy import Select, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import APIError
@@ -13,6 +13,7 @@ from app.db.models import PageSection, PageSectionVersion
 from app.features.content.collections.base import (
     BaseAdapter,
     CollectionRules,
+    MediaReference,
     PayloadIdentityRule,
     ReviewQueueSpec,
     _needle,
@@ -36,11 +37,26 @@ class PageSectionAdapter(BaseAdapter):
             PayloadIdentityRule(
                 identity_attr="section_key",
                 payload_path=("payload", "section_key"),
+                stored_payload_path=("section_key",),
                 field="data.payload.section_key",
                 draft_message="This section accepts only the {identity} payload.",
                 stored_message="The stored section payload does not match its section.",
             ),
-        )
+        ),
+        media_references=(
+            MediaReference(
+                name="page_section_payload",
+                payload_path=("payload", "media_id"),
+                stored_payload_path=("media_id",),
+                guard_table="page_section_versions",
+                reference_query=lambda media_id: select(
+                    PageSectionVersion.id
+                ).where(
+                    PageSectionVersion.payload["media_id"].astext
+                    == str(media_id)
+                ),
+            ),
+        ),
     )
     review_queue = ReviewQueueSpec(title_kind="page_section")
 

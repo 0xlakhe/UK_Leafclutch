@@ -5,7 +5,7 @@ from __future__ import annotations
 from urllib.parse import quote
 
 from app.core.config import get_settings
-from app.features.media.policy import PublicMedia
+from app.db.media_rules import PublicMedia
 from app.features.public_site.schemas import LEGAL_PAGE_KEYS, MediaRef
 
 _LEGAL_ORDER: dict[str, int] = {

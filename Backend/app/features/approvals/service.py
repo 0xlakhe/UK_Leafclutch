@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import APIError
 from app.core.pagination import decode_cursor, encode_cursor
+from app.db.media_rules import require_live_private_media
 from app.db.models import Approval, ProjectVersion, ProofItemVersion, User
 from app.features.approvals.policy import (
     PROJECT_SUBJECT,
@@ -30,7 +31,6 @@ from app.features.approvals.schemas import (
     ApprovalSummary,
 )
 from app.features.audit.service import record_audit
-from app.features.media.policy import require_live_private_media
 
 
 def _approval_summary(

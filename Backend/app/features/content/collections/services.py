@@ -14,6 +14,7 @@ from app.features.content.collections.base import (
     BaseAdapter,
     CategoryDependency,
     CollectionRules,
+    MediaReference,
     ReviewQueueSpec,
     _as_uuid,
     _as_uuid_or_none,
@@ -41,7 +42,18 @@ class ServiceAdapter(BaseAdapter):
             choose_error="Choose an active service category.",
             publish_error="Publish the service category before this service.",
             required=True,
-        )
+        ),
+        media_references=(
+            MediaReference(
+                name="service_icon",
+                payload_path=("icon_media_id",),
+                version_attr="icon_media_id",
+                guard_table="service_versions",
+                reference_query=lambda media_id: select(
+                    ServiceVersion.id
+                ).where(ServiceVersion.icon_media_id == media_id),
+            ),
+        ),
     )
     review_queue = ReviewQueueSpec(
         title_kind="version",

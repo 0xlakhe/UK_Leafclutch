@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.contracts import UserSummary
 from app.core.errors import APIError
+from app.db.media_rules import translate_media_guard_error
 from app.db.models import User
 from app.features.approvals.schemas import ApprovalSummary
 from app.features.approvals.service import load_approval_summaries
@@ -31,7 +32,6 @@ from app.features.content.schemas import (
     ContentVersion,
     ContentVersionSummary,
 )
-from app.features.media.policy import translate_media_guard_error
 
 
 def _now() -> datetime:

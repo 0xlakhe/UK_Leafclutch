@@ -33,7 +33,18 @@ class ProductAdapter(BaseAdapter):
     subject_attr = None
     payload_model = ProductData
     rules = CollectionRules(
-        media_references=(MediaReference(field="cover_media_id"),),
+        media_references=(
+            MediaReference(
+                name="product_cover",
+                payload_path=("cover_media_id",),
+                live_public_on_draft=True,
+                version_attr="cover_media_id",
+                guard_table="product_versions",
+                reference_query=lambda media_id: select(
+                    ProductVersion.id
+                ).where(ProductVersion.cover_media_id == media_id),
+            ),
+        ),
         publication_gate="product_approval",
     )
     review_queue = None

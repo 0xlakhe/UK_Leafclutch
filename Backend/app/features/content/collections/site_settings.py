@@ -5,13 +5,14 @@ from __future__ import annotations
 from typing import Any
 
 from pydantic import ValidationError
-from sqlalchemy import Select, func
+from sqlalchemy import Select, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import SiteSettings, SiteSettingVersion
 from app.features.content.collections.base import (
     BaseAdapter,
     CollectionRules,
+    MediaReference,
     _invalid_stored,
     _needle,
 )
@@ -33,7 +34,24 @@ class SiteSettingsAdapter(BaseAdapter):
     version_identity_attr = "site_settings_id"
     subject_attr = None
     payload_model = SiteSettingsData
-    rules = CollectionRules()
+    rules = CollectionRules(
+        media_references=(
+            MediaReference(
+                name="site_social_image",
+                payload_path=("seo_defaults", "default_social_image_media_id"),
+                stored_payload_path=("default_social_image_media_id",),
+                guard_table="site_setting_versions",
+                reference_query=lambda media_id: select(
+                    SiteSettingVersion.id
+                ).where(
+                    SiteSettingVersion.seo_defaults[
+                        "default_social_image_media_id"
+                    ].astext
+                    == str(media_id)
+                ),
+            ),
+        )
+    )
     review_queue = None
 
     def identity_key(self, identity: SiteSettings) -> str:

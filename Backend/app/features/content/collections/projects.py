@@ -47,7 +47,17 @@ class ProjectAdapter(BaseAdapter):
             required=False,
         ),
         media_references=(
-            MediaReference(field="media", many=True, item_field="media_id"),
+            MediaReference(
+                name="project_media",
+                payload_path=("media",),
+                many=True,
+                item_field="media_id",
+                live_public_on_draft=True,
+                guard_table="project_media",
+                reference_query=lambda media_id: select(ProjectMedia.id).where(
+                    ProjectMedia.media_id == media_id
+                ),
+            ),
         ),
         publication_gate="client_approval",
     )

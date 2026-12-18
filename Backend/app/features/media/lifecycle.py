@@ -22,13 +22,13 @@ from app.core.config import Settings
 from app.core.contracts import UserSummary
 from app.core.errors import APIError
 from app.db.ids import uuid7
-from app.db.models import Media, User
-from app.features.audit.service import record_audit
-from app.features.media.policy import (
+from app.db.media_rules import (
     PRIVATE_EVIDENCE_TYPES,
     PUBLIC_IMAGE_TYPES,
     translate_media_guard_error,
 )
+from app.db.models import Media, User
+from app.features.audit.service import record_audit
 from app.features.media.references import (
     has_approval_evidence,
     media_is_referenced,

@@ -15,6 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import APIError
+from app.db.media_rules import require_live_public_media
 from app.db.models import (
     Project,
     ProjectVersion,
@@ -31,7 +32,6 @@ from app.features.content.collections.base import (
 )
 from app.features.content.publication import legal_version_is_approved
 from app.features.content.schemas import AdminContentModel, CollectionData
-from app.features.media.policy import require_live_public_media
 
 
 def _require_data(
@@ -50,8 +50,12 @@ def _path_value(value: Any, path: tuple[str, ...]) -> Any:
     current = value
     for part in path:
         if isinstance(current, dict):
+            if part not in current:
+                return None
             current = current.get(part)
         else:
+            if not hasattr(current, part):
+                return None
             current = getattr(current, part)
     return current
 
@@ -108,9 +112,13 @@ async def _validate_category_draft(
 def _media_ids_for_rule(
     payload: dict[str, Any], rule: MediaReference
 ) -> list[UUID]:
-    value = payload.get(rule.field)
+    value = _path_value(payload, rule.payload_path)
     if rule.many:
-        return [_as_uuid(item[rule.item_field]) for item in (value or [])]
+        return [
+            _as_uuid(item[rule.item_field])
+            for item in (value or [])
+            if isinstance(item, dict) and rule.item_field in item
+        ]
     if value is None:
         return []
     return [_as_uuid(value)]
@@ -121,10 +129,12 @@ async def validate_draft(
 ) -> None:
     await _validate_category_draft(session, adapter.rules.category_dependency, payload)
     for rule in adapter.rules.media_references:
+        if not rule.live_public_on_draft:
+            continue
         await require_live_public_media(
             session,
             set(_media_ids_for_rule(payload, rule)),
-            field=f"data.{rule.field}",
+            field="data." + ".".join(rule.payload_path),
         )
 
 

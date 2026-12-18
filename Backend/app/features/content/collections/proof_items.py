@@ -36,11 +36,23 @@ class ProofItemAdapter(BaseAdapter):
     subject_attr: str | None = "proof_item_version_id"
     payload_model = ProofItemData
     rules = CollectionRules(
-        media_references=(MediaReference(field="media_id"),),
+        media_references=(
+            MediaReference(
+                name="proof_item_version",
+                payload_path=("media_id",),
+                live_public_on_draft=True,
+                version_attr="media_id",
+                guard_table="proof_item_versions",
+                reference_query=lambda media_id: select(
+                    ProofItemVersion.id
+                ).where(ProofItemVersion.media_id == media_id),
+            ),
+        ),
         payload_identity=(
             PayloadIdentityRule(
                 identity_attr="kind",
                 payload_path=("payload", "kind"),
+                stored_payload_path=("kind",),
                 field="data.payload.kind",
                 draft_message="The proof payload kind must match the item kind.",
                 stored_message="The stored proof payload does not match the item kind.",
