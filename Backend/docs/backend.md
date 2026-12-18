@@ -96,7 +96,7 @@ app/
     ├── users/         # router, schemas, staff service, invites, invite tokens, credentials
     ├── content/       # router, schemas, drafting, publishing, queries, approvals, revalidation, collections/
     ├── public_site/   # router, schemas, landing/site/legal loaders, SQL
-    ├── media/         # router, schemas, upload, manage, queries, reconcile, storage
+    ├── media/         # router, schemas, upload, manage, visibility, queries, reconcile, storage
     ├── enquiries/     # public/admin routers, schemas, submit, queries, mutations, export, delete, retention, turnstile
     ├── outbox/        # templates, enqueue, sender, delivery, retention
     ├── approvals/     # router, schemas, policy, service

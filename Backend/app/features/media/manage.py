@@ -25,18 +25,15 @@ from app.db.models import (
 from app.features.audit.service import record_audit
 from app.features.media.responses import _media_response, _uploader_summary
 from app.features.media.schemas import MediaOut, MediaPatch
-from app.features.media.storage import StorageAdapter, StorageUnavailableError
+from app.features.media.storage import StorageAdapter
 from app.features.media.storage_ops import (
     PUBLIC_IMAGE_TYPES,
     _bucket_for,
     _commit,
-    _committed_visibility,
-    _copy_object,
-    _head_object,
-    _try_delete_object,
     _validation,
 )
 from app.features.media.upload import _flush_media
+from app.features.media.visibility import VisibilityMove
 
 logger = logging.getLogger(__name__)
 
@@ -132,126 +129,22 @@ async def update_media(
     media.height = new_height
     await _flush_media(session)
 
-    if moved:
-        # Copy first. The copy is idempotent: a destination left by an earlier
-        # attempt means that step already succeeded. A missing source with a
-        # present destination is the crash state after the source was hidden.
-        try:
-            destination_exists = await _head_object(
-                adapter, bucket=target_bucket, object_key=object_key
-            )
-            if destination_exists is None:
-                source_exists = await _head_object(
-                    adapter, bucket=previous_bucket, object_key=object_key
-                )
-                if source_exists is None:
-                    raise APIError(
-                        409,
-                        "invalid_state",
-                        message=(
-                            "The stored object is missing; run the media "
-                            "storage repair."
-                        ),
-                    )
-                await _copy_object(
-                    adapter,
-                    source_bucket=previous_bucket,
-                    object_key=object_key,
-                    destination_bucket=target_bucket,
-                )
-        except APIError:
-            await session.rollback()
-            raise
-
-        if new_visibility == "private":
-            # Public-to-private: hide the public object before the row can
-            # commit, so a failed or cancelled commit never leaves a readable
-            # public copy behind the private row.
-            try:
-                await adapter.delete_object(
-                    bucket=previous_bucket, object_key=object_key
-                )
-            except StorageUnavailableError as exc:
-                await session.rollback()
-                await _try_delete_object(
-                    adapter, bucket=target_bucket, object_key=object_key
-                )
-                raise APIError(503, "dependency_unavailable") from exc
+    move = (
+        VisibilityMove(
+            media_id=media_id,
+            object_key=object_key,
+            previous_bucket=previous_bucket,
+            target_bucket=target_bucket,
+            new_visibility=new_visibility,
+        )
+        if moved
+        else None
+    )
+    if move is not None:
+        await move.apply(session, adapter)
 
     changes = {"visibility": media.visibility}
-    if moved and new_visibility == "private":
-        try:
-            await record_audit(
-                session,
-                action="media.update",
-                entity_type="media",
-                entity_id=media_id,
-                actor_user_id=actor.id,
-                summary="Media updated.",
-                changes=changes,
-            )
-            await _commit(session)
-        except Exception:
-            await session.rollback()
-            # The public copy is already gone. Restore it only when the row is
-            # positively still public; a commit whose outcome is unknown must
-            # not put a public object behind a private row. The repair script
-            # resolves the unknown case from the committed row.
-            if await _committed_visibility(session, media_id) == "public":
-                try:
-                    await adapter.copy_object(
-                        source_bucket=target_bucket,
-                        source_key=object_key,
-                        destination_bucket=previous_bucket,
-                        destination_key=object_key,
-                    )
-                    await _try_delete_object(
-                        adapter, bucket=target_bucket, object_key=object_key
-                    )
-                except StorageUnavailableError:
-                    logger.warning(
-                        "media %s storage repair needed after a failed commit",
-                        media_id,
-                    )
-            raise
-    elif moved:
-        try:
-            await record_audit(
-                session,
-                action="media.update",
-                entity_type="media",
-                entity_id=media_id,
-                actor_user_id=actor.id,
-                summary="Media updated.",
-                changes=changes,
-            )
-            await _commit(session)
-        except Exception:
-            await session.rollback()
-            # If the commit actually succeeded the row is public and the copy
-            # must stay. Otherwise the new public copy is an un-committed
-            # declassification and must go; an unknown outcome fails safe by
-            # removing it and leaving the row private.
-            if await _committed_visibility(session, media_id) != "public":
-                if not await _try_delete_object(
-                    adapter, bucket=target_bucket, object_key=object_key
-                ):
-                    logger.warning(
-                        "media %s has an orphaned public copy after a failed "
-                        "commit",
-                        media_id,
-                    )
-            raise
-        # Private-to-public: the row is committed public, so the private copy
-        # is now an unserved duplicate. A failed cleanup is safe and repairable.
-        if not await _try_delete_object(
-            adapter, bucket=previous_bucket, object_key=object_key
-        ):
-            logger.warning(
-                "media %s has an orphaned private copy; run the repair script",
-                media_id,
-            )
-    else:
+    try:
         await record_audit(
             session,
             action="media.update",
@@ -262,6 +155,13 @@ async def update_media(
             changes=changes,
         )
         await _commit(session)
+    except Exception:
+        await session.rollback()
+        if move is not None:
+            await move.compensate(session, adapter)
+        raise
+    if move is not None:
+        await move.finish(adapter)
 
     return _media_response(media, await _uploader_summary(session, media))
 
