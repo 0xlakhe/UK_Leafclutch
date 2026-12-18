@@ -13,8 +13,8 @@
     "test:watch": "vitest",
     "test:e2e": "playwright test",
     "test:e2e:install": "playwright install chromium",
-    "api:generate": "openapi-typescript ../Backend/docs/openapi.yaml -o src/lib/api/schema.d.ts",
-    "api:check": "node scripts/check-api-drift.mjs"
+    "api:generate": "openapi-typescript ../Backend/docs/openapi.yaml -o src/lib/api/schema.d.ts && node scripts/generate-collection-model.mjs",
+    "api:check": "node scripts/check-api-drift.mjs && node scripts/check-collection-drift.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "0.12.7",

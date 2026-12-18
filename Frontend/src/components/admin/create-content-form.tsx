@@ -8,6 +8,7 @@ import {
   type AdminFormAction,
 } from "@/lib/admin/action-state";
 import { AdminActionFeedback } from "@/components/admin/admin-action-form";
+import { COLLECTION_MODEL } from "@/lib/admin/collection-model.generated";
 import {
   collectionMeta,
   PROOF_KINDS,
@@ -27,44 +28,12 @@ const TEXTAREA_CLASS =
   "block min-h-64 w-full rounded-md border border-border bg-background px-3 py-2 font-mono text-xs leading-5 focus-visible:outline-2 focus-visible:outline-offset-2";
 
 function templateFor(collection: Collection, kind: ProofKind): unknown {
-  switch (collection) {
-    case "services":
-      return {
-        collection,
-        category_id: "",
-        title: "",
-        short_description: "",
-      };
-    case "service-categories":
-      return { collection, name: "" };
-    case "projects":
-      return {
-        collection,
-        title: "",
-        client_need: "",
-        work_done: "",
-        technologies: [],
-        service_category_id: null,
-        media: [],
-      };
-    case "proof-items":
-      return {
-        collection,
-        media_id: null,
-        payload:
-          kind === "figure"
-            ? { kind, value: "", label: "" }
-            : kind === "testimonial"
-              ? { kind, quote: "", attribution_name: "" }
-              : { kind, organisation_name: "" },
-      };
-    case "faqs":
-      return { collection, question: "", answer: "" };
-    case "products":
-      return { collection, name: "", summary: "" };
-    default:
-      return { collection };
+  if (collection === "proof-items") {
+    return COLLECTION_MODEL.templates["proof-items"][kind];
   }
+  const templates: Partial<Record<Collection, unknown>> =
+    COLLECTION_MODEL.templates;
+  return templates[collection] ?? { collection };
 }
 
 export function CreateContentForm({

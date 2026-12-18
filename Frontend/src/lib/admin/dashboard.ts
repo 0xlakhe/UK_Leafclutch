@@ -1,5 +1,5 @@
 import type { components } from "@/lib/api/schema";
-import { collectionMeta, type Collection } from "./collections";
+import { COLLECTION_MODEL } from "./collection-model.generated";
 
 export type DashboardSummary = components["schemas"]["DashboardSummary"];
 export type DashboardReviewQueueItem =
@@ -16,86 +16,16 @@ export type DashboardSectionRow = {
   to_review: number;
 };
 
-const SECTION_GROUPS: readonly {
-  id: string;
-  label: string;
-  primaryCollection: Collection;
-  collections: readonly DashboardCollection[];
-}[] = [
-  {
-    id: "sections",
-    label: collectionMeta("page-sections").label,
-    primaryCollection: "page-sections",
-    collections: ["page-sections"],
-  },
-  {
-    id: "services",
-    label: collectionMeta("services").label,
-    primaryCollection: "services",
-    collections: ["services", "service-categories"],
-  },
-  {
-    id: "projects",
-    label: collectionMeta("projects").label,
-    primaryCollection: "projects",
-    collections: ["projects"],
-  },
-  {
-    id: "proof-items",
-    label: collectionMeta("proof-items").label,
-    primaryCollection: "proof-items",
-    collections: ["proof-items"],
-  },
-  {
-    id: "faqs",
-    label: collectionMeta("faqs").label,
-    primaryCollection: "faqs",
-    collections: ["faqs"],
-  },
-  {
-    id: "legal-pages",
-    label: collectionMeta("legal-pages").label,
-    primaryCollection: "legal-pages",
-    collections: ["legal-pages"],
-  },
-];
+const SECTION_GROUPS = COLLECTION_MODEL.dashboard_groups;
 
-const APPROVAL_COLLECTIONS: Record<
-  DashboardExpiringApproval["record_kind"],
-  Collection
-> = {
-  "Project approval": "projects",
-  "Proof approval": "proof-items",
-};
+const PAGE_SECTION_LABELS: Record<string, string> =
+  COLLECTION_MODEL.page_section_labels;
 
-const PAGE_SECTION_LABELS: Record<string, string> = {
-  hero: "Hero",
-  proof_figures: "Proof figures",
-  services: "Services",
-  not_sure: "Not sure",
-  featured_work: "Featured work",
-  how_we_work: "How we work",
-  about: "About",
-  testimonials: "Testimonials",
-  faqs: "FAQs",
-  contact: "Contact",
-};
+const PROOF_KIND_LABELS: Record<string, string> =
+  COLLECTION_MODEL.proof_kind_labels;
 
-const PROOF_KIND_LABELS: Record<string, string> = {
-  figure: "Figure",
-  testimonial: "Testimonial",
-  logo: "Logo",
-};
-
-const REVIEW_SECTION_LABELS: Record<DashboardCollection, string> = {
-  "page-sections": "Page section",
-  services: "Service",
-  "service-categories": "Service",
-  projects: "Project",
-  "proof-items": "Proof item",
-  faqs: "FAQ",
-  "legal-pages": "Legal page",
-};
+const REVIEW_SECTION_LABELS: Record<DashboardCollection, string> =
+  COLLECTION_MODEL.review_labels;
 
 export function dashboardSections(
   content: DashboardSummary["content"],
@@ -149,7 +79,8 @@ export function dashboardReviewItemHref(
 export function dashboardApprovalHref(
   approval: Pick<DashboardExpiringApproval, "record_kind" | "record_id">,
 ): string {
-  const collection = APPROVAL_COLLECTIONS[approval.record_kind];
+  const collection =
+    COLLECTION_MODEL.approval_record_collections[approval.record_kind];
   return `/admin/content/${collection}/${encodeURIComponent(approval.record_id)}`;
 }
 
