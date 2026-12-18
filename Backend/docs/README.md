@@ -73,6 +73,7 @@ The seed refuses any environment other than `development` and any database host 
 | [0008-media-storage-consistency.md](adr/0008-media-storage-consistency.md)       | Media visibility moves are direction-aware and idempotent, upload completion verifies the stored object, and database triggers guard editorial media references.                                   |
 | [0009-bff-cookie-transport.md](adr/0009-bff-cookie-transport.md)                 | The BFF stores the Supabase session in an HttpOnly cookie plus a signed admin-session cookie; tokens are never exposed to browser JavaScript, and a server-side session store is future hardening. |
 | [0010-bff-client-ip-trust.md](adr/0010-bff-client-ip-trust.md)                   | The BFF forwards the visitor IP in a validated `X-Client-IP` behind the shared BFF secret; FastAPI does not trust `CF-Connecting-IP` or the socket peer, and fails closed.                     |
+| [0011-deep-module-seams-and-action-shell.md](adr/0011-deep-module-seams-and-action-shell.md) | Feature-owned dashboard summaries, declared collection facts over one content workflow, one Media lifecycle/visibility policy, one published-read seam and one Admin action shell; database guards remain the last line. |
 
 ## How these documents stay in step
 

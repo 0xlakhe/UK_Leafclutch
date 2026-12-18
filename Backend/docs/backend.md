@@ -94,7 +94,7 @@ app/
 └── features/
     ├── auth/          # router, schemas, service, invite acceptance, dependencies
     ├── users/         # router, schemas, staff service, invites, invite tokens, credentials, summary
-    ├── content/       # router, schemas, drafting, publishing, queries, approvals, invariants, revalidation, summary, collections/
+    ├── content/       # router, schemas, drafting, publishing, queries, approvals, publication, invariants, revalidation, summary, collections/
     ├── public_site/   # router, schemas, published seam, landing/site/legal projections, helpers
     ├── media/         # router, schemas, lifecycle, policy, references, queries, storage, summary
     ├── enquiries/     # public/admin routers, schemas, submit, queries, mutations, export, delete, retention, turnstile, summary
@@ -1027,7 +1027,7 @@ Launch checklist, in order:
 | [GLOSSARY.md](../GLOSSARY.md) | The domain language. |
 | [README.md](../README.md) | Setup, first Admin, workers and repository layout. |
 | [AGENTS.md](../AGENTS.md) | Backend contributor and agent rules. |
-| [docs/adr/](adr/) | The nine architecture decisions. |
+| [docs/adr/](adr/) | The architecture decisions. |
 
 Terms a reader will meet repeatedly:
 
