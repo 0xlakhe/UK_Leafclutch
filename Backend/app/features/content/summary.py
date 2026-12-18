@@ -17,31 +17,9 @@ from sqlalchemy import and_, case, func, literal, or_, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
-from app.db.models import (
-    FAQ,
-    FAQVersion,
-    LegalPage,
-    LegalPageVersion,
-    PageSection,
-    Project,
-    ProjectVersion,
-    ProofItem,
-    Service,
-    ServiceCategory,
-    ServiceCategoryVersion,
-    ServiceVersion,
-    User,
-)
-
-ReviewedCollection = Literal[
-    "page-sections",
-    "services",
-    "service-categories",
-    "projects",
-    "proof-items",
-    "faqs",
-    "legal-pages",
-]
+from app.db.models import User
+from app.features.content.collections.base import ReviewedCollection
+from app.features.content.collections.registry import reviewed_collection_specs
 
 REVIEW_QUEUE_LIMIT = 50
 
@@ -85,69 +63,6 @@ class DashboardContent(_SummaryModel):
 
 
 @dataclass(frozen=True)
-class _CollectionSpec:
-    key: ReviewedCollection
-    identity_model: type[Any]
-    title_kind: Literal["page_section", "proof_kind", "version"]
-    version_model: type[Any] | None = None
-    title_column: str | None = None
-    fallback_column: str | None = None
-
-
-COLLECTION_SPECS: tuple[_CollectionSpec, ...] = (
-    _CollectionSpec(
-        key="page-sections",
-        identity_model=PageSection,
-        title_kind="page_section",
-    ),
-    _CollectionSpec(
-        key="services",
-        identity_model=Service,
-        title_kind="version",
-        version_model=ServiceVersion,
-        title_column="title",
-        fallback_column="slug",
-    ),
-    _CollectionSpec(
-        key="service-categories",
-        identity_model=ServiceCategory,
-        title_kind="version",
-        version_model=ServiceCategoryVersion,
-        title_column="name",
-        fallback_column="slug",
-    ),
-    _CollectionSpec(
-        key="projects",
-        identity_model=Project,
-        title_kind="version",
-        version_model=ProjectVersion,
-        title_column="title",
-        fallback_column="slug",
-    ),
-    _CollectionSpec(
-        key="proof-items",
-        identity_model=ProofItem,
-        title_kind="proof_kind",
-    ),
-    _CollectionSpec(
-        key="faqs",
-        identity_model=FAQ,
-        title_kind="version",
-        version_model=FAQVersion,
-        title_column="question",
-    ),
-    _CollectionSpec(
-        key="legal-pages",
-        identity_model=LegalPage,
-        title_kind="version",
-        version_model=LegalPageVersion,
-        title_column="title",
-        fallback_column="page_key",
-    ),
-)
-
-
-@dataclass(frozen=True)
 class _Counts:
     total: int
     draft: int
@@ -174,8 +89,9 @@ def _non_published_condition(model: Any) -> Any:
 async def _content_counts(
     session: AsyncSession,
 ) -> dict[ReviewedCollection, _Counts]:
+    specs = reviewed_collection_specs()
     selects = []
-    for spec in COLLECTION_SPECS:
+    for spec in specs:
         model = spec.identity_model
         draft = and_(
             model.published_version_id.is_(None),
@@ -206,7 +122,7 @@ async def _content_counts(
     union = union_all(*selects).subquery()
     rows = (await session.execute(select(union))).all()
     by_collection: dict[ReviewedCollection, _Counts] = {
-        spec.key: _Counts(0, 0, 0, 0, 0) for spec in COLLECTION_SPECS
+        spec.key: _Counts(0, 0, 0, 0, 0) for spec in specs
     }
     for row in rows:
         key = cast(ReviewedCollection, row.collection)
@@ -224,7 +140,7 @@ async def _review_queue_items(
     session: AsyncSession,
 ) -> list[DashboardReviewQueueItem]:
     candidates: list[DashboardReviewQueueItem] = []
-    for spec in COLLECTION_SPECS:
+    for spec in reviewed_collection_specs():
         model = spec.identity_model
         if spec.title_kind in {"page_section", "proof_kind"}:
             raw_title = (
@@ -318,7 +234,7 @@ async def get_content_summary(session: AsyncSession) -> DashboardContent:
             total=counts[spec.key].total,
             to_review=counts[spec.key].non_published,
         )
-        for spec in COLLECTION_SPECS
+        for spec in reviewed_collection_specs()
     ]
     items = await _review_queue_items(session)
     non_published_total = (

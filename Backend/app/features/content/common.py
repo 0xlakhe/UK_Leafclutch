@@ -22,6 +22,7 @@ from app.db.models import User
 from app.features.approvals.schemas import ApprovalSummary
 from app.features.approvals.service import load_approval_summaries
 from app.features.content.collections.base import CollectionAdapter
+from app.features.content.invariants import version_data
 from app.features.content.schemas import (
     CollectionData,
     ContentItemDetail,
@@ -195,7 +196,7 @@ async def _content_version(
         created_at=version.created_at,
         created_by=users.get(version.created_by_user_id),
         data=cast(
-            CollectionData, await adapter.version_data(session, item, version)
+            CollectionData, await version_data(session, adapter, item, version)
         ),
     )
 

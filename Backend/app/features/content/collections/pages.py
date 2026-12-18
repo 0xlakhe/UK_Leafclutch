@@ -1,13 +1,4 @@
-"""Collection registry and adapter seam for admin content.
-
-One adapter binds a collection name to its identity/version tables and to the
-rules the generic workflow needs: identity and version serialization, payload
-validation, fixed/ordered behaviour and the list order. Each collection adds an
-adapter without changing the router or the publish workflow.
-
-The adapter is the only place that knows a collection's payload shape or its
-identity columns. The content workflow works through this seam.
-"""
+"""The ten fixed landing Page sections, stored as validated JSONB payloads."""
 
 from __future__ import annotations
 
@@ -18,27 +9,19 @@ from sqlalchemy import Select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import APIError
-from app.db.models import (
-    PageSection,
-    PageSectionVersion,
-)
+from app.db.models import PageSection, PageSectionVersion
 from app.features.content.collections.base import (
     BaseAdapter,
+    CollectionRules,
+    PayloadIdentityRule,
+    ReviewQueueSpec,
     _needle,
-    _require_data,
 )
-from app.features.content.payloads import (
-    section_payload_adapter,
-)
-from app.features.content.schemas import (
-    Collection,
-    PageSectionData,
-)
+from app.features.content.payloads import section_payload_adapter
+from app.features.content.schemas import Collection, PageSectionData
 
 
 class PageSectionAdapter(BaseAdapter):
-    """The ten fixed landing sections, stored as validated JSONB payloads."""
-
     name: Collection = "page-sections"
     entity_type = "page_sections"
     fixed = True
@@ -46,6 +29,20 @@ class PageSectionAdapter(BaseAdapter):
     identity_model = PageSection
     version_model = PageSectionVersion
     version_identity_attr = "page_section_id"
+    subject_attr = None
+    payload_model = PageSectionData
+    rules = CollectionRules(
+        payload_identity=(
+            PayloadIdentityRule(
+                identity_attr="section_key",
+                payload_path=("payload", "section_key"),
+                field="data.payload.section_key",
+                draft_message="This section accepts only the {identity} payload.",
+                stored_message="The stored section payload does not match its section.",
+            ),
+        )
+    )
+    review_queue = ReviewQueueSpec(title_kind="page_section")
 
     def identity_key(self, identity: PageSection) -> str:
         return identity.section_key
@@ -57,21 +54,6 @@ class PageSectionAdapter(BaseAdapter):
         return query.where(
             func.lower(PageSection.section_key).like(_needle(q), escape="\\")
         )
-
-    def prepare_payload(self, identity: PageSection, data: Any) -> dict[str, Any]:
-        data = _require_data(data, PageSectionData, self.name)
-        if data.payload.section_key != identity.section_key:
-            raise APIError(
-                422,
-                "validation_error",
-                fields={
-                    "data.payload.section_key": (
-                        f"This section accepts only the "
-                        f"{identity.section_key} payload."
-                    )
-                },
-            )
-        return data.model_dump(mode="json")
 
     def build_version(
         self,
@@ -98,10 +80,4 @@ class PageSectionAdapter(BaseAdapter):
                 "invalid_state",
                 message="The stored section payload is invalid and cannot be published.",
             ) from exc
-        if payload.section_key != identity.section_key:
-            raise APIError(
-                409,
-                "invalid_state",
-                message="The stored section payload does not match its section.",
-            )
         return PageSectionData(collection="page-sections", payload=payload)

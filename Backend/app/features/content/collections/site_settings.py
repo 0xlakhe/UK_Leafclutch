@@ -1,13 +1,4 @@
-"""Collection registry and adapter seam for admin content.
-
-One adapter binds a collection name to its identity/version tables and to the
-rules the generic workflow needs: identity and version serialization, payload
-validation, fixed/ordered behaviour and the list order. Each collection adds an
-adapter without changing the router or the publish workflow.
-
-The adapter is the only place that knows a collection's payload shape or its
-identity columns. The content workflow works through this seam.
-"""
+"""The fixed Site settings singleton."""
 
 from __future__ import annotations
 
@@ -17,25 +8,19 @@ from pydantic import ValidationError
 from sqlalchemy import Select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models import (
-    SiteSettings,
-    SiteSettingVersion,
-)
+from app.db.models import SiteSettings, SiteSettingVersion
 from app.features.content.collections.base import (
     BaseAdapter,
+    CollectionRules,
     _invalid_stored,
     _needle,
-    _require_data,
 )
 from app.features.content.payloads import (
     footer_links_adapter,
     seo_defaults_adapter,
     working_hours_adapter,
 )
-from app.features.content.schemas import (
-    Collection,
-    SiteSettingsData,
-)
+from app.features.content.schemas import Collection, SiteSettingsData
 
 
 class SiteSettingsAdapter(BaseAdapter):
@@ -46,6 +31,10 @@ class SiteSettingsAdapter(BaseAdapter):
     identity_model = SiteSettings
     version_model = SiteSettingVersion
     version_identity_attr = "site_settings_id"
+    subject_attr = None
+    payload_model = SiteSettingsData
+    rules = CollectionRules()
+    review_queue = None
 
     def identity_key(self, identity: SiteSettings) -> str:
         return identity.settings_key
@@ -57,9 +46,6 @@ class SiteSettingsAdapter(BaseAdapter):
         return query.where(
             func.lower(SiteSettings.settings_key).like(_needle(q), escape="\\")
         )
-
-    def prepare_payload(self, identity: SiteSettings, data: Any) -> dict[str, Any]:
-        return _require_data(data, SiteSettingsData, self.name).model_dump(mode="json")
 
     def build_version(
         self,

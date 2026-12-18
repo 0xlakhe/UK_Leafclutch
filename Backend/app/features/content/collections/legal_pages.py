@@ -1,13 +1,4 @@
-"""Collection registry and adapter seam for admin content.
-
-One adapter binds a collection name to its identity/version tables and to the
-rules the generic workflow needs: identity and version serialization, payload
-validation, fixed/ordered behaviour and the list order. Each collection adds an
-adapter without changing the router or the publish workflow.
-
-The adapter is the only place that knows a collection's payload shape or its
-identity columns. The content workflow works through this seam.
-"""
+"""The four fixed Legal pages, each requiring a different Admin approver."""
 
 from __future__ import annotations
 
@@ -17,22 +8,16 @@ from pydantic import ValidationError
 from sqlalchemy import Select, case, func, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.errors import APIError
-from app.db.models import (
-    LegalPage,
-    LegalPageVersion,
-)
+from app.db.models import LegalPage, LegalPageVersion
 from app.features.content.collections.base import (
     BaseAdapter,
+    CollectionRules,
+    ReviewQueueSpec,
     _as_date,
     _invalid_stored,
     _needle,
-    _require_data,
 )
-from app.features.content.schemas import (
-    Collection,
-    LegalPageData,
-)
+from app.features.content.schemas import Collection, LegalPageData
 
 
 class LegalPageAdapter(BaseAdapter):
@@ -43,6 +28,14 @@ class LegalPageAdapter(BaseAdapter):
     identity_model = LegalPage
     version_model = LegalPageVersion
     version_identity_attr = "legal_page_id"
+    subject_attr = None
+    payload_model = LegalPageData
+    rules = CollectionRules(publication_gate="legal_approval")
+    review_queue = ReviewQueueSpec(
+        title_kind="version",
+        title_column="title",
+        fallback_column="page_key",
+    )
 
     def identity_key(self, identity: LegalPage) -> str:
         return identity.page_key
@@ -65,9 +58,6 @@ class LegalPageAdapter(BaseAdapter):
                 func.lower(LegalPage.slug).like(needle, escape="\\"),
             )
         )
-
-    def prepare_payload(self, identity: LegalPage, data: Any) -> dict[str, Any]:
-        return _require_data(data, LegalPageData, self.name).model_dump(mode="json")
 
     def build_version(
         self,
@@ -120,20 +110,3 @@ class LegalPageAdapter(BaseAdapter):
             )
         except ValidationError as exc:
             raise _invalid_stored(exc) from exc
-
-    async def validate_publish(
-        self, session: AsyncSession, identity: LegalPage, version: LegalPageVersion
-    ) -> None:
-        if (
-            version.approver_id is None
-            or version.approved_at is None
-            or version.approver_id == version.author_id
-        ):
-            raise APIError(
-                409,
-                "approval_required",
-                message=(
-                    "An Admin other than the author must approve this legal "
-                    "version before publication."
-                ),
-            )

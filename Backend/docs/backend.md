@@ -94,7 +94,7 @@ app/
 └── features/
     ├── auth/          # router, schemas, service, invite acceptance, dependencies
     ├── users/         # router, schemas, staff service, invites, invite tokens, credentials, summary
-    ├── content/       # router, schemas, drafting, publishing, queries, approvals, revalidation, summary, collections/
+    ├── content/       # router, schemas, drafting, publishing, queries, approvals, invariants, revalidation, summary, collections/
     ├── public_site/   # router, schemas, landing/site/legal loaders, SQL
     ├── media/         # router, schemas, upload, manage, visibility, queries, reconcile, storage, summary
     ├── enquiries/     # public/admin routers, schemas, submit, queries, mutations, export, delete, retention, turnstile, summary
@@ -105,7 +105,7 @@ app/
     └── health/        # router
 ```
 
-`content/collections/` holds one adapter per collection (`pages`, `services`, `categories`, `projects`, `proof_items`, `products`, `faqs`, `legal_pages`, `site_settings`) behind the `CollectionAdapter` seam. `app/db/models/` is the only shared persistence package; moving models into features would create circular imports around the shared foreign keys.
+`content/collections/` holds one small adapter per collection (`pages`, `services`, `categories`, `projects`, `proof_items`, `products`, `faqs`, `legal_pages`, `site_settings`) behind the `CollectionAdapter` seam. Each declares its payload model, identity/version mapping, category or Media references, publication gate and review summary metadata; `content/invariants.py` owns the shared workflow rules, and a missing declaration fails at class definition. `app/db/models/` is the only shared persistence package; moving models into features would create circular imports around the shared foreign keys.
 
 ### Environments and topology
 
@@ -682,7 +682,7 @@ A media row referenced by an approval, a project version, a proof item, a servic
 
 ## 10. Admin content and publishing
 
-The admin API is a generic content workflow over a collection registry. The router and service do not know each collection's payload shape; an adapter binds the collection name to its tables, validation, fixed/ordered behaviour and list ordering. This is why one set of routes serves nine collections.
+The admin API is a generic content workflow over a collection registry. The router and service do not know each collection's payload shape; each adapter declares its payload model, identity/version mapping, list ordering, category and Media references, publication gate and review metadata. The generic invariant module owns payload discriminator checks, category dependencies, live public Media checks, approval gates and reference blockers, so a new collection does not inherit silent no-op validation rules. This is why one set of routes serves nine collections.
 
 ### Lifecycle actions
 

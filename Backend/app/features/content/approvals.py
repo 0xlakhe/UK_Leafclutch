@@ -26,6 +26,7 @@ from app.features.content.common import (
     _store_version,
     _touch,
 )
+from app.features.content.invariants import version_payload
 from app.features.content.schemas import (
     ContentItemDetail,
 )
@@ -42,7 +43,7 @@ async def _store_approved_version(
     summary: str,
 ) -> ContentItemDetail:
     """Clone the approved version with its approval fields and audit it."""
-    payload = await adapter.validate_version(session, item, version)
+    payload = await version_payload(session, adapter, item, version)
     approved = adapter.build_approved_version(
         item,
         await _next_version_number(session, adapter, item.id),

@@ -27,6 +27,11 @@ from app.features.content.common import (
     _store_version,
     _touch,
 )
+from app.features.content.invariants import (
+    validate_publish,
+    validate_unpublish,
+    version_payload,
+)
 from app.features.content.revalidation import Revalidator, revalidate_safely
 from app.features.content.schemas import (
     ContentItemDetail,
@@ -50,8 +55,8 @@ async def publish_content(
     target = await _load_version(session, adapter, item, target_id)
     if target.id == item.published_version_id:
         raise APIError(409, "invalid_state")
-    await adapter.validate_version(session, item, target)
-    await adapter.validate_publish(session, item, target)
+    await version_payload(session, adapter, item, target)
+    await validate_publish(session, adapter, item, target)
 
     previous_version_id = item.published_version_id
     item.published_version_id = target.id
@@ -101,8 +106,8 @@ async def unpublish_content(
     live = await _load_version(
         session, adapter, item, item.published_version_id
     )
-    payload = await adapter.validate_version(session, item, live)
-    await adapter.check_unpublish(session, item)
+    payload = await version_payload(session, adapter, item, live)
+    await validate_unpublish(session, adapter, item)
 
     draft = adapter.build_version(
         item,
@@ -164,8 +169,8 @@ async def rollback_content(
     target = await _load_version(session, adapter, item, version_id)
     if target.version_number >= published.version_number:
         raise APIError(409, "invalid_state")
-    await adapter.validate_version(session, item, target)
-    await adapter.validate_publish(session, item, target)
+    await version_payload(session, adapter, item, target)
+    await validate_publish(session, adapter, item, target)
 
     item.published_version_id = target.id
     item.draft_state = "draft"

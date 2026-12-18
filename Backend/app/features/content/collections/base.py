@@ -1,36 +1,100 @@
-"""Collection registry and adapter seam for admin content.
+"""Collection declarations and adapter seam for admin content.
 
-One adapter binds a collection name to its identity/version tables and to the
-rules the generic workflow needs: identity and version serialization, payload
-validation, fixed/ordered behaviour and the list order. Each collection adds an
-adapter without changing the router or the publish workflow.
-
-The adapter is the only place that knows a collection's payload shape or its
-identity columns. The content workflow works through this seam.
+Each collection declares its identity/version models, payload model, review
+summary fields and explicit rules. One generic content workflow in
+``app.features.content.invariants`` owns the shared category, Media,
+publication and delete invariants, so a new collection cannot inherit a silent
+no-op validation rule.
 """
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import date
-from typing import Any, Protocol, TypeVar
+from typing import Any, Literal, Protocol, TypeVar
 from uuid import UUID
 
-from pydantic import BaseModel, ValidationError
-from sqlalchemy import Select, select
+from pydantic import BaseModel
+from sqlalchemy import Select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import APIError
-from app.db.models import (
-    Media,
-)
 from app.features.content.schemas import (
+    AdminContentModel,
     Collection,
     ContentStatus,
 )
 
+ReviewedCollection = Literal[
+    "page-sections",
+    "services",
+    "service-categories",
+    "projects",
+    "proof-items",
+    "faqs",
+    "legal-pages",
+]
+
+ReviewTitleKind = Literal["page_section", "proof_kind", "version"]
+PublicationGate = Literal[
+    "client_approval", "legal_approval", "product_approval"
+]
+
+
+@dataclass(frozen=True)
+class CategoryDependency:
+    """A collection payload/version points at a Service category."""
+
+    payload_field: str
+    version_attr: str
+    field_error: str
+    choose_error: str
+    publish_error: str
+    required: bool = True
+
+
+@dataclass(frozen=True)
+class MediaReference:
+    """A payload field whose Media references must be live and public."""
+
+    field: str
+    many: bool = False
+    item_field: str = "media_id"
+
+
+@dataclass(frozen=True)
+class PayloadIdentityRule:
+    """A nested payload discriminator that must match its content identity."""
+
+    identity_attr: str
+    payload_path: tuple[str, ...]
+    field: str
+    draft_message: str
+    stored_message: str
+
+
+@dataclass(frozen=True)
+class CollectionRules:
+    """Explicit collection behaviour consumed by the generic content workflow."""
+
+    category_dependency: CategoryDependency | None = None
+    media_references: tuple[MediaReference, ...] = ()
+    payload_identity: tuple[PayloadIdentityRule, ...] = ()
+    publication_gate: PublicationGate | None = None
+    blocks_on_category_references: bool = False
+
+
+@dataclass(frozen=True)
+class ReviewQueueSpec:
+    """How a reviewed collection contributes a title to the Admin summary."""
+
+    title_kind: ReviewTitleKind
+    title_column: str | None = None
+    fallback_column: str | None = None
+
 
 class CollectionAdapter(Protocol):
-    """The behaviour a collection supplies to the generic admin workflow."""
+    """The collection-specific facts and mapping hooks behind content workflow."""
 
     name: Collection
     entity_type: str
@@ -39,7 +103,16 @@ class CollectionAdapter(Protocol):
     identity_model: type[Any]
     version_model: type[Any]
     version_identity_attr: str
-    subject_attr: str | None
+    rules: CollectionRules
+
+    @property
+    def subject_attr(self) -> str | None: ...
+
+    @property
+    def payload_model(self) -> type[AdminContentModel]: ...
+
+    @property
+    def review_queue(self) -> ReviewQueueSpec | None: ...
 
     def identity_key(self, identity: Any) -> str | None: ...
 
@@ -53,18 +126,9 @@ class CollectionAdapter(Protocol):
 
     def apply_kind(self, query: Select, kind: str) -> Select: ...
 
-    def prepare_payload(self, identity: Any, data: Any) -> dict[str, Any]: ...
-
     def build_identity(
         self, slug: str | None, actor_id: Any, kind: str | None = None
     ) -> Any: ...
-
-    async def validate_draft(
-        self,
-        session: AsyncSession,
-        identity: Any,
-        payload: dict[str, Any],
-    ) -> None: ...
 
     def build_version(
         self,
@@ -94,22 +158,6 @@ class CollectionAdapter(Protocol):
         self, session: AsyncSession, identity: Any, version: Any
     ) -> BaseModel: ...
 
-    async def version_data(
-        self, session: AsyncSession, identity: Any, version: Any
-    ) -> dict[str, Any]: ...
-
-    async def validate_publish(
-        self, session: AsyncSession, identity: Any, version: Any
-    ) -> None: ...
-
-    async def check_unpublish(
-        self, session: AsyncSession, identity: Any
-    ) -> None: ...
-
-    async def check_delete(
-        self, session: AsyncSession, identity: Any
-    ) -> None: ...
-
 
 def _escape_like(value: str) -> str:
     return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
@@ -134,17 +182,7 @@ def _as_date(value: Any) -> date:
 T = TypeVar("T", bound=BaseModel)
 
 
-def _require_data(data: Any, model: type[T], collection: str) -> T:
-    if not isinstance(data, model) or getattr(data, "collection", None) != collection:
-        raise APIError(
-            422,
-            "validation_error",
-            fields={"data.collection": "The data collection must match the path."},
-        )
-    return data
-
-
-def _invalid_stored(exc: ValidationError) -> APIError:
+def _invalid_stored(exc: Exception) -> APIError:
     return APIError(
         409,
         "invalid_state",
@@ -153,16 +191,40 @@ def _invalid_stored(exc: ValidationError) -> APIError:
 
 
 class BaseAdapter:
-    """Defaults shared by the mutable collections and the fixed singletons."""
+    """Shared query helpers; every concrete collection declares its own facts."""
 
     name: Collection
     entity_type: str
-    fixed = False
-    ordered = False
+    fixed: bool
+    ordered: bool
     identity_model: type[Any]
     version_model: type[Any]
     version_identity_attr: str
-    subject_attr: str | None = None
+    subject_attr: str | None
+    payload_model: type[AdminContentModel]
+    rules: CollectionRules
+    review_queue: ReviewQueueSpec | None
+
+    def __init_subclass__(cls) -> None:
+        super().__init_subclass__()
+        required = (
+            "name",
+            "entity_type",
+            "fixed",
+            "ordered",
+            "identity_model",
+            "version_model",
+            "version_identity_attr",
+            "subject_attr",
+            "payload_model",
+            "rules",
+            "review_queue",
+        )
+        missing = [attr for attr in required if attr not in cls.__dict__]
+        if missing:
+            raise TypeError(
+                f"{cls.__name__} must declare: {', '.join(missing)}"
+            )
 
     def identity_key(self, identity: Any) -> str | None:
         return None
@@ -192,25 +254,18 @@ class BaseAdapter:
     def apply_kind(self, query: Select, kind: str) -> Select:
         return query
 
-    def prepare_payload(self, identity: Any, data: Any) -> dict[str, Any]:
-        raise NotImplementedError
-
     def build_identity(
         self, slug: str | None, actor_id: Any, kind: str | None = None
     ) -> Any:
         raise APIError(
             422,
             "validation_error",
-            message="This collection cannot create records.",
+            fields={
+                "collection": (
+                    f"{self.name} records are fixed and cannot be created."
+                )
+            },
         )
-
-    async def validate_draft(
-        self,
-        session: AsyncSession,
-        identity: Any,
-        payload: dict[str, Any],
-    ) -> None:
-        return None
 
     def build_version(
         self,
@@ -243,58 +298,3 @@ class BaseAdapter:
         self, session: AsyncSession, identity: Any, version: Any
     ) -> BaseModel:
         raise NotImplementedError
-
-    async def version_data(
-        self, session: AsyncSession, identity: Any, version: Any
-    ) -> dict[str, Any]:
-        payload = await self.validate_version(session, identity, version)
-        return payload.model_dump(mode="json")
-
-    async def validate_publish(
-        self, session: AsyncSession, identity: Any, version: Any
-    ) -> None:
-        return None
-
-    async def check_unpublish(
-        self, session: AsyncSession, identity: Any
-    ) -> None:
-        return None
-
-    async def check_delete(
-        self, session: AsyncSession, identity: Any
-    ) -> None:
-        return None
-
-
-async def _live_public_media_ids(
-    session: AsyncSession, media_ids: set[UUID]
-) -> set[UUID]:
-    if not media_ids:
-        return set()
-    rows = (
-        await session.execute(
-            select(Media.id, Media.visibility, Media.deleted_at).where(
-                Media.id.in_(media_ids)
-            )
-        )
-    ).all()
-    return {
-        row.id
-        for row in rows
-        if row.visibility == "public" and row.deleted_at is None
-    }
-
-
-async def _require_live_public_media(
-    session: AsyncSession,
-    media: list[dict[str, Any]],
-    *,
-    field: str,
-) -> None:
-    media_ids = {_as_uuid(item["media_id"]) for item in media}
-    if await _live_public_media_ids(session, media_ids) != media_ids:
-        raise APIError(
-            422,
-            "validation_error",
-            fields={field: "Choose live public media for this content."},
-        )

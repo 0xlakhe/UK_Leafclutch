@@ -32,6 +32,12 @@ from app.features.content.common import (
     _store_version,
     _touch,
 )
+from app.features.content.invariants import (
+    prepare_payload,
+    validate_delete,
+    validate_draft,
+    version_payload,
+)
 from app.features.content.schemas import (
     ContentCreate,
     ContentItemDetail,
@@ -57,8 +63,8 @@ async def create_content(
         )
 
     data = payload.data
-    prepared = adapter.prepare_payload(None, data)
-    await adapter.validate_draft(session, None, prepared)
+    prepared = prepare_payload(adapter, None, data)
+    await validate_draft(session, adapter, prepared)
 
     identity = adapter.build_identity(payload.slug, actor.id, payload.kind)
     identity.created_by_user_id = actor.id
@@ -121,8 +127,8 @@ async def save_draft(
     if item.draft_version_id != expected:
         raise APIError(409, "version_conflict")
 
-    payload = adapter.prepare_payload(item, data)
-    await adapter.validate_draft(session, item, payload)
+    payload = prepare_payload(adapter, item, data)
+    await validate_draft(session, adapter, payload)
     version = adapter.build_version(
         item,
         await _next_version_number(session, adapter, item.id),
@@ -169,7 +175,7 @@ async def submit_review(
     version = await _load_version(
         session, adapter, item, item.draft_version_id
     )
-    await adapter.validate_version(session, item, version)
+    await version_payload(session, adapter, item, version)
 
     item.draft_state = "in_review"
     _touch(item, actor)
@@ -200,7 +206,7 @@ async def delete_content(
     item = await _require_item(session, adapter, item_id, lock=True)
     if adapter.fixed:
         raise APIError(409, "invalid_state")
-    await adapter.check_delete(session, item)
+    await validate_delete(session, adapter, item)
     if item.published_version_id is not None:
         raise APIError(
             409,

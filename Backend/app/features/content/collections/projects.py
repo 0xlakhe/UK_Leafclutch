@@ -1,13 +1,4 @@
-"""Collection registry and adapter seam for admin content.
-
-One adapter binds a collection name to its identity/version tables and to the
-rules the generic workflow needs: identity and version serialization, payload
-validation, fixed/ordered behaviour and the list order. Each collection adds an
-adapter without changing the router or the publish workflow.
-
-The adapter is the only place that knows a collection's payload shape or its
-identity columns. The content workflow works through this seam.
-"""
+"""Projects: ordered client work with live public Media and client approval."""
 
 from __future__ import annotations
 
@@ -18,22 +9,16 @@ from pydantic import ValidationError
 from sqlalchemy import Select, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.errors import APIError
-from app.db.models import (
-    Project,
-    ProjectMedia,
-    ProjectVersion,
-    ServiceCategory,
-)
-from app.features.approvals.service import require_active_approval
+from app.db.models import Project, ProjectMedia, ProjectVersion
 from app.features.content.collections.base import (
     BaseAdapter,
-    _as_uuid,
+    CategoryDependency,
+    CollectionRules,
+    MediaReference,
+    ReviewQueueSpec,
     _as_uuid_or_none,
     _invalid_stored,
     _needle,
-    _require_data,
-    _require_live_public_media,
 )
 from app.features.content.schemas import (
     Collection,
@@ -45,43 +30,37 @@ from app.features.content.schemas import (
 class ProjectAdapter(BaseAdapter):
     name: Collection = "projects"
     entity_type = "projects"
+    fixed = False
     ordered = True
     identity_model = Project
     version_model = ProjectVersion
     version_identity_attr = "project_id"
     subject_attr: str | None = "project_version_id"
-
-    def prepare_payload(self, identity: Project | None, data: Any) -> dict[str, Any]:
-        return _require_data(data, ProjectData, self.name).model_dump(mode="json")
+    payload_model = ProjectData
+    rules = CollectionRules(
+        category_dependency=CategoryDependency(
+            payload_field="service_category_id",
+            version_attr="service_category_id",
+            field_error="data.service_category_id",
+            choose_error="Choose an active service category.",
+            publish_error="Publish the project category before this project.",
+            required=False,
+        ),
+        media_references=(
+            MediaReference(field="media", many=True, item_field="media_id"),
+        ),
+        publication_gate="client_approval",
+    )
+    review_queue = ReviewQueueSpec(
+        title_kind="version",
+        title_column="title",
+        fallback_column="slug",
+    )
 
     def build_identity(
         self, slug: str | None, actor_id: Any, kind: str | None = None
     ) -> Project:
         return Project(slug=slug or "", created_by_user_id=actor_id)
-
-    async def validate_draft(
-        self,
-        session: AsyncSession,
-        identity: Project | None,
-        payload: dict[str, Any],
-    ) -> None:
-        category_id = payload.get("service_category_id")
-        if category_id is not None:
-            category = await session.scalar(
-                select(ServiceCategory).where(
-                    ServiceCategory.id == _as_uuid(category_id),
-                    ServiceCategory.deleted_at.is_(None),
-                )
-            )
-            if category is None:
-                raise APIError(
-                    422,
-                    "validation_error",
-                    fields={"data.service_category_id": "Choose an active service category."},
-                )
-        await _require_live_public_media(
-            session, payload.get("media", []), field="data.media"
-        )
 
     def build_version(
         self,
@@ -111,7 +90,7 @@ class ProjectAdapter(BaseAdapter):
         rows = [
             ProjectMedia(
                 project_version_id=version.id,
-                media_id=_as_uuid(item["media_id"]),
+                media_id=UUID(str(item["media_id"])),
                 role=item["role"],
                 sort_order=item["sort_order"],
             )
@@ -183,23 +162,3 @@ class ProjectAdapter(BaseAdapter):
                 Project.published_version_id.in_(matching),
             )
         )
-
-    async def validate_publish(
-        self, session: AsyncSession, identity: Project, version: ProjectVersion
-    ) -> None:
-        await require_active_approval(
-            session, "project_version_id", version.id
-        )
-        if version.service_category_id is not None:
-            category = await session.scalar(
-                select(ServiceCategory).where(
-                    ServiceCategory.id == version.service_category_id,
-                    ServiceCategory.deleted_at.is_(None),
-                )
-            )
-            if category is None or category.published_version_id is None:
-                raise APIError(
-                    409,
-                    "invalid_state",
-                    message="Publish the project category before this project.",
-                )
