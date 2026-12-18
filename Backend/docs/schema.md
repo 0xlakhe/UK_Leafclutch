@@ -840,7 +840,7 @@ Audit entries must record actions and metadata only. The service must never put 
 
 ## Public read rules
 
-No anon/authenticated policies or public database views are exposed. The FastAPI server uses the least-privilege `leafclutch_api` runtime role and explicit queries. `app/db/public_reads.py` is the canonical project/proof query contract and is covered by the expiry tests.
+No anon/authenticated policies or public database views are exposed. The FastAPI server uses the least-privilege `leafclutch_api` runtime role and explicit queries. `app/features/public_site/published.py` is the canonical published-read seam and approval-aware query contract, covered by the expiry tests.
 
 For every other editorial entity, use this shape with the relevant table and version identity column:
 
@@ -856,7 +856,7 @@ ORDER BY i.published_sort_order, i.id;
 - Page sections join `page_section_versions` on `page_section_id`, order by `position`, and validate the selected payload against its section key.
 - Services join their category identity and published category version for category copy. Projects optionally make the same join. Project media joins by the published `project_version_id`, then to non-deleted public media, ordered by role and `sort_order`.
 - FAQs, products and categories use the generic pattern above. Products additionally have the database publication gate, so a published product version is UK-approved.
-- Proof items use `PUBLIC_PROOF_ITEMS_SQL`; projects use `PUBLIC_PROJECTS_SQL`. Both exclude deleted identities and revoked, not-yet-approved or expired approvals using Europe/London dates. `kind` selects the fixed figure, testimonial or logo frontend slot; there is no placement field.
+- Proof items and projects use the approval-aware queries in `published.py` (`published_proof_items_query()` and `published_projects_query()`). Both exclude deleted identities and revoked, not-yet-approved or expired Approval records using Europe/London dates. `kind` selects the fixed figure, testimonial or logo frontend slot; there is no placement field.
 - Legal pages and site settings use their published pointers and exclude deleted identities. The single published `site_settings` row is the only source for repeated company/contact details in the footer, contact section, privacy notice and terms. The service validates working hours, footer links and SEO defaults before pointer publication.
 - Public media requires `visibility = 'public'` and `deleted_at IS NULL`. Evidence and all other private media are available only through the authorised, short-lived signed URL endpoint.
 

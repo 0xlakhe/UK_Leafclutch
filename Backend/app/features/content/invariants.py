@@ -29,6 +29,7 @@ from app.features.content.collections.base import (
     MediaReference,
     _as_uuid,
 )
+from app.features.content.publication import legal_version_is_approved
 from app.features.content.schemas import AdminContentModel, CollectionData
 from app.features.media.policy import require_live_public_media
 
@@ -160,11 +161,7 @@ async def validate_publish(
             raise RuntimeError(f"{adapter.name} needs a subject_attr for approval")
         await require_active_approval(session, subject_attr, version.id)
     elif gate == "legal_approval":
-        if (
-            version.approver_id is None
-            or version.approved_at is None
-            or version.approver_id == version.author_id
-        ):
+        if not legal_version_is_approved(version):
             raise APIError(
                 409,
                 "approval_required",

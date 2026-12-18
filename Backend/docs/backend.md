@@ -89,13 +89,13 @@ The application is feature-first. A feature package owns its router, Pydantic sc
 app/
 ├── main.py
 ├── core/              # config, errors, security, pagination, time, middleware, validation, contracts
-├── db/                # session, IDs, public-read SQL, models/
+├── db/                # session, IDs, models/
 ├── adapters/          # external providers (Supabase Admin)
 └── features/
     ├── auth/          # router, schemas, service, invite acceptance, dependencies
     ├── users/         # router, schemas, staff service, invites, invite tokens, credentials, summary
     ├── content/       # router, schemas, drafting, publishing, queries, approvals, invariants, revalidation, summary, collections/
-    ├── public_site/   # router, schemas, landing/site/legal loaders, SQL
+    ├── public_site/   # router, schemas, published seam, landing/site/legal projections, helpers
     ├── media/         # router, schemas, lifecycle, policy, references, queries, storage, summary
     ├── enquiries/     # public/admin routers, schemas, submit, queries, mutations, export, delete, retention, turnstile, summary
     ├── outbox/        # templates, enqueue, sender, delivery, retention
@@ -106,6 +106,8 @@ app/
 ```
 
 `content/collections/` holds one small adapter per collection (`pages`, `services`, `categories`, `projects`, `proof_items`, `products`, `faqs`, `legal_pages`, `site_settings`) behind the `CollectionAdapter` seam. Each declares its payload model, identity/version mapping, category or Media references, publication gate and review summary metadata; `content/invariants.py` owns the shared workflow rules, and a missing declaration fails at class definition. `app/db/models/` is the only shared persistence package; moving models into features would create circular imports around the shared foreign keys.
+
+`public_site/published.py` is the published-read seam. It owns every public published-version query, the active Approval record gate (shared with `approvals.policy`), the approved Legal-version gate (shared with content publication invariants), live public Media resolution (from `media.policy`), payload hydration and the omit-and-log policy. `landing.py`, `site.py` and `legal.py` compose response projections only.
 
 ### Environments and topology
 
@@ -284,7 +286,7 @@ There are no public database views and no anon policies. FastAPI queries publish
 
 - Join the identity to its published version and exclude `deleted_at IS NOT NULL`.
 - Order by `published_sort_order` where the collection is ordered; page sections use `position`.
-- For projects and proof items, use the canonical approval-aware SQL in `app/db/public_reads.py`; the tests execute that SQL against real PostgreSQL.
+- For projects and proof items, use the published-read seam in `app/features/public_site/published.py`, including its shared active Approval record predicate; the tests execute those queries against real PostgreSQL.
 - For media, require `visibility = 'public'` and `deleted_at IS NULL`. Private evidence is never selected.
 - For legal pages, require a published pointer and the approver pair; an unapproved published pointer is still a `404`.
 - For site settings, return `404` when the singleton is unpublished; `privacy_notice` is null until an approved privacy page is published.
@@ -543,7 +545,7 @@ Failed sign-ins carry a SHA-256 email hash, never the raw email. The admin audit
 
 ## 7. Public content and caching
 
-There are three public content reads. All return published content only; drafts, soft-deleted rows, unapproved legal copy and expired approvals never appear. The public SEO object adds `default_social_image_url`, an absolute Open Graph URL derived server-side from the published media reference; it is `null` when the media is missing, private or deleted, or when `SUPABASE_URL` is unset. The admin write shape keeps `SEODefaults` with the media id only.
+There are three public content reads. All return published content only; drafts, soft-deleted rows, unapproved legal copy and expired approvals never appear. Every read goes through `public_site/published.py`, the published-read seam that owns the published-version joins, Approval record and Legal-page gates, public Media resolution, payload hydration and omit-and-log policy; the landing, site and legal modules are thin page projections. The public SEO object adds `default_social_image_url`, an absolute Open Graph URL derived server-side from the published media reference; it is `null` when the media is missing, private or deleted, or when `SUPABASE_URL` is unset. The admin write shape keeps `SEODefaults` with the media id only.
 
 | Endpoint | Returns |
 |---|---|

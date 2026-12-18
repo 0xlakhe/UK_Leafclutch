@@ -384,7 +384,7 @@ async def test_social_image_url_is_null_without_a_supabase_url(
         settings,
     )
     monkeypatch.setattr(
-        "app.features.public_site.loaders.get_settings",
+        "app.features.public_site.published.get_settings",
         settings,
     )
 

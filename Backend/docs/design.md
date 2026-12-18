@@ -199,7 +199,7 @@ FastAPI code is organised as feature packages under `app/features/<feature>/`. E
 - `media`: complete lifecycle operations (presigned upload, verified completion, visibility move with compensation, soft delete against one reference map, reconciliation and repair), live public/private Media preconditions reused by content, approvals and public reads, database-guard error translation, signed URLs and Media summary counts. `lifecycle.py` owns the operations, `policy.py` the visibility predicates/preconditions, and `references.py` the reference map; the storage adapter stays behind the lifecycle. Adapter: storage.
 - `enquiries`: validate, anti-spam, persist, export, delete and the Admin-only aggregate summary. Interface: submit, list, update, delete, `get_enquiries_summary`.
 - `outbox`: enqueue and deliver. Adapter: email sender.
-- `public_site`: published-only landing, site settings and legal reads.
+- `public_site`: published-only landing, Site settings and Legal page reads behind one published-read seam. The seam owns published-version joins, the active/unexpired Approval record gate, the shared approved Legal-version gate, live public Media resolution and payload hydration/omission; `landing.py`, `site.py` and `legal.py` are page projections over it.
 - `audit`: append-only audit writes, retention, the bounded read, dashboard activity counts and the recent activity list.
 - `dashboard`: role-gated composition of feature-owned summary models. It decides which summary interfaces an Admin or Editor may call and assembles the data-only response; it owns no feature query or rule.
 - `health`: focused liveness and readiness read interfaces.

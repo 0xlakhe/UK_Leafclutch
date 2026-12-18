@@ -6,7 +6,20 @@ from urllib.parse import quote
 
 from app.core.config import get_settings
 from app.features.media.policy import PublicMedia
-from app.features.public_site.schemas import MediaRef
+from app.features.public_site.schemas import LEGAL_PAGE_KEYS, MediaRef
+
+_LEGAL_ORDER: dict[str, int] = {
+    key: index for index, key in enumerate(LEGAL_PAGE_KEYS)
+}
+
+
+def legal_path(slug: str) -> str:
+    """Public legal routes are the fixed top-level slug paths."""
+    return f"/{slug}"
+
+
+def legal_order(page_key: str) -> int:
+    return _LEGAL_ORDER.get(page_key, len(LEGAL_PAGE_KEYS))
 
 
 def public_media_url(bucket: str, object_key: str) -> str:
