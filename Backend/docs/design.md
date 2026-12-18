@@ -193,18 +193,20 @@ Use deep modules: a small interface, substantial behaviour behind it, tested thr
 FastAPI code is organised as feature packages under `app/features/<feature>/`. Each package owns its router, schemas and use cases; shared infrastructure stays in `app/core`, `app/db` (including `app/db/models`), and `app/adapters`.
 
 - `auth`: Supabase JWT verification, profile resolution, invite acceptance, profile status and admin-only MFA resets. Interface: `current_staff(token)`, `require_role(...)`, `accept_invite(token, password)`, `record_auth_event(...)`. Supabase Auth itself owns credentials, TOTP and sessions.
-- `users`: invite, role, disable/enable, password-reset link, factor reset. Interface: `invite`, `resend`, `revoke_invite`, `set_role`, `set_disabled`, `reset_password`, `reset_mfa`.
-- `content`: identity + version reads and writes, collection rules, and publish/unpublish/rollback/order. Interface: create draft, save version, list versions, get draft/published, publish(item, version, actor), unpublish, rollback.
-- `approvals`: record, revoke, active/expired checks. Interface: require_active(subject), record, revoke.
-- `media`: upload metadata, alt text, visibility, signed URLs. Adapter: storage.
-- `enquiries`: validate, anti-spam, persist, export, delete. Interface: submit, list, update, delete.
+- `users`: invite, role, disable/enable, password-reset link, factor reset and the staff/pending-invite summary. Interface: `invite`, `resend`, `revoke_invite`, `set_role`, `set_disabled`, `reset_password`, `reset_mfa`, `get_staff_summary`.
+- `content`: identity + version reads and writes, collection rules, and publish/unpublish/rollback/order, plus the content pipeline and review-queue summary. Interface: create draft, save version, list versions, get draft/published, publish(item, version, actor), unpublish, rollback, `get_content_summary`.
+- `approvals`: record, revoke, active/expired checks and the active/expiring summary. Interface: require_active(subject), record, revoke, `get_approvals_summary`.
+- `media`: upload metadata, alt text, visibility, signed URLs and Media summary counts. Adapter: storage.
+- `enquiries`: validate, anti-spam, persist, export, delete and the Admin-only aggregate summary. Interface: submit, list, update, delete, `get_enquiries_summary`.
 - `outbox`: enqueue and deliver. Adapter: email sender.
 - `public_site`: published-only landing, site settings and legal reads.
-- `dashboard`, `audit`, `health`: focused read interfaces; no pass-through modules.
+- `audit`: append-only audit writes, retention, the bounded read, dashboard activity counts and the recent activity list.
+- `dashboard`: role-gated composition of feature-owned summary models. It decides which summary interfaces an Admin or Editor may call and assembles the data-only response; it owns no feature query or rule.
+- `health`: focused liveness and readiness read interfaces.
 
 External adapters: `EmailSender` (Resend or console in development), `Storage` (Supabase or local fake), `TurnstileVerifier`, `SupabaseAdmin` (secret-key calls for user creation, ban and factor reset), `Clock` for expiry tests, `AuditWriter`. Introduce an adapter only where a real second implementation exists (test/dev or provider swap). Do not wrap SQLAlchemy in a second generic repository layer.
 
-Next.js modules: generated API client, auth/session, admin feature modules, design system, preview, public section renderers and the enquiry form. The frontend does not reimplement approval, publishing or role rules; it renders the API's answers and errors.
+Next.js modules: generated API client, auth/session, admin feature modules, design system, preview, public section renderers and the enquiry form. The frontend does not reimplement approval, publishing or role rules; it renders the API's answers and errors. The Admin dashboard groups the data-only summary response and derives its collection group labels from `COLLECTIONS`.
 
 ## 7. Security, privacy and compliance
 

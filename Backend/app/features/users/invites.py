@@ -58,6 +58,15 @@ def _enqueue_invite_email(invite: Invite, token: str) -> EmailOutbox:
     return message
 
 
+def pending_invite_condition(now: datetime):
+    """The live pending-invite predicate shared by listing and the dashboard."""
+    return and_(
+        Invite.accepted_at.is_(None),
+        Invite.revoked_at.is_(None),
+        Invite.expires_at > now,
+    )
+
+
 def _status_condition(status: InviteStatus, now: datetime):
     if status == "accepted":
         return Invite.accepted_at.is_not(None)
@@ -69,11 +78,7 @@ def _status_condition(status: InviteStatus, now: datetime):
             Invite.revoked_at.is_(None),
             Invite.expires_at <= now,
         )
-    return and_(
-        Invite.accepted_at.is_(None),
-        Invite.revoked_at.is_(None),
-        Invite.expires_at > now,
-    )
+    return pending_invite_condition(now)
 
 
 def _escape_like(value: str) -> str:

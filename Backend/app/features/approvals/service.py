@@ -16,6 +16,7 @@ from app.db.models import Approval, Media, ProjectVersion, ProofItemVersion, Use
 from app.features.approvals.policy import (
     PROJECT_SUBJECT,
     PROOF_SUBJECT,
+    active_approval_condition,
     approval_is_active,
     london_today,
 )
@@ -142,11 +143,7 @@ def _status_filter(query: Select, status: ApprovalStatus, today: date) -> Select
     if status == "revoked":
         return query.where(Approval.revoked_at.is_not(None))
     if status == "active":
-        return query.where(
-            Approval.revoked_at.is_(None),
-            Approval.approved_on <= today,
-            (Approval.expires_on.is_(None)) | (Approval.expires_on >= today),
-        )
+        return query.where(active_approval_condition(today))
     return query.where(
         Approval.revoked_at.is_(None),
         Approval.expires_on.is_not(None),

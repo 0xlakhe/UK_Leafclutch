@@ -93,15 +93,15 @@ app/
 ├── adapters/          # external providers (Supabase Admin)
 └── features/
     ├── auth/          # router, schemas, service, invite acceptance, dependencies
-    ├── users/         # router, schemas, staff service, invites, invite tokens, credentials
-    ├── content/       # router, schemas, drafting, publishing, queries, approvals, revalidation, collections/
+    ├── users/         # router, schemas, staff service, invites, invite tokens, credentials, summary
+    ├── content/       # router, schemas, drafting, publishing, queries, approvals, revalidation, summary, collections/
     ├── public_site/   # router, schemas, landing/site/legal loaders, SQL
-    ├── media/         # router, schemas, upload, manage, visibility, queries, reconcile, storage
-    ├── enquiries/     # public/admin routers, schemas, submit, queries, mutations, export, delete, retention, turnstile
+    ├── media/         # router, schemas, upload, manage, visibility, queries, reconcile, storage, summary
+    ├── enquiries/     # public/admin routers, schemas, submit, queries, mutations, export, delete, retention, turnstile, summary
     ├── outbox/        # templates, enqueue, sender, delivery, retention
-    ├── approvals/     # router, schemas, policy, service
-    ├── audit/         # router, schemas, service
-    ├── dashboard/     # router, schemas, service
+    ├── approvals/     # router, schemas, policy, service, summary
+    ├── audit/         # router, schemas, service, summary
+    ├── dashboard/     # router, schemas, role-gated composition service
     └── health/        # router
 ```
 
@@ -414,7 +414,7 @@ All paths and methods below exist in [`docs/openapi.yaml`](openapi.yaml). The ta
 
 | Method | Path | Auth or role | Purpose |
 |---|---|---|---|
-| GET | `/api/v1/admin/dashboard` | Editor/Admin | Read the role-aware summary: content (seven reviewed collections, pipeline, seven-row `by_collection`, 50-item `review_queue`), approvals and media for every staff member, plus enquiries, staff, activity (`window_days`, 1–365, default 30) and recent activity for Admins only (JSON `null` for Editors, with no Admin-only query). Never enquiry contents or contacts, media storage keys or URLs, or audit changes, IP addresses or user agents. |
+| GET | `/api/v1/admin/dashboard` | Editor/Admin | Read the role-gated composition of feature-owned summaries: content (seven reviewed collections, pipeline, seven-row `by_collection`, 50-item `review_queue`), Approval records and Media for every staff member, plus Enquiries, staff, activity (`window_days`, 1–365, default 30) and recent activity for Admins only (JSON `null` for Editors, with no Admin-only query). The dashboard service only selects allowed summary interfaces and assembles the response; each owning feature module owns its summary query, rules and model. Never enquiry contents or contacts, Media storage keys or URLs, or audit changes, IP addresses or user agents. |
 
 #### Preview
 

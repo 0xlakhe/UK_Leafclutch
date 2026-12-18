@@ -1,5 +1,5 @@
 import type { components } from "@/lib/api/schema";
-import type { Collection } from "./collections";
+import { collectionMeta, type Collection } from "./collections";
 
 export type DashboardSummary = components["schemas"]["DashboardSummary"];
 export type DashboardReviewQueueItem =
@@ -24,37 +24,37 @@ const SECTION_GROUPS: readonly {
 }[] = [
   {
     id: "sections",
-    label: "Page sections",
+    label: collectionMeta("page-sections").label,
     primaryCollection: "page-sections",
     collections: ["page-sections"],
   },
   {
     id: "services",
-    label: "Services",
+    label: collectionMeta("services").label,
     primaryCollection: "services",
     collections: ["services", "service-categories"],
   },
   {
     id: "projects",
-    label: "Projects",
+    label: collectionMeta("projects").label,
     primaryCollection: "projects",
     collections: ["projects"],
   },
   {
     id: "proof-items",
-    label: "Proof items",
+    label: collectionMeta("proof-items").label,
     primaryCollection: "proof-items",
     collections: ["proof-items"],
   },
   {
     id: "faqs",
-    label: "FAQs",
+    label: collectionMeta("faqs").label,
     primaryCollection: "faqs",
     collections: ["faqs"],
   },
   {
     id: "legal-pages",
-    label: "Legal pages",
+    label: collectionMeta("legal-pages").label,
     primaryCollection: "legal-pages",
     collections: ["legal-pages"],
   },
