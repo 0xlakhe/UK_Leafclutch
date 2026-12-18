@@ -8,6 +8,7 @@ and the omit-and-log policy. Page loaders are projections over this seam.
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
 from typing import cast
 from uuid import UUID
 
@@ -75,6 +76,12 @@ from app.features.public_site.schemas import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class PublishedPrivacyVersion:
+    version_id: UUID
+    version_number: int
 
 
 async def _public_media_refs(
@@ -619,6 +626,54 @@ async def load_published_site_settings(
         privacy_notice=privacy_notice,
         seo_defaults=await _hydrate_seo_defaults(session, row.seo_defaults),
     )
+
+
+async def load_privacy_notice_version(
+    session: AsyncSession,
+) -> PublishedPrivacyVersion | None:
+    row = (
+        await session.execute(
+            select(
+                LegalPageVersion.id,
+                LegalPageVersion.version_number,
+            )
+            .join(
+                LegalPageModel,
+                and_(
+                    LegalPageVersion.id == LegalPageModel.published_version_id,
+                    LegalPageVersion.legal_page_id == LegalPageModel.id,
+                ),
+            )
+            .where(
+                LegalPageModel.page_key == "privacy",
+                LegalPageModel.deleted_at.is_(None),
+                legal_version_approved_condition(LegalPageVersion),
+            )
+        )
+    ).first()
+    if row is None:
+        return None
+    return PublishedPrivacyVersion(
+        version_id=row.id,
+        version_number=row.version_number,
+    )
+
+
+async def load_published_service_title(
+    session: AsyncSession, service_id: UUID
+) -> str | None:
+    title = await session.scalar(
+        select(ServiceVersion.title)
+        .join(
+            Service,
+            and_(
+                Service.published_version_id == ServiceVersion.id,
+                ServiceVersion.service_id == Service.id,
+            ),
+        )
+        .where(Service.id == service_id, Service.deleted_at.is_(None))
+    )
+    return title if isinstance(title, str) else None
 
 
 async def load_published_legal_page(
