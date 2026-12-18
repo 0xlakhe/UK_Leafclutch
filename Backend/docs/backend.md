@@ -831,7 +831,7 @@ uv run mypy app
 uv run openapi-spec-validator docs/openapi.yaml
 ```
 
-The suite covers the OpenAPI contract, pointer ownership, immutable versions, approval gates, the last Admin, Supabase profile ownership, invite expiry, category dependencies, enquiry cascade, audit append-only and retention, seed keys and RLS, among other invariants. It uses the real local PostgreSQL database, not SQLite, and mocks Supabase, Turnstile, Resend and Sentry. The current count is 458 passing tests.
+The suite covers the OpenAPI contract, pointer ownership, immutable versions, approval gates, the last Admin, Supabase profile ownership, invite expiry, category dependencies, enquiry cascade, audit append-only and retention, seed keys and RLS, among other invariants. It uses the real local PostgreSQL database, not SQLite, and mocks Supabase, Turnstile, Resend and Sentry. The current count is 486 passing tests.
 
 CI is defined at [`../../.github/workflows/backend-ci.yml`](../../.github/workflows/backend-ci.yml). It runs Ruff, mypy, the OpenAPI validator, the local auth stub, migrations, `alembic check` and pytest against a PostgreSQL 16 service, then a gitleaks secret scan over the full history. CI does not prove anything about a deployed environment.
 

@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
-from typing import Any, Literal, Protocol, TypeVar
+from typing import Any, Literal, Protocol
 from uuid import UUID
 
 from pydantic import BaseModel
@@ -177,9 +177,6 @@ def _as_uuid_or_none(value: Any) -> UUID | None:
 
 def _as_date(value: Any) -> date:
     return value if isinstance(value, date) else date.fromisoformat(str(value))
-
-
-T = TypeVar("T", bound=BaseModel)
 
 
 def _invalid_stored(exc: Exception) -> APIError:
