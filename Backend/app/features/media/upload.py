@@ -7,6 +7,7 @@ from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
+from app.core.contracts import UserSummary
 from app.core.errors import APIError
 from app.db.ids import uuid7
 from app.db.models import Media, User
@@ -31,7 +32,6 @@ from app.features.media.storage_ops import (
     _validate_type_and_size,
     _validation,
 )
-from app.features.users.schemas import UserSummary
 
 
 async def presign_upload(

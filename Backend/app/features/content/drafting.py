@@ -15,6 +15,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.contracts import UserSummary
 from app.core.errors import APIError
 from app.db.models import User
 from app.features.audit.service import record_audit
@@ -35,7 +36,6 @@ from app.features.content.schemas import (
     ContentCreate,
     ContentItemDetail,
     ContentVersion,
-    UserSummary,
 )
 
 

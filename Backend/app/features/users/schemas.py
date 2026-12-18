@@ -9,6 +9,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.core.contracts import UserSummary
 from app.core.validation import validate_display_name
 
 EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -47,11 +48,16 @@ class UserPatch(BaseModel):
         return self
 
 
-class UserSummary(BaseModel):
+class InvitePublic(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: UUID
     name: str
+    email: str
+    role: Literal["Admin", "Editor"]
+    expires_at: datetime
+    accepted_at: datetime | None = None
+    created_at: datetime
 
 
 class AdminInvite(BaseModel):

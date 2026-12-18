@@ -83,12 +83,12 @@ flowchart LR
 
 ### Code layout
 
-The application is feature-first. A feature package owns its router, Pydantic schemas, use cases and, where useful, focused query, adapter or policy modules. Shared infrastructure stays in `core`, `db`, `models` and `adapters`; SQLAlchemy models remain shared because features share foreign keys and relationships.
+The application is feature-first. A feature package owns its router, Pydantic schemas, use cases and, where useful, focused query, adapter or policy modules. Shared infrastructure stays in `core`, `db`, `models` and `adapters`; shared response projections live in `app/core/contracts.py`; SQLAlchemy models remain shared because features share foreign keys and relationships.
 
 ```text
 app/
 ├── main.py
-├── core/              # config, errors, security, pagination, time, middleware, validation
+├── core/              # config, errors, security, pagination, time, middleware, validation, contracts
 ├── db/                # session, IDs, public-read SQL, models/
 ├── adapters/          # external providers (Supabase Admin)
 └── features/
@@ -99,7 +99,7 @@ app/
     ├── media/         # router, schemas, upload, manage, queries, reconcile, storage
     ├── enquiries/     # public/admin routers, schemas, submit, queries, mutations, export, delete, retention, turnstile
     ├── outbox/        # templates, enqueue, sender, delivery, retention
-    ├── approvals/     # router, policy, service (response schemas live in content)
+    ├── approvals/     # router, schemas, policy, service
     ├── audit/         # router, schemas, service
     ├── dashboard/     # router, schemas, service
     └── health/        # router

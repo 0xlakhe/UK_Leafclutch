@@ -14,7 +14,7 @@ from uuid import UUID
 
 from pydantic import BaseModel
 
-from app.features.users.schemas import UserSummary
+from app.core.contracts import UserSummary
 
 
 class AuditEntry(BaseModel):

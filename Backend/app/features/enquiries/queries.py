@@ -9,6 +9,7 @@ from uuid import UUID
 from sqlalchemy import Select, func, or_, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.contracts import UserSummary
 from app.core.errors import APIError
 from app.core.pagination import decode_cursor, encode_cursor
 from app.db.models import Enquiry, EnquiryNote, User
@@ -19,7 +20,6 @@ from app.features.enquiries.schemas import (
 from app.features.enquiries.schemas import (
     EnquiryNote as EnquiryNoteSchema,
 )
-from app.features.users.schemas import UserSummary
 
 
 def _escape_like(value: str) -> str:

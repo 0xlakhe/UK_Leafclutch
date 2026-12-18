@@ -16,19 +16,19 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.contracts import UserSummary
 from app.core.errors import APIError
 from app.db.models import User
+from app.features.approvals.schemas import ApprovalSummary
 from app.features.approvals.service import load_approval_summaries
 from app.features.content.collections.base import CollectionAdapter
 from app.features.content.schemas import (
-    ApprovalSummary,
     CollectionData,
     ContentItemDetail,
     ContentItemSummary,
     ContentStatus,
     ContentVersion,
     ContentVersionSummary,
-    UserSummary,
 )
 
 

@@ -44,18 +44,6 @@ class AuthSessionResponse(BaseModel):
     session: SessionInfo
 
 
-class InvitePublic(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    id: UUID
-    name: str
-    email: str
-    role: Literal["Admin", "Editor"]
-    expires_at: datetime
-    accepted_at: datetime | None = None
-    created_at: datetime
-
-
 class InviteAcceptRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -93,10 +81,6 @@ class AuthAuditRequest(BaseModel):
             return None
         value = value.strip()
         return value or None
-
-
-class Accepted(BaseModel):
-    status: Literal["accepted"] = "accepted"
 
 
 class ErrorDetail(BaseModel):

@@ -19,16 +19,16 @@ from app.features.approvals.policy import (
     approval_is_active,
     london_today,
 )
-from app.features.audit.service import record_audit
-from app.features.content.schemas import (
+from app.features.approvals.schemas import (
     Approval as ApprovalOut,
 )
-from app.features.content.schemas import (
+from app.features.approvals.schemas import (
     ApprovalCreate,
     ApprovalList,
     ApprovalStatus,
     ApprovalSummary,
 )
+from app.features.audit.service import record_audit
 
 
 def _approval_summary(
