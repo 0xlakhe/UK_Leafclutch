@@ -18,7 +18,7 @@ from app.core.config import Settings, get_settings
 from app.db.models import User
 from app.db.session import get_session
 from app.features.auth.dependencies import require_admin, require_staff
-from app.features.media import manage, queries, upload
+from app.features.media import lifecycle, queries
 from app.features.media.dependencies import get_storage_adapter
 from app.features.media.schemas import (
     MediaCompleteRequest,
@@ -68,7 +68,7 @@ async def delete_media(
     actor: User = Depends(require_admin),
     session: AsyncSession = Depends(get_session),
 ) -> None:
-    await manage.delete_media(session, actor, media_id)
+    await lifecycle.delete_media(session, actor, media_id)
 
 
 @router.post(
@@ -82,7 +82,7 @@ async def create_media_upload(
     adapter: StorageAdapter = Depends(get_storage_adapter),
     settings: Settings = Depends(get_settings),
 ) -> MediaUploadResponse:
-    return await upload.presign_upload(adapter, settings, payload)
+    return await lifecycle.presign_upload(adapter, settings, payload)
 
 
 @router.post(
@@ -97,7 +97,7 @@ async def complete_media_upload(
     adapter: StorageAdapter = Depends(get_storage_adapter),
     settings: Settings = Depends(get_settings),
 ) -> MediaOut:
-    return await upload.complete_upload(
+    return await lifecycle.complete_upload(
         session, adapter, actor, settings, payload
     )
 
@@ -111,7 +111,7 @@ async def update_media(
     adapter: StorageAdapter = Depends(get_storage_adapter),
     settings: Settings = Depends(get_settings),
 ) -> MediaOut:
-    return await manage.update_media(
+    return await lifecycle.update_media(
         session, adapter, settings, actor, media_id, payload
     )
 

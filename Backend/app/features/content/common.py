@@ -31,6 +31,7 @@ from app.features.content.schemas import (
     ContentVersion,
     ContentVersionSummary,
 )
+from app.features.media.policy import translate_media_guard_error
 
 
 def _now() -> datetime:
@@ -139,12 +140,6 @@ def _touch(item: Any, actor: User) -> None:
     item.updated_by_user_id = actor.id
 
 
-def _is_deleted_media_reference(exc: DBAPIError) -> bool:
-    return "cannot be referenced because it is deleted" in str(
-        getattr(exc, "orig", exc)
-    )
-
-
 async def _store_version(
     session: AsyncSession,
     adapter: CollectionAdapter,
@@ -161,12 +156,9 @@ async def _store_version(
             await session.flush()
     except DBAPIError as exc:
         await session.rollback()
-        if _is_deleted_media_reference(exc):
-            raise APIError(
-                422,
-                "validation_error",
-                fields={"data": "Choose live media for this content."},
-            ) from exc
+        translated = translate_media_guard_error(exc)
+        if translated is not None:
+            raise translated from exc
         if isinstance(exc, IntegrityError):
             raise APIError(409, "version_conflict") from exc
         raise

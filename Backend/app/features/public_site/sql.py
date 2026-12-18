@@ -83,19 +83,6 @@ WHERE s.deleted_at IS NULL
 ORDER BY s.published_sort_order, s.id
 """
 
-PUBLIC_MEDIA_SQL = """
-SELECT id,
-       bucket,
-       object_key,
-       alt_text,
-       width,
-       height
-FROM media
-WHERE visibility = 'public'
-  AND deleted_at IS NULL
-  AND id IN :ids
-"""
-
 FEATURED_PROJECTS_SQL = f"""
 SELECT p.id AS project_id,
        p.slug,

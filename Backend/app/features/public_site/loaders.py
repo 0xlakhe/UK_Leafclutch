@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.features.content.payloads import proof_payload_adapter
+from app.features.media.policy import load_live_public_media
 from app.features.public_site.helpers import _media_ref
 from app.features.public_site.schemas import (
     FAQ,
@@ -28,7 +29,6 @@ from app.features.public_site.schemas import (
 from app.features.public_site.sql import (
     FEATURED_PROJECTS_SQL,
     PROJECT_MEDIA_SQL,
-    PUBLIC_MEDIA_SQL,
     PUBLISHED_CATEGORIES_SQL,
     PUBLISHED_FAQS_SQL,
     PUBLISHED_PROOF_ITEMS_SQL,
@@ -40,19 +40,12 @@ logger = logging.getLogger(__name__)
 async def _load_public_media(
     session: AsyncSession, media_ids: set[UUID]
 ) -> dict[UUID, MediaRef]:
-    if not media_ids:
-        return {}
-    statement = text(PUBLIC_MEDIA_SQL).bindparams(
-        bindparam("ids", expanding=True)
-    )
-    rows = (
-        await session.execute(statement, {"ids": sorted(media_ids)})
-    ).mappings().all()
+    rows = await load_live_public_media(session, media_ids)
     refs: dict[UUID, MediaRef] = {}
-    for row in rows:
-        ref = _media_ref(row)
+    for media in rows.values():
+        ref = _media_ref(media)
         if ref is not None:
-            refs[row["id"]] = ref
+            refs[media.id] = ref
     return refs
 
 

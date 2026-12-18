@@ -16,7 +16,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import APIError
 from app.db.models import (
-    Media,
     Project,
     ProjectVersion,
     Service,
@@ -31,6 +30,7 @@ from app.features.content.collections.base import (
     _as_uuid,
 )
 from app.features.content.schemas import AdminContentModel, CollectionData
+from app.features.media.policy import require_live_public_media
 
 
 def _require_data(
@@ -113,31 +113,6 @@ def _media_ids_for_rule(
     if value is None:
         return []
     return [_as_uuid(value)]
-
-
-async def require_live_public_media(
-    session: AsyncSession, media_ids: set[UUID], *, field: str
-) -> None:
-    if not media_ids:
-        return
-    rows = (
-        await session.execute(
-            select(Media.id, Media.visibility, Media.deleted_at).where(
-                Media.id.in_(media_ids)
-            )
-        )
-    ).all()
-    live_public = {
-        row.id
-        for row in rows
-        if row.visibility == "public" and row.deleted_at is None
-    }
-    if live_public != media_ids:
-        raise APIError(
-            422,
-            "validation_error",
-            fields={field: "Choose live public media for this content."},
-        )
 
 
 async def validate_draft(

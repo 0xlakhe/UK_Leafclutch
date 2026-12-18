@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import APIError
 from app.core.pagination import decode_cursor, encode_cursor
-from app.db.models import Approval, Media, ProjectVersion, ProofItemVersion, User
+from app.db.models import Approval, ProjectVersion, ProofItemVersion, User
 from app.features.approvals.policy import (
     PROJECT_SUBJECT,
     PROOF_SUBJECT,
@@ -30,6 +30,7 @@ from app.features.approvals.schemas import (
     ApprovalSummary,
 )
 from app.features.audit.service import record_audit
+from app.features.media.policy import require_live_private_media
 
 
 def _approval_summary(
@@ -195,23 +196,13 @@ async def list_approvals(
 async def _require_evidence(
     session: AsyncSession, evidence_media_id: UUID
 ) -> None:
-    evidence = await session.scalar(
-        select(Media)
-        .where(Media.id == evidence_media_id)
-        .with_for_update()
+    await require_live_private_media(
+        session,
+        evidence_media_id,
+        field="evidence_media_id",
+        message="Choose live private evidence media.",
+        lock=True,
     )
-    if (
-        evidence is None
-        or evidence.deleted_at is not None
-        or evidence.visibility != "private"
-    ):
-        raise APIError(
-            422,
-            "validation_error",
-            fields={
-                "evidence_media_id": "Choose live private evidence media."
-            },
-        )
 
 
 async def create_approval(

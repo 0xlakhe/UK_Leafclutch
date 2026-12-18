@@ -96,7 +96,7 @@ app/
     ├── users/         # router, schemas, staff service, invites, invite tokens, credentials, summary
     ├── content/       # router, schemas, drafting, publishing, queries, approvals, invariants, revalidation, summary, collections/
     ├── public_site/   # router, schemas, landing/site/legal loaders, SQL
-    ├── media/         # router, schemas, upload, manage, visibility, queries, reconcile, storage, summary
+    ├── media/         # router, schemas, lifecycle, policy, references, queries, storage, summary
     ├── enquiries/     # public/admin routers, schemas, submit, queries, mutations, export, delete, retention, turnstile, summary
     ├── outbox/        # templates, enqueue, sender, delivery, retention
     ├── approvals/     # router, schemas, policy, service, summary
@@ -642,6 +642,8 @@ Hard delete removes the enquiry and cascades to notes and outbox rows. It audits
 ## 9. Media and storage
 
 Media is stored in Supabase Storage and recorded in one `media` row per object. Public site images live in `site-media`; private proof evidence lives in `proof-evidence`. The buckets are operator setup: set `file_size_limit`, `allowed_mime_types`, private-bucket policies and CORS before launch. The bucket limits are the backstop; the service checks them again on presign and completion.
+
+`app/features/media/lifecycle.py` owns the complete operations: presign, verified completion, visibility moves with compensation, soft delete, reconciliation and repair. `policy.py` owns the live public/private predicates, the live public Media check reused by content and public reads, the private-evidence check used by approvals, and database-guard error translation. `references.py` is the single service-side map of references to a Media row. Callers do not sequence bucket moves, compensation or repeated visibility rules themselves.
 
 ### Upload flow
 
