@@ -6,18 +6,18 @@ The code is feature-complete for Phase 1 and tested locally. It is not deployed:
 
 ## Current status
 
-Status date: 15 December 2026.
+Status date: 20 December 2026.
 
 | Item                   | Status                                                                                                                                                                                                             |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Backend code           | Phase 1 slices implemented locally: health, auth, public content, enquiries, admin content, approvals, media, users, audit, preview, email outbox and retention workers.                                           |
-| Test suite             | 491 tests pass against the local PostgreSQL database.                                                                                                                                                              |
+| Backend code           | Phase 1 slices and follow-ups B1, B2, B4, P1, P3, P4 and P5 implemented locally: health, auth, public content, enquiries, admin content, approvals, media, users, audit, preview, email outbox and retention workers. |
+| Test suite             | 530 tests pass against the local PostgreSQL database.                                                                                                                                                              |
 | Schema                 | 27 application tables, RLS enabled on all 27, six Alembic revisions. Code head is `f849fbbed994`.                                                                                                                |
 | API contract           | `docs/openapi.yaml` is valid OpenAPI 3.1; `tests/test_openapi_contract.py` enforces the contract shape, security and collection union.                                                                         |
 | Branch                 | `prabesh-00` is the single development branch (backend and the frontend harness); `prabesh-backend` is the Backend-only delivery branch; the follow-ups branch is retired. No production deployment.           |
 | Development Supabase   | At `b4e7c2a9d1f5`; the session-revocation function and the demo seed are applied. The local-only `f849fbbed994` index revision has not been applied there.                                                       |
 | Staging and production | Not provisioned. No deployment, backup, restore, uptime alert or production RLS verification exists.                                                                                                               |
-| Frontend and BFF       | `Frontend/` holds the local Next.js test harness (public site, BFF auth and admin UI); `Admin/` is a placeholder. The harness verifies the backend and is not the production frontend or part of the handover. |
+| Frontend and BFF       | `Frontend/` holds the local Next.js test harness (398 Vitest tests across 69 files covering the public site, BFF auth and admin UI); `Admin/` is a placeholder. The harness verifies the backend and is not the production frontend or part of the handover. |
 | Backups                | No Supabase backup policy is active. The documented RPO is 24 hours and the RTO is 4 hours with daily backups, but neither has been tested.                                                                        |
 
 The development Supabase project is in Singapore by the recorded P0.5 decision and is for test data only. Staging and production are planned as separate London (`eu-west-2`) projects. Do not copy production data into development.
@@ -48,7 +48,7 @@ The seed refuses any environment other than `development` and any database host 
 | [backend.md](backend.md)                               | The comprehensive backend guide: scope, architecture, request lifecycle, data model, endpoints, auth, caching, enquiries, media, publishing, configuration, local development, operations, security, errors and launch gaps. |
 | [api.md](api.md)                                       | The narrative Phase 1 HTTP contract: conventions, roles, endpoint catalogue, collection rules, examples and known limitations.                                                                                               |
 | [dashboard-endpoint.md](dashboard-endpoint.md)         | The standalone admin dashboard endpoint reference: request rules, role scoping, error envelope, field semantics and illustrative Admin and Editor response bodies.                                                          |
-| [feedback/backend-followups.md](feedback/backend-followups.md) | The 10 December 2026 backend follow-up assessment: verified current state, old-path mapping, dashboard reconciliation and scoped implementation plan for B1, B2, B4, P1, P3, P4 and P5.                                           |
+| [feedback/backend-followups.md](feedback/backend-followups.md) | The 10 December 2026 backend follow-up assessment and implemented record: verified state at `0611737`, old-path mapping, dashboard reconciliation and completed B1, B2, B4, P1, P3, P4 and P5 workstreams with commit proofs. |
 | [openapi.yaml](openapi.yaml)                           | The machine-readable OpenAPI 3.1 contract. This is the source of truth for paths, methods, request and response schemas, security and declared error responses.                                                              |
 | [schema.md](schema.md)                                 | The schema contract: all 27 tables, lifecycle rules, approval and expiry semantics, public read rules, retention, enforcement boundaries, RLS and the least-privilege runtime role.                                          |
 | [design.md](design.md)                                 | The application design gate: scope, architecture, BFF boundary, caching, modules, security bar, build sequence and closed/open decisions.                                                                                    |

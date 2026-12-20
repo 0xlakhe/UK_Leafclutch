@@ -655,7 +655,7 @@ Hard delete removes the enquiry and cascades to notes and outbox rows. It audits
 
 Media is stored in Supabase Storage and recorded in one `media` row per object. Public site images live in `site-media`; private proof evidence lives in `proof-evidence`. The buckets are operator setup: set `file_size_limit`, `allowed_mime_types`, private-bucket policies and CORS before launch. The bucket limits are the backstop; the service checks them again on presign and completion.
 
-`app/features/media/lifecycle.py` owns the complete operations: presign, verified completion, visibility moves with compensation, soft delete (Admin any live unreferenced media; Editor own unreferenced upload) with the ownership check before the reference map, reconciliation and repair. `policy.py` owns the live public/private predicates, the live public Media check reused by content and public reads, the private-evidence check used by approvals, and database-guard error translation. `references.py` is the single service-side map of references to a Media row. Callers do not sequence bucket moves, compensation or repeated visibility rules themselves.
+`app/features/media/lifecycle.py` owns the complete operations: presign, verified completion, visibility moves with compensation, soft delete (Admin any live unreferenced media; Editor own unreferenced upload) with the ownership check before the reference map, reconciliation and repair. `app/db/media_rules.py` owns the live public/private Media predicates, live public Media checks reused by content and public reads, private-evidence and Media precondition checks used by approvals, public Media loading and database-guard error translation. `app/features/media/references.py` is the single service-side map of references to a Media row. Callers do not sequence bucket moves, compensation or repeated visibility rules themselves.
 
 ### Upload flow
 
@@ -844,7 +844,7 @@ uv run mypy app
 uv run openapi-spec-validator docs/openapi.yaml
 ```
 
-The suite covers the OpenAPI contract, pointer ownership, immutable versions, approval gates, the last Admin, Supabase profile ownership, invite expiry, category dependencies, enquiry cascade, audit append-only and retention, seed keys and RLS, among other invariants. It uses the real local PostgreSQL database, not SQLite, and mocks Supabase, Turnstile, Resend and Sentry. The current count is 491 passing tests.
+The suite covers the OpenAPI and collection contracts, pointer ownership, immutable versions, approval gates, the last Admin, Supabase profile ownership, invite expiry, category and Media references, follow-up deletion ownership, indexes and keyset pagination, enquiry cascade, audit append-only and retention, seed keys and RLS, among other invariants. It uses the real local PostgreSQL database, not SQLite, and mocks Supabase, Turnstile, Resend and Sentry. The current count is 530 passing tests.
 
 CI is defined at [`../../.github/workflows/backend-ci.yml`](../../.github/workflows/backend-ci.yml). It runs Ruff, mypy, the OpenAPI validator, the local auth stub, migrations, `alembic check` and pytest against a PostgreSQL 16 service, then a gitleaks secret scan over the full history. CI does not prove anything about a deployed environment.
 
@@ -996,7 +996,7 @@ The backend is complete, but the launch is not. The following are open and are n
 | Gap | Current state | What closes it |
 |---|---|---|
 | Production and staging environments | Not provisioned | Create the London projects, host, DNS, TLS, secrets and worker; run `docs/deployment.md` §10 and fill the evidence log. |
-| Development Supabase revision | At `5f1c8a2d7b64`; code head is `f849fbbed994` | Apply pending revisions through `f849fbbed994` to development before exercising the session-revocation/disable flow and index checks there. |
+| Development Supabase revision | At `b4e7c2a9d1f5`; code head is `f849fbbed994` | The session-revocation function and demo seed are applied. Apply the local-only `f849fbbed994` index revision before exercising index checks there. |
 | Production backups and restore | Not configured or tested | Enable daily backups or PITR, copy both Storage buckets, restore to staging and record the evidence. |
 | BFF and frontend | Placeholder | Build the Next.js BFF, public site and admin UI; complete the end-to-end auth, invite, reset, preview and publishing flows. |
 | Content and legal sign-off | Not supplied | Approve the landing copy, company details, four legal pages and consent wording; no placeholder claims. |

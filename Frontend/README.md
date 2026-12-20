@@ -209,7 +209,7 @@ docs/auth.md             BFF auth design and manual Supabase steps
 
 ## Tests
 
-`pnpm test` runs 383 Vitest tests with mocked `fetch` or mocked service functions; no test calls FastAPI or Supabase. Component view tests add `// @vitest-environment jsdom` and use the helpers in `src/test/react.tsx`; `src/test/site.ts` holds neutral public fixtures and `src/test/admin.ts` holds admin fixtures. `src/lib/site/boundary.test.ts` checks the public site for secrets, direct FastAPI calls, client-side server imports and raw HTML injection. `src/lib/admin/boundary.test.ts` checks that no admin client component imports the typed services, server client, auth runtime or token marker. `src/lib/security-headers.test.ts` covers the production/development CSP split and header set.
+`pnpm test` runs 398 Vitest tests across 69 files with mocked `fetch` or mocked service functions; no test calls FastAPI or Supabase. Component view tests add `// @vitest-environment jsdom` and use the helpers in `src/test/react.tsx`; `src/test/site.ts` holds neutral public fixtures and `src/test/admin.ts` holds admin fixtures. `src/lib/site/boundary.test.ts` checks the public site for secrets, direct FastAPI calls, client-side server imports and raw HTML injection. `src/lib/admin/boundary.test.ts` checks that no admin client component imports the typed services, server client, auth runtime or token marker. `src/lib/security-headers.test.ts` covers the production/development CSP split and header set.
 
 `pnpm test:e2e` runs 12 Playwright smoke tests against `e2e/stub-api.mjs` and a stubbed Turnstile. See "End-to-end smoke suite" above.
 

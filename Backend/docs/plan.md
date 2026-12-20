@@ -1,6 +1,6 @@
 # Phase 1 backend build plan
 
-Status: 28 November 2026. Backend-only build; `Frontend/` and `Admin/` are placeholders for the frontend team.
+Status: 28 November 2026; follow-up record updated 20 December 2026. Backend-only build; `Frontend/` and `Admin/` are placeholders for the frontend team.
 
 This is the local ticket list for the Phase 1 FastAPI backend. It turns the build sequence in `docs/design.md` §9 into checkable slices. The PRD remains authoritative for product scope; `docs/schema.md` for the data model, lifecycle, approvals, retention and RLS; `docs/api.md` and `docs/openapi.yaml` for the HTTP contract; `docs/deployment.md` for environments and operations.
 
@@ -18,11 +18,11 @@ Legend: `[x]` done and proven; `[ ]` not done. A ticket marked **in progress** h
 
 ## Current position
 
-- **Done:** schema and guards, API contract, application design, development Supabase project and migration, environment and keys, first Admin, liveness and readiness, error envelope and request IDs, structured logging, CI, BFF handoff, auth foundation (`P1.1`–`P1.4`), admin staff lifecycle (`P1.5`–`P1.7`), public content read API (`P2`), enquiry path (`P3`), admin content core (`P4`), media (`P5.3`, `P5.3b`), projects, proof and approvals (`P5.1`, `P5.2`, `P5.4`, `P5.4b`), placeholder products (`P5.5`), audit read, retention and observability (`P6.1`–`P6.3`), security review and hardening (`P7.1`, `P7.1a`).
+- **Done:** schema and guards, API contract, application design, development Supabase project and migration, environment and keys, first Admin, liveness and readiness, error envelope and request IDs, structured logging, CI, BFF handoff, auth foundation (`P1.1`–`P1.4`), admin staff lifecycle (`P1.5`–`P1.7`), public content read API (`P2`), enquiry path (`P3`), admin content core (`P4`), media (`P5.3`, `P5.3b`), projects, proof and approvals (`P5.1`, `P5.2`, `P5.4`, `P5.4b`), placeholder products (`P5.5`), audit read, retention and observability (`P6.1`–`P6.3`), security review and hardening (`P7.1`, `P7.1a`), and follow-ups B2, B1, B4, P1/P3/P4 and P5.
 - **Decisions:** rate limiting is Cloudflare edge plus one API worker; the database gets a dedicated `BYPASSRLS` role; storage move consistency and the `media_in_use` race are fixed.
 - **In progress:** none; the backend code and security work are complete.
 - **Next:** the remaining launch items. `P6.4`/`P6.5` are blocked on production; `P7.2`–`P7.4` need human content, legal, frontend and production work.
-- **Backend follow-ups:** the 10 December 2026 feedback assessment and implementation plan is in [feedback/backend-followups.md](feedback/backend-followups.md).
+- **Backend follow-ups:** the 10 December 2026 feedback assessment and implemented record is in [feedback/backend-followups.md](feedback/backend-followups.md).
 - **Resolved:** D-3 (PRD p.26) is closed as placeholder-only — the capability stays because SV-2 is a Must, but nothing is published without management approval and approved content.
 - **Open decisions:** brand and content inputs; production Supabase project in London; BFF implementation and frontend handoff.
 
@@ -32,9 +32,9 @@ Legend: `[x]` done and proven; `[ ]` not done. A ticket marked **in progress** h
 
 - [x] **P0.1 Repository and project rules** — clone, `AGENTS.md`, `GLOSSARY.md`, ADRs and backend commands. Proof: commits `a7f9a71` and `9b3a230`.
 - [x] **P0.2 Schema contract and database guards** — 27 tables, RLS 27/27, pointer foreign keys, immutable versions, approval gates, append-only audit, schema/contract tests, clean downgrade/upgrade and `alembic check`. Current head `f849fbbed994` (follow-up admin list indexes; media-reference guard and session-revocation function added in P7.1).
-- [x] **P0.3 API contract** — `docs/api.md` and OpenAPI 3.1 with request, response, error, auth and role rules; `tests/test_openapi_contract.py` (23 tests) and the OpenAPI validator pass.
+- [x] **P0.3 API contract** — `docs/api.md` and OpenAPI 3.1 with request, response, error, auth and role rules; `tests/test_openapi_contract.py` (32 tests) and the OpenAPI validator pass.
 - [x] **P0.4 Application design and build order** — `docs/design.md`: architecture, BFF boundary, caching, modules, testing bar and sequence. Open decisions listed in §10.
-- [x] **P0.5 Development Supabase project** — fresh project, migrations through `5f1c8a2d7b64` applied, RLS enabled. It is behind the code head `f849fbbed994`; apply the remaining revisions before testing the disable-user flow and index changes there. The additive media-reference migration was applied during P7.1d; no application data was read or written. Singapore is accepted for the development/test project; staging and production remain London `eu-west-2`.
+- [x] **P0.5 Development Supabase project** — fresh project, migrations through `b4e7c2a9d1f5` applied, RLS enabled. The local-only `f849fbbed994` index revision has not been applied there; apply it before exercising index checks there. The additive media-reference migration was applied during P7.1d; no application data was read or written. Singapore is accepted for the development/test project; staging and production remain London `eu-west-2`.
 - [x] **P0.6 Environment and secrets** — `.env` uses `postgresql+asyncpg://` on the session pooler, `SUPABASE_SECRET_KEY` (Admin API, `apikey` only), `SUPABASE_PUBLISHABLE_KEY` (BFF only), `SUPABASE_JWKS_URL`, issuer, audience and `BFF_SHARED_SECRET`; `.env` is gitignored and mode `600`; legacy `service_role` naming removed from current code and docs.
 - [x] **P0.7 First Admin** — first-Admin address held outside this repository (`admin@example.com` as a placeholder), display name `test`, confirmed in Supabase Auth, role `Admin` in `public.users`, IDs match, one user only.
 - [x] **P0.8 Liveness** — `GET /health`.
@@ -52,7 +52,7 @@ Legend: `[x]` done and proven; `[ ]` not done. A ticket marked **in progress** h
 - [x] **P1.3 BFF audit** — `POST /auth/audit` with `X-BFF-Secret`: accept only the contract events, SHA-256 email hashes for failures, append-only rows, no raw emails, tokens or message contents. Proof: `cd89bcb`.
   - Known gap: the contract's `429` rate limiting for `/auth/audit` is not implemented. The Phase 1 rate-limit store lands with P3.1 or before P7.1.
 - [x] **P1.4 Invites** — `GET /auth/invites/{token}` and `POST /auth/invites/accept`: seven-day app-managed invites, expiry and state checks, confirmed Supabase user through the Admin API (`apikey` only), matching profile, invite marked accepted, audit row. No Supabase invite email, no password or hash stored. Proof: `cd89bcb`.
-- [x] **P1.5 Admin user lifecycle** — `GET /admin/users`, `GET/PATCH /admin/users/{id}`: list, role change, display-name change, disable/enable, last active Admin guard, ban the Supabase user and delete `auth.sessions` on disable, audit every change. Admin-only and `aal2`. Proof: `0b5990a` (display-name edit added in the B2 follow-up).
+- [x] **P1.5 Admin user lifecycle** — `GET /admin/users`, `GET/PATCH /admin/users/{id}`: list, role change, display-name change, disable/enable, last active Admin guard, ban the Supabase user and delete `auth.sessions` on disable, audit every change. Admin-only and `aal2`. Proof: `0b5990a` (display-name edit added in the B2 follow-up, `6e59ea7`).
   - Known gap: `auth.sessions` is deleted by direct SQL because Supabase's admin sign-out needs a JWT, not a user id. The dev `postgres` role has `DELETE`; production must confirm the API role's permissions and keep least privilege. Covered by P7.1.
 - [x] **P1.6 Invite administration** — `GET/POST /admin/users/invites`, resend and revoke: derived status `pending`/`accepted`/`expired`/`revoked`, `q` and cursor pagination, token hash never returned, seven-day expiry enforced. Proof: `0b5990a`.
   - Known gap: concurrent creates can leave two pending invites for one email; add a partial unique guard or advisory lock before P7.1.
@@ -97,7 +97,7 @@ Public reads return published content only. These slices can use seeded publishe
 - [x] **P4.7 Versions, publish, unpublish, rollback and order** — state guards, audit rows, stale-version conflicts and the collection-level publish order. Publish validates the stored payload before switching the pointer and calls the private Next.js revalidation hook after commit. Proof: `a330619`.
   - The generic workflow is proven on page sections and the mutable collections. Order requests may omit items; unlisted items share a position and public order falls back to id. The contract does not define a completeness rule.
 - [x] **P4.8 Preview** — authenticated draft render for `/admin/preview/{collection}/{id}`, `noindex` and `no-store`. Proof: `a330619`.
-- [x] **P4.9 Roles and audit** — Editor cannot publish, unpublish, roll back, reorder, delete another owner's or published/in-review item, or change roles; Editor may delete their own unreviewed draft (B1 follow-up). Admin-only operations require `aal2`; every mutation writes an audit row without PII. Proof: `a330619`.
+- [x] **P4.9 Roles and audit** — Editor cannot publish, unpublish, roll back, reorder, change roles, or delete another owner's content, published/in-review content, another or null-uploader media, or media still referenced; Editor may delete their own unreviewed draft and own unreferenced media upload. Admin-only operations require `aal2`; every mutation writes an audit row without PII. Proof: `a330619`; follow-ups `7e247c4` (B1), `78915e1` (B4).
 
 ## P5 — Projects, proof, approvals and media
 
@@ -120,7 +120,7 @@ Public reads return published content only. These slices can use seeded publishe
   - Delivered invite/recovery outbox history is removed after 24 hours; delivery history is not retained beyond that.
 - [x] **P6.3 Observability** — Sentry with no default PII, event scrubbing, request-id tags, permanent outbox failures; no DSN is a no-op. Proof: `c26aea7`.
   - Production Sentry project, DSN, issue alert rule, uptime monitor and alert owner remain human setup actions. Optional JSON log shipping is still not configured.
-- [ ] **P6.3b Admin dashboard** — `GET /api/v1/admin/dashboard?window_days=30`: staff/`aal2` aggregate with content (seven reviewed collections, exclusive pipeline buckets, seven zero-filled `by_collection` rows, newest 50 non-published `review_queue`), approvals (Europe/London civil date, active/next_expiry/expiring 0–14 days uncapped with `Project approval`/`Proof approval` and `expiring_window_days`), and media for every staff member; Admin-only enquiries totals (no PII), staff counts and uncapped pending invites, activity counts over the `window_days` window, and latest five audit rows within 12 months (summary and actor only). Editor receives the four Admin-only blocks as JSON `null` with no Admin-only query; no query parameter or header changes role. Schema, docs and OpenAPI updated with no migration. Tests in `tests/test_admin_dashboard_*.py`; proof SHA to be recorded after the implementation commit is merged.
+- [x] **P6.3b Admin dashboard** — `GET /api/v1/admin/dashboard?window_days=30`: staff/`aal2` aggregate with content (seven reviewed collections, exclusive pipeline buckets, seven zero-filled `by_collection` rows, newest 50 non-published `review_queue`), approvals (Europe/London civil date, active/next_expiry/expiring 0–14 days uncapped with `Project approval`/`Proof approval` and `expiring_window_days`), and media for every staff member; Admin-only enquiries totals (no PII), staff counts and uncapped pending invites, activity counts over the `window_days` window, and latest five audit rows within 12 months (summary and actor only). Editor receives the four Admin-only blocks as JSON `null` with no Admin-only query; no query parameter or header changes role. Schema, docs and OpenAPI updated with no migration. Tests in `tests/test_admin_dashboard_*.py`. Proof: `55045e1`, `a53fbf7`, `30979ce`.
 - [ ] **P6.4 Backups and restore** — documented in `docs/deployment.md` §8, including the owner and procedure. No Supabase restore has been tested; blocked on the London production project.
 - [ ] **P6.5 Deployment** — runbook complete in `docs/deployment.md` §10, including London staging/production, secrets, workers, smoke checks and rollback. No London deployment exists; blocked on infrastructure.
 
@@ -172,3 +172,4 @@ Public reads return published content only. These slices can use seeded publishe
 | 28 Nov 2026 | P7.1d | Commit `eef2340`, 422 tests, migration `5f1c8a2d7b64`, 69 mypy files clean, Ruff clean, Alembic clean, OpenAPI OK |
 | 28 Nov 2026 | P7.1b, P7.1c | Commit `26fdd4a`, 422 tests, contract 429 scope corrected, runtime-role script locally verified |
 | 28 Nov 2026 | P7.1c2 | Commit `11b2129`, 428 tests, head `b4e7c2a9d1f5`, hosted session revocation verified locally |
+| 20 Dec 2026 | Follow-ups B2, B1, B4, P1/P3/P4, P5 | Commits `6e59ea7`, `7e247c4`, `78915e1`, `014b18f` (revision `f849fbbed994`), `3bda722`; 530 backend tests, 398 frontend tests across 69 files; final docs consistency refresh |

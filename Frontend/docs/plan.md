@@ -7,7 +7,7 @@ Status: F0-F6 complete in code on `prabesh-00`; F2 manual Supabase verification,
 - Backend contract: `Backend/docs/openapi.yaml`, 53 operations.
 - Generated types: `src/lib/api/schema.d.ts` (openapi-typescript 7.13).
 - Service layer: 12 domain modules, one typed function per operation, all returning `ApiResult<T>`.
-- Tests: 383 Vitest tests with React Testing Library and jsdom for component views; mocked `fetch` or mocked service calls, no backend or Supabase calls.
+- Tests: 398 Vitest tests across 69 files with React Testing Library and jsdom for component views; mocked `fetch` or mocked service calls, no backend or Supabase calls.
 - E2E: 12 Playwright smoke tests against a deterministic stub API; no real backend, Supabase or Turnstile call.
 - CI: `.github/workflows/frontend-ci.yml` runs lint, typecheck, test, api:check and build on changes to `Frontend/` or the backend contract.
 - Security headers: HSTS in production, nosniff, referrer policy, frame denial, permissions policy and a CSP limited to self, Turnstile and the Supabase project origin.
@@ -122,7 +122,7 @@ Implementation notes:
 - `src/lib/admin/access.ts` resolves the cached admin profile and injects the Supabase access token into `createServerClient` on the server only. No admin client component imports the services, server client or auth runtime.
 - Fixed collections, the site-settings singleton, the four legal keys, service-category selection, proof kinds, media ids and client-approval gates have collection-specific affordances. Projects and proof items never fabricate an approval; legal and product approval call their typed endpoints and remain Admin-only.
 - `/admin/preview/[collection]/[id]` reads `GET /admin/preview/{collection}/{id}`, renders the stored draft with a clear staff-preview banner, and is covered by `next.config.ts` headers for `Cache-Control: no-store` and `X-Robots-Tag: noindex, nofollow`.
-- Tests: 229 Vitest tests, including list filters/pagination, draft save conflict, publish/unpublish/rollback, role-gated controls, fixed refusals, legal/product approval, preview headers and local JSON validation.
+- Tests at F4 completion: 229 Vitest tests, including list filters/pagination, draft save conflict, publish/unpublish/rollback, role-gated controls, fixed refusals, legal/product approval, preview headers and local JSON validation.
 
 Remaining typing and UX gap:
 
@@ -152,7 +152,7 @@ Implementation notes:
 - Users covers invite creation, invite status tabs (`pending`/`accepted`/`expired`/`revoked`), resend, revoke, display-name change, role change, disable/enable, password reset and MFA reset. `409 last_admin` and `email_conflict` render as state messages; staff are never deleted. Name validation stays on FastAPI and its `422` field errors render through the shared action shell.
 - Audit renders action, entity, actor, summary and metadata only. The API already filters sensitive `changes` keys and masks summaries; `src/lib/admin/audit-safety.ts` repeats the filter and drops non-scalar values, so an unexpected payload still cannot print an email, token, hash or note body.
 - Editors get `AdminForbidden` on a direct Admin-only visit and the list loaders are never called. Media stays open to Editors for upload, metadata edits and deletion of their own unreferenced uploads; Admin can delete any live unreferenced upload.
-- Tests: 333 Vitest tests. The F5 additions cover media metadata/upload/visibility/delete guards, approval record/revoke/expiry and evidence dependency, enquiry filters/notes/export/delete, invite/reset/last-Admin, audit redaction, the CSV route headers and refusals, and Editor refusals for every Admin-only page. `src/lib/admin/boundary.test.ts` also checks that the browser upload helper carries no API path, token or secret.
+- Tests at F5 completion: 333 Vitest tests. The F5 additions cover media metadata/upload/visibility/delete guards, approval record/revoke/expiry and evidence dependency, enquiry filters/notes/export/delete, invite/reset/last-Admin, audit redaction, the CSV route headers and refusals, and Editor refusals for every Admin-only page. `src/lib/admin/boundary.test.ts` also checks that the browser upload helper carries no API path, token or secret.
 
 Remaining gaps:
 

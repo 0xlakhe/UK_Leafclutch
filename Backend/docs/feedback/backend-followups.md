@@ -1,27 +1,30 @@
-# Backend follow-ups: current-state assessment and implementation plan
+# Backend follow-ups: current-state assessment and implemented record
 
-Status: documentation only, 20 December 2026. Feedback: “Backend known issues and
-follow-ups”, compiled 10 December 2026. Assessed against current HEAD `0611737`
-on `prabesh-00` and the current repository paths on 20 December 2026. The
-feedback file itself is not stored in this repository; this page records the
-verified disposition and the implementation plan. No code, schema, migration or
-frontend change is made by this document.
+Status: implemented record, 20 December 2026. Feedback: “Backend known issues and
+follow-ups”, compiled 10 December 2026. Assessed against HEAD `0611737` on
+`prabesh-00` and the current repository paths on 20 December 2026. The feedback
+file itself is not stored in this repository; this page records the verified
+disposition, the implementation plan and the completed follow-up commits. The
+workstreams were implemented on `prabesh-00` through `3bda722`, followed by the
+docs-only consistency pass; the assessment below is retained as the audit trail.
 
 ## A. Current-state assessment
 
-| Item | Verified state at `0611737` | Verdict |
+| Item | Verified state at `0611737` | Status |
 | --- | --- | --- |
-| B1 — Editor draft deletion | `DELETE /api/v1/admin/content/{collection}/{id}` still uses `require_admin`; `workflow.delete_content` has no Editor ownership/state path; contract, docs and harness still treat content deletion as Admin-only. | **Still open** |
-| B2 — Staff display name | `UserPatch`, `users.service.update_user` and the router accept only `role` and `disabled`; `validate_display_name` exists; no audit action or harness form for a name change. | **Still open** |
-| B4 — Editor media deletion | `DELETE /api/v1/admin/media/{id}` still uses `require_admin`; `media.lifecycle.delete_media` checks existence and references only; contract, docs and harness still treat media deletion as Admin-only. | **Still open** |
-| P1 — Media ordering index | Only `ix_media_uploader_user_id` and `uq_media_bucket_key` exist on `media`; live list orders `(created_at DESC, id DESC)`. | **Still open** |
-| P3 — Enquiries default list index | Only `ix_enquiries_status_created_at (status, created_at DESC)` serves status ordering; unfiltered list orders `(created_at DESC, id DESC)`. | **Still open** |
-| P4 — Content admin ordering index | Six ordered collections have `ix_<table>_published_order (published_sort_order)` partial on `published_version_id IS NOT NULL AND deleted_at IS NULL`; admin lists include drafts and order by `(published_sort_order, id)`. | **Still open** |
-| P5 — Content list keyset paging | `content/queries.list_content` still uses offset cursors and `OFFSET`; other admin lists use keyset cursors. | **Still open** |
+| B1 — Editor draft deletion | `DELETE /api/v1/admin/content/{collection}/{id}` still uses `require_admin`; `workflow.delete_content` has no Editor ownership/state path; contract, docs and harness still treat content deletion as Admin-only. | **Done** — `7e247c4` |
+| B2 — Staff display name | `UserPatch`, `users.service.update_user` and the router accept only `role` and `disabled`; `validate_display_name` exists; no audit action or harness form for a name change. | **Done** — `6e59ea7` |
+| B4 — Editor media deletion | `DELETE /api/v1/admin/media/{id}` still uses `require_admin`; `media.lifecycle.delete_media` checks existence and references only; contract, docs and harness still treat media deletion as Admin-only. | **Done** — `78915e1` |
+| P1 — Media ordering index | Only `ix_media_uploader_user_id` and `uq_media_bucket_key` exist on `media`; live list orders `(created_at DESC, id DESC)`. | **Done** — `014b18f` (revision `f849fbbed994`) |
+| P3 — Enquiries default list index | Only `ix_enquiries_status_created_at (status, created_at DESC)` serves status ordering; unfiltered list orders `(created_at DESC, id DESC)`. | **Done** — `014b18f` (revision `f849fbbed994`) |
+| P4 — Content admin ordering index | Six ordered collections have `ix_<table>_published_order (published_sort_order)` partial on `published_version_id IS NOT NULL AND deleted_at IS NULL`; admin lists include drafts and order by `(published_sort_order, id)`. | **Done** — `014b18f` (revision `f849fbbed994`) |
+| P5 — Content list keyset paging | `content/queries.list_content` still uses offset cursors and `OFFSET`; other admin lists use keyset cursors. | **Done** — `3bda722` |
 | Dropped index candidates | Search trigram, `approvals.expires_on`, audit `action` and content version-list `created_at` indexes are absent. | **Remain dropped** |
 | Feedback section 3 — Dashboard | Current implementation follows the data-only contract in `docs/dashboard-endpoint.md`, `docs/api.md` §4.11 and `docs/openapi.yaml`; no production admin app exists in this repository. | **Superseded / no code work required** |
 
-### B1 — Editor cannot delete their own draft
+### B1 — Editor draft deletion
+
+Assessment at `0611737`:
 
 - `Backend/app/features/content/router.py` declares
   `DELETE /api/v1/admin/content/{collection}/{id}` with `require_admin`
@@ -33,11 +36,11 @@ frontend change is made by this document.
   category_in_use`), refuses a published pointer with `409 invalid_state`, then
   soft-deletes and writes `content.delete`. It has no Editor ownership or review
   state path.
-- `docs/openapi.yaml` marks the operation `x-required-role: Admin`.
-  `docs/api.md` §2.2 and §4.5, `docs/backend.md` role matrix and endpoint
-  catalogue, `docs/design.md` §5.4 and the module notes, and the
-  `docs/security-review.md` / `docs/deployment.md` role statements still say
-  Editors cannot delete content.
+- At assessment, `docs/openapi.yaml` marked the operation
+  `x-required-role: Admin`. `docs/api.md` §2.2 and §4.5, `docs/backend.md` role
+  matrix and endpoint catalogue, `docs/design.md` §5.4 and the module notes, and
+  the `docs/security-review.md` / `docs/deployment.md` role statements said
+  Editors could not delete content.
 - The harness hides Delete from Editors: `DeletePanel` in
   `Frontend/src/components/admin/content-editor-view.tsx` treats delete as an
   Admin capability (`canRole(role, "publish")` / `canRole(role, "delete")` in
@@ -64,24 +67,21 @@ frontend change is made by this document.
   content-delete guard beyond pointers, triggers and category references; the
   ownership and role rule belongs in the service.
 
-**Open decision — B1 ownership rule.** The feedback leaves open whether an
-Editor may delete any unpublished draft or only drafts they created. The
-recommended rule is the stricter one: **an Editor may delete only an item they
-created** (`identity.created_by_user_id == actor.id`), and only while it is not
-published and not in review. An item with a null `created_by_user_id` (for
-example a legacy row) is Admin-only. This requires exposing `created_by` on
-`ContentItemSummary` / `ContentItemDetail` so the UI can show the control
-truthfully; comparing `draft.created_by` would be wrong when another staff
-member saves a later draft. If the owner chooses “any draft”, the ownership
-check and the `created_by` API addition can be dropped; the state, fixed and
-reference checks still apply. The plan below is written for the recommended
-stricter branch and notes the small adaptation for “any draft”. The feedback
-error guidance treats `in_review` as a state conflict; the plan therefore
-assumes an Editor cannot delete an own item while it is in review (they can save
-a draft change to return it to `draft` under the current workflow). Confirm this
-if the owner intended otherwise.
+**Resolved decision — B1 ownership rule.** The owner confirmed the stricter
+rule during implementation: **an Editor may delete only an item they created**
+(`identity.created_by_user_id == actor.id`), and only while it is not fixed,
+not published (`published_version_id IS NULL`) and in `draft_state == "draft"`.
+An item in review returns `409 invalid_state`; an Editor can return it to
+`draft` by saving a draft change. An item with a null `created_by_user_id` (for
+example a legacy row) is Admin-only (`403 forbidden`). The alternative “any
+draft” branch was not taken. The implemented contract exposes identity
+`created_by` on `ContentItemSummary` / `ContentItemDetail`, resolved from
+`created_by_user_id` rather than `draft.created_by`, and the policy, contract,
+docs and harness were committed as `7e247c4`.
 
-### B2 — Staff display name cannot be changed
+### B2 — Staff display name editing
+
+Assessment at `0611737`:
 
 - `Backend/app/features/users/schemas.py` `UserPatch` accepts only `role` and
   `disabled` (`extra="forbid"`, `require_a_change`). `users.service.update_user`
@@ -103,7 +103,14 @@ if the owner intended otherwise.
   `user.name_change` action with a generic summary such as “Staff display name
   changed.” and no old/new names in `summary` or `changes` (empty `changes`).
 
-### B4 — Editor cannot delete media
+Implemented in `6e59ea7`: `PATCH /admin/users/{id}` accepts optional `name`
+alongside `role` and `disabled`, uses the shared display-name validation, writes
+metadata-only `user.name_change`, preserves the last-Admin guard for role and
+disabled changes, and the harness Users screen includes the name edit.
+
+### B4 — Editor media deletion
+
+Assessment at `0611737`:
 
 - `Backend/app/features/media/router.py` declares `DELETE
   /api/v1/admin/media/{id}` with `require_admin` (`delete_media`).
@@ -118,72 +125,74 @@ if the owner intended otherwise.
   FK to `users.id`). The media detail page passes role only; `MediaDetailView`
   hides Delete for Editors with `canRole(role, "delete")`, and
   `MediaLibraryView` says deletion is Admin-only.
-- `docs/openapi.yaml`, `docs/api.md` §2.2/§4.8, `docs/backend.md`, `docs/design.md`
-  and the security/deployment role statements still say media deletion is
-  Admin-only.
+- At assessment, `docs/openapi.yaml`, `docs/api.md` §2.2/§4.8,
+  `docs/backend.md`, `docs/design.md` and the security/deployment role
+  statements said media deletion was Admin-only.
 
-**Required B4 rule.** Admin behaviour is unchanged: an Admin may soft-delete any
-live, unreferenced media row (including rows with a null or different uploader).
-An Editor may soft-delete only live media where `uploader_user_id == actor.id`
-and nothing references it. A null uploader, or another user’s upload, is
-Admin-only (`403 forbidden`). A referenced row remains `409 media_in_use` and
-stays live, including the existing approval-evidence trigger and `FOR UPDATE` /
-`FOR SHARE` serialisation. “Live” means `deleted_at IS NULL`; both public and
-private media they uploaded are covered. No schema change is needed because
-`uploader` is already in the contract.
+**Required B4 rule (implemented in `78915e1`).** Admin behaviour is unchanged:
+an Admin may soft-delete any live, unreferenced media row (including rows with a
+null or different uploader). An Editor may soft-delete only live media where
+`uploader_user_id == actor.id` and nothing references it. A null uploader, or
+another user’s upload, is Admin-only (`403 forbidden`). A referenced row remains
+`409 media_in_use` and stays live, including the existing approval-evidence
+trigger and `FOR UPDATE` / `FOR SHARE` serialisation. “Live” means
+`deleted_at IS NULL`; both public and private media they uploaded are covered.
+No schema change was needed because `uploader` was already in the contract. The
+router now uses `require_staff`, `lifecycle.delete_media` enforces uploader
+ownership before the reference map, and the detail/library views guide
+own-upload deletion with backend-authoritative wording.
 
 ### Performance indexes
 
-No index migration has been added. The repository has five Alembic revisions
-with head `b4e7c2a9d1f5`; the initial migration contains 55 `create_index` calls
-and the Supabase Auth migration adds 5. `uv run alembic check` is the drift
-check; no new revision exists for these items.
+The follow-up index migration is implemented in `014b18f` as revision
+`f849fbbed994` with `down_revision = "b4e7c2a9d1f5"`. It creates the eight
+indexes below and keeps every existing index and guard. The repository now has
+six Alembic revisions with head `f849fbbed994`; at assessment (`0611737`) there
+were five revisions with head `b4e7c2a9d1f5`, and the initial migration
+contained 55 `create_index` calls plus 5 in the Supabase Auth migration.
+`uv run alembic check` is the drift check and reports no new operations.
 
-- **P1 — media ordering.** Aside from its primary key, `media` has only
-  `ix_media_uploader_user_id` and `uq_media_bucket_key`.
-  `media/queries.list_media` filters `deleted_at IS NULL`
-  and orders `(created_at DESC, id DESC)`. Plan: `ix_media_live_created_at` on
-  `(created_at DESC, id DESC) WHERE deleted_at IS NULL`. Declare it on `Media`
-  in `Backend/app/db/models/operations.py` with
+- **P1 — media ordering.** At assessment, aside from its primary key, `media`
+  had only `ix_media_uploader_user_id` and `uq_media_bucket_key`.
+  `media/queries.list_media` filters `deleted_at IS NULL` and orders
+  `(created_at DESC, id DESC)`. Implemented in `f849fbbed994`:
+  `ix_media_live_created_at` on `(created_at DESC, id DESC) WHERE deleted_at IS
+  NULL`, declared on `Media` in `Backend/app/db/models/operations.py` with
   `Index("ix_media_live_created_at", desc("created_at"), desc("id"),
-  postgresql_where=text("deleted_at IS NULL"))`, mirroring the existing
-  `desc("created_at")` pattern used by `ix_enquiries_status_created_at`.
-- **P3 — enquiries default list.** `enquiries` already has
+  postgresql_where=text("deleted_at IS NULL"))`.
+- **P3 — enquiries default list.** `enquiries` already had
   `ix_enquiries_status_created_at (status, created_at DESC)`, plus email,
   service and consent-version indexes, and no `created_at`-only index.
-  `enquiries/queries.list_enquiries` orders
-  `(created_at DESC, id DESC)` when unfiltered. Plan: `ix_enquiries_created_at`
-  on `(created_at DESC, id DESC)` (non-partial; enquiries have no `deleted_at`).
-  Declare it on `Enquiry` in `operations.py` with
+  `enquiries/queries.list_enquiries` orders `(created_at DESC, id DESC)` when
+  unfiltered. Implemented in `f849fbbed994`: `ix_enquiries_created_at` on
+  `(created_at DESC, id DESC)` (non-partial; enquiries have no `deleted_at`),
+  declared on `Enquiry` in `operations.py` with
   `Index("ix_enquiries_created_at", desc("created_at"), desc("id"))`.
-- **P4 — content admin ordering.** The ordered collections are exactly six,
-  confirmed from the collection declarations and registry:
+- **P4 — content admin ordering.** The ordered collections are exactly six:
   `faqs`, `products`, `projects`, `proof_items`, `service_categories` and
-  `services`. `ordered_identity_args` in `Backend/app/db/models/common.py` adds
-  the public partial index `ix_<table>_published_order
+  `services`. `ordered_identity_args` in `Backend/app/db/models/common.py`
+  keeps the public partial index `ix_<table>_published_order
   (published_sort_order) WHERE published_version_id IS NOT NULL AND
-  deleted_at IS NULL`. That index cannot serve drafts (`published_version_id IS
-  NOT NULL` is false for them) and omits the `id` tie-breaker. Admin list
-  queries in `content/queries.list_content` select all non-deleted rows and
-  order by `adapter.list_order()`, which for ordered collections is
-  `(published_sort_order, id)`. Plan: add a non-publication-partial index
-  `ix_<table>_live_order` on `(published_sort_order, id) WHERE deleted_at IS
-  NULL` for each of the six, and keep the existing public partial indexes.
-- **P5 — content list paging.** `content/queries.list_content` uses
-  `decode_offset_cursor` / `encode_offset_cursor` and `.offset(offset)` from
-  `Backend/app/core/pagination.py`. Those offset helpers are used only there
-  (grep confirms no other caller). Media, enquiries, audit, users, invites,
-  content versions and approvals use keyset `(created_at DESC, id DESC)`
-  cursors. The declared admin orders are not all `(id,)` for unordered
-  collections: `BaseAdapter` defaults ordered collections to
-  `(published_sort_order, id)` and unordered to `(id,)`, but the fixed
-  adapters override `list_order()` to preserve their existing display order:
-  `page-sections` uses `(position, id)`, `legal-pages` uses the fixed rank
-  `privacy=0, cookies=1, terms=2, accessibility=3, else 4` then `id`, and
-  `site-settings` uses `(settings_key, id)`. P5 must use each collection’s
-  declared order, including those fixed overrides; flattening them to `(id,)`
-  would change the current list responses and break the existing fixed-section
-  paging test.
+  deleted_at IS NULL`. Implemented in `f849fbbed994`: `ix_<table>_live_order` on
+  `(published_sort_order, id) WHERE deleted_at IS NULL` for each of the six,
+  while keeping the existing public partial indexes.
+- **P5 — content list paging.** At assessment, `content/queries.list_content`
+  used `decode_offset_cursor` / `encode_offset_cursor` and `.offset(offset)`
+  from `Backend/app/core/pagination.py`; those offset helpers were used only
+  there. Media, enquiries, audit, users, invites, content versions and approvals
+  already used keyset `(created_at DESC, id DESC)` cursors. The declared admin
+  orders were not all `(id,)`: ordered collections use
+  `(published_sort_order, id)`, `page-sections` uses `(position, id)`,
+  `legal-pages` uses the fixed rank `privacy=0, cookies=1, terms=2,
+  accessibility=3, else 4` then `id`, and `site-settings` uses
+  `(settings_key, id)`. Implemented in `3bda722`: each collection adapter
+  declares a `ListOrder` descriptor with SQLAlchemy order expressions, cursor
+  value types, id tie-breaker and row key reader; `content/queries.py` builds
+  ORDER BY and the keyset predicate from that declaration;
+  `content/workflow.py::order_content` uses the same order; and
+  `app/core/pagination.py` owns the generic opaque keyset cursor codec. Invalid,
+  tampered or wrong-order cursors return `422 validation_error` with
+  `fields.cursor`; the offset helpers are removed.
 
 The dropped candidates stay dropped: no search trigram extension/index exists
 (only `citext` is used), and there is no index on `approvals.expires_on`, audit
@@ -195,8 +204,10 @@ tests changes that evidence.
 The dashboard section of the 10 December feedback refers to an older dashboard
 proposal and older paths. It is **superseded by
 [`../dashboard-endpoint.md`](../dashboard-endpoint.md)**, which matches the
-current backend, OpenAPI and tests. No backend dashboard code work is required
-unless the owner wants the external feedback file rewritten.
+current backend, OpenAPI and tests. No backend dashboard code work was required
+for feedback section 3 unless the owner wants the external feedback file
+rewritten; `dashboard-endpoint.md` was unchanged by the final docs consistency
+pass.
 
 | Feedback/dashboard concern | Verified current implementation |
 | --- | --- |
@@ -225,7 +236,7 @@ outdated; the canonical files are `Backend/docs/openapi.yaml`,
 | `Backend/app/services/audit.py`; `Backend/app/schemas/audit.py` | `Backend/app/features/audit/{service,summary,schemas}.py` |
 | `Backend/app/services/dashboard.py`; `Backend/app/api/routes/admin_dashboard.py`; `Backend/app/schemas/dashboard.py` | `Backend/app/features/dashboard/{service,router,schemas}.py` plus per-feature `summary.py` modules and `Backend/docs/dashboard-endpoint.md` |
 | `Backend/app/services/revalidation.py`; old `content/{lifecycle,common,drafting,publishing}.py` | `Backend/app/features/content/revalidation.py`, `workflow.py`, `records.py`, `queries.py`, `invariants.py`, `publication.py` |
-| Old `media/{manage,upload,reconcile,storage_ops}.py`; `app/features/media/policy.py` (still named in ADR 0011 and `backend.md` §9) | `Backend/app/features/media/{lifecycle,queries,references,responses,storage}.py` and shared `Backend/app/db/media_rules.py`. There is no `media/policy.py` currently; this is an adjacent docs path drift, not a feedback item. |
+| Old `media/{manage,upload,reconcile,storage_ops}.py`; former `app/features/media/policy.py` (was still named in ADR 0011 and `backend.md` §9) | `Backend/app/features/media/{lifecycle,queries,references,responses,storage}.py` and shared `Backend/app/db/media_rules.py`. There is no `media/policy.py`; the final docs consistency pass corrected those references to `app/db/media_rules.py`, `media/lifecycle.py` and `media/references.py`. |
 | Old `public_site/{loaders,sql}.py`; `app/services/public_content.py` | `Backend/app/features/public_site/published.py` with thin `landing.py`, `site.py`, `legal.py`, `helpers.py` projections |
 | `Backend/app/api/routes/*.py`; `Backend/app/api/deps.py` | `Backend/app/features/<feature>/router.py` (enquiries split into `router_admin.py` and `router_public.py`); auth dependencies in `Backend/app/features/auth/dependencies.py`; app entry remains `Backend/app/main.py` |
 | `Backend/app/models/*.py` | `Backend/app/db/models/{common,auth,editorial,operations,supabase_auth}.py` |
@@ -233,30 +244,32 @@ outdated; the canonical files are `Backend/docs/openapi.yaml`,
 | `admin/...` dashboard proposal and old OpenAPI fragments | No production admin app in this repo; `Admin/README.MD` is an empty placeholder. Harness UI lives in `Frontend/src/app/admin/(protected)/...`, `Frontend/src/components/admin/...`, `Frontend/src/lib/admin/...`, typed services in `Frontend/src/lib/api/services/...`, generated types in `Frontend/src/lib/api/schema.d.ts`. Canonical contract is `Backend/docs/openapi.yaml` and `Backend/docs/dashboard-endpoint.md`. |
 
 Adjacent documentation drift noticed during verification (outside the feedback
-scope): ADR 0011 and `docs/backend.md` §9 still name `app/features/media/policy.py`
+scope): ADR 0011 and `docs/backend.md` §9 named `app/features/media/policy.py`
 while the current shared Media rules are in `app/db/media_rules.py`; the
-`docs/plan.md` dashboard ticket `P6.3b` is still shown as unchecked even though
-the implementation and tests exist. Fix these in the final docs consistency pass
-if the owner wants them corrected; do not change `dashboard-endpoint.md`.
+`docs/plan.md` dashboard ticket `P6.3b` was shown as unchecked even though the
+implementation and tests existed. The final docs consistency pass corrected both
+to the current modules (`app/db/media_rules.py`, `media/lifecycle.py`,
+`media/references.py`) and ticked `P6.3b` with its dashboard proof commits.
+`dashboard-endpoint.md` was not changed.
 
-### Still open / not implemented
+### Implementation record
 
-- B1: Editor content deletion and any `created_by` content-summary field.
-- B2: staff display-name PATCH, validation in that route, audit action and
-  harness form.
-- B4: Editor media deletion rule and harness delete visibility.
-- P1, P3, P4, P5: all index and keyset changes above.
-- No new Alembic revision or migration; no schema changes are proposed for B1,
-  B2 or B4.
-- Dropped index candidates remain dropped.
-- Dashboard section 3 requires no implementation work.
+All workstreams in section B are implemented and committed on `prabesh-00` as
+recorded above: B2 `6e59ea7`, B1 `7e247c4`, B4 `78915e1`, P1/P3/P4 `014b18f`
+(revision `f849fbbed994`) and P5 `3bda722`. B1, B2 and B4 made no schema change;
+the only new migration is the follow-up index revision. Dropped index candidates
+remain dropped; feedback section 3 (dashboard) required no code work and
+`docs/dashboard-endpoint.md` is unchanged. The final docs consistency pass
+refreshed suite counts, status, migration head references and old-path drift.
+Verification after the follow-up workstreams: 530 Backend tests, 398 Frontend
+tests across 69 files, schema head `f849fbbed994`.
 
 ## B. Implementation plan
 
-All workstreams are intended for `prabesh-00`; do not push, amend, rebase or
-force-push without the owner’s word. Each workstream commits its backend code,
-OpenAPI contract, docs and generated frontend types in the same change so the
-repository stays in step. Follow ADR 0011/0012: feature modules own rules,
+All workstreams were implemented on `prabesh-00`; nothing was pushed, amended,
+rebased or force-pushed. Each workstream committed its backend code, OpenAPI
+contract, docs and generated frontend types in the same change so the repository
+stayed in step. The work followed ADR 0011/0012: feature modules own rules,
 routers stay thin, collection declarations own collection facts, and database
 guards remain the last line.
 
@@ -268,9 +281,9 @@ guards remain the last line.
   non-fixed item; fixed collections return `409 invalid_state`, category
   references return `409 category_in_use`, a published pointer returns `409
   invalid_state`, and missing/soft-deleted items return `404 not_found`.
-- Editor (recommended strict branch): the DELETE route accepts `require_staff`
-  and the workflow allows soft delete only when the item is non-fixed,
-  unpublished, not in review (`draft_state == "draft"`) and
+- Editor (owner-confirmed strict branch): the DELETE route accepts
+  `require_staff` and the workflow allows soft delete only when the item is
+  non-fixed, unpublished, not in review (`draft_state == "draft"`) and
   `created_by_user_id == actor.id`. A successful delete returns `204`, writes
   `content.delete` with the actor, and retains versions as today.
 - Refusals for Editors: fixed, published or `in_review` → `409 invalid_state`;
@@ -307,9 +320,8 @@ guards remain the last line.
   helper or the view; never rely on hiding the button as security. `canRole`
   alone cannot express ownership. Keep the action shell and FastAPI
   authoritative.
-- If the owner chooses “any unpublished draft for an Editor”, remove the
-  ownership comparison and the `created_by` API-field requirement; keep the
-  state/fixed/reference checks and the same UI state explanations.
+- The owner confirmed the strict own-drafts-only branch; the “any unpublished
+  draft” alternative was not implemented.
 
 **Likely files**
 
@@ -514,9 +526,9 @@ guards remain the last line.
   existing page (`getAdminAccess` already provides it); `deleteMediaAction`
   stays the same input adapter through the action shell. Do not add role checks
   to browser security claims; hiding is UI only.
-- Update `Frontend/AGENTS.md` role rule (currently says only Admin can delete)
-  only when implementing; in this docs-only commit leave instruction files
-  unchanged.
+- The implementation updated the `Frontend/AGENTS.md` role rule and the harness
+  detail/library views to mirror own-upload deletion; hiding the control
+  remains UI-only and FastAPI stays authoritative.
 
 **Likely files**
 
@@ -751,30 +763,23 @@ guards remain the last line.
   queries/workflow, tests, OpenAPI description and docs. B1 can precede P5 to
   avoid concurrent edits in `content` files; otherwise coordinate merge.
 
-### Commit slicing and order
+### Commit slicing and order (as executed)
 
-Suggested order on `prabesh-00` (no push; independent bug workstreams can move
-if needed):
+Executed on `prabesh-00` in this order, with no push, amend, rebase or
+force-push:
 
-1. **B2 — staff display name** (small, independent; backend + contract + docs
-   + generated types + harness).
-2. **B1 — Editor own-draft deletion** (backend + contract + docs + generated
-   types + harness; do before P5 because both touch content modules).
-3. **B4 — Editor own-media deletion** (backend + contract + docs + generated
-   types + harness; coordinate only with P1 in `operations.py`).
-4. **P1/P3/P4 — one index migration** (models + migration + schema/docs +
-   index test; no OpenAPI).
-5. **P5 — content keyset pagination** (after P4; adapter order descriptor +
-   pagination codec + queries/workflow + tests + OpenAPI/docs).
-6. **Docs consistency pass** (docs-only; update suite counts/status, migration
-   head references, any remaining old-path statements such as `media/policy.py`
-   and `plan.md` dashboard checkbox; do not change `dashboard-endpoint.md`).
+1. **B2 — staff display name:** `6e59ea7` — `Allow Admin to edit staff display names` (backend, contract, docs, generated types and harness).
+2. **B1 — Editor own-draft deletion:** `7e247c4` — `Allow Editors to delete their own drafts` (backend, contract, docs, generated types and harness).
+3. **B4 — Editor own-media deletion:** `78915e1` — `Allow Editors to delete their own media` (backend, contract, docs, generated types and harness).
+4. **P1/P3/P4 — one index migration:** `014b18f` — `Add follow-up indexes for admin list reads`, revision `f849fbbed994` with `down_revision = "b4e7c2a9d1f5"` (models, migration, schema docs and index test; no OpenAPI change).
+5. **P5 — content keyset pagination:** `3bda722` — `Use keyset pagination for admin content lists` (adapter order descriptor, pagination codec, queries/workflow, tests, OpenAPI and docs).
+6. **Docs consistency pass:** this docs-only refresh of suite counts/status, migration head references, old-path drift and the `plan.md` dashboard checkbox; no code, OpenAPI or schema changes.
 
-Each workstream keeps its OpenAPI, `api.md` and affected narrative docs in the
-same commit as its code; `schema.md` + revision + `alembic check` stay in the
+Each workstream kept its OpenAPI, `api.md` and affected narrative docs in the
+same commit as its code; `schema.md` + revision + `alembic check` stayed in the
 P1/P3/P4 commit. Generated frontend files (`src/lib/api/schema.d.ts` and, only
 if collection declarations change, `src/lib/admin/collection-model.generated.ts`)
-are regenerated and committed with the contract change.
+were regenerated and committed with the contract changes when they changed.
 
 ### Per-workstream verification commands
 
