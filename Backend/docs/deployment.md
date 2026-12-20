@@ -159,6 +159,7 @@ Auth audit:
 - On a successful sign-in, the BFF calls `POST /api/v1/auth/session` with the Bearer token. FastAPI updates `last_sign_in_at`, initialises or updates `last_seen_at`, records `mfa_enrolled_at` on the first `aal2` request, and writes `auth.sign_in`.
 - Sign-out and self-service password reset are BFF-only. The BFF records `auth.sign_out` and `auth.password_reset` through `POST /api/v1/auth/audit` with `X-BFF-Secret`; Admin password resets and factor resets are audited by FastAPI.
 - Disabling a user sets `public.users.disabled_at`, bans the Supabase user and calls `public.revoke_user_sessions(uuid)` to delete their `auth.sessions` rows. Enabling removes the ban and clears `disabled_at`. There is no admin sign-out-all API.
+- An Admin can change a staff display name through `PATCH /api/v1/admin/users/{id}`. The name is trimmed, 1–200 characters and rejects ASCII control characters; the change is audited as `user.name_change` with metadata only, never the old or new name.
 
 ### 4.4 BFF handoff
 
@@ -374,7 +375,7 @@ Preferred path (Supabase-managed restore to a new project):
 3. Name it `leafclutch-staging-restore-YYYYMMDD`, confirm the cost and wait for completion. The source project stays available; the new project is independent.
 4. Treat the restored project as staging: restrict dashboard access, do not publish its URL, do not send real email from it and never copy it to development.
 5. Reconfigure what the restore does not carry: Auth Site URL and redirects, SMTP, session/JWT settings, signing keys, API keys, Storage buckets, limits and CORS, Data API off, project settings and integrations. Use the staging values from §10.2–§10.5.
-6. Point the staging FastAPI at the restored project. Run `uv run alembic current` (expect `b4e7c2a9d1f5`) and `uv run alembic check`; both must be clean.
+6. Point the staging FastAPI at the restored project. Run `uv run alembic current` (expect `f849fbbed994`) and `uv run alembic check`; both must be clean.
 7. Copy the Storage objects from the production second copy, then compare object counts and spot-check one public URL and one private signed URL.
 8. Run the §10.10 smoke checks against staging.
 9. Record the result in §8.3, then delete the restored project or keep it as staging with a documented owner and retention. Do not leave production PII in an unowned project.
@@ -401,7 +402,7 @@ The logical path does not dump `auth` users or Storage objects by default and do
 Verification queries (read-only; run on the restored project):
 
 ```sql
-SELECT version_num FROM alembic_version;                     -- b4e7c2a9d1f5
+SELECT version_num FROM alembic_version;                     -- f849fbbed994
 SELECT count(*) AS app_tables,
        count(*) FILTER (WHERE c.relrowsecurity) AS rls_enabled
 FROM pg_class c
@@ -508,7 +509,7 @@ Legend: **[CODE]**, **[HUMAN]**, **[INFRA]**, **[VERIFY]**.
 - [ ] **[HUMAN]** Copy the **session pooler** admin URI and prefix the scheme with `postgresql+asyncpg://` as `MIGRATION_DATABASE_URL`. Use the direct connection for Alembic DDL if the pooler refuses DDL. If using the transaction pooler on 6543, append `?prepared_statement_cache_size=0`.
 - [ ] **[HUMAN]** Set `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `SUPABASE_JWKS_URL`, `SUPABASE_JWT_ISSUER`, `SUPABASE_JWT_AUDIENCE=authenticated` and `MIGRATION_DATABASE_URL` in the production secret store (§10.6). Do not put the `postgres` URI in `DATABASE_URL`.
 - [ ] **[CODE]** Apply migrations from the release commit with `MIGRATION_DATABASE_URL`: `uv sync --frozen && uv run alembic upgrade head`. On a fresh project this creates the 27 tables, guards, RLS and seeds, the session-revocation function and the `auth.users` foreign key.
-- [ ] **[CODE]** Run `uv run alembic current` (expect `b4e7c2a9d1f5`) and `uv run alembic check` (expect no new operations).
+- [ ] **[CODE]** Run `uv run alembic current` (expect `f849fbbed994`) and `uv run alembic check` (expect no new operations).
 - [ ] **[CODE]** Create the runtime role with `scripts/create_runtime_role.sql` as the migration role, using a password from the secret manager (§4.1 step 5). Copy the `leafclutch_api` session-pooler URI (username `leafclutch_api.<project-ref>`) into `DATABASE_URL`. Never commit or log the password.
 - [ ] **[VERIFY]** Verify the runtime role with the queries in §10.2.1. Expect 28/28 `public` tables with DML, sequence use, `EXECUTE` on `public.revoke_user_sessions(uuid)`, and permission denied for persistent DDL, direct `auth.sessions` access and row reads of `auth.users`/`auth.sessions`. Record the output in §10.12.
 - [ ] **[HUMAN]** Disable the Data API for the application tables: **Integrations → Data API → Enable Data API off**. Auth and Storage keep working. Verify the publishable key cannot query a table.
@@ -743,11 +744,11 @@ curl -s -o /dev/null -w '%{http_code}\n' "$API/api/v1/admin/users"   # 401
 Functional checks:
 
 - [ ] **[HUMAN]** BFF sign-in with TOTP reaches `aal2`; `GET /auth/me` returns the profile and a 12-hour idle boundary.
-- [ ] **[HUMAN]** Admin can list users, invites, enquiries, audit and media; Editor cannot publish, unpublish, roll back, delete or change roles.
+- [ ] **[HUMAN]** Admin can list users, invites, enquiries, audit and media; Editor cannot publish, unpublish, roll back, reorder, change roles, delete another user's, published or in-review content, or delete another or unrecorded uploader's media. Editor can delete their own unreviewed draft and own unreferenced media upload.
 - [ ] **[HUMAN]** An `aal1` token calling an admin route returns `403 mfa_required`; an Editor calling an Admin-only route returns `403 forbidden`; a disabled user is rejected.
 - [ ] **[HUMAN]** Enquiry: submit through the real form with a test mailbox; confirm one `enquiries` row, one confirmation and one internal outbox row, both emails delivered, no message body in the internal alert or logs. Hard-delete the test enquiry and confirm notes/outbox cascade and the audit row.
 - [ ] **[HUMAN]** Enquiry rate limit: four submissions from one IP in 10 minutes; the fourth returns `429 rate_limited` with `Retry-After` (staging only; do not spam production).
-- [ ] **[HUMAN]** Media: presign, upload, complete, public URL 200, private signed URL 200 and expiry, PATCH visibility, DELETE an unreferenced object; `media_in_use` for referenced evidence.
+- [ ] **[HUMAN]** Media: presign, upload, complete, public URL 200, private signed URL 200 and expiry, PATCH visibility, DELETE an unreferenced object as Admin or owning Editor, 403 for another/unrecorded uploader, `media_in_use` for referenced evidence.
 - [ ] **[HUMAN]** Invite: unknown token `404`, expired/revoked token `410`, accepted token returns `200` with `accepted_at`; no token in logs, email body dumps or Sentry.
 - [ ] **[HUMAN]** Publish one page section, confirm the public payload changes within 60 seconds and the revalidation hook fired; unpublish and confirm it disappears.
 - [ ] **[HUMAN]** Stop the database on staging and confirm `/health/ready` returns `503 dependency_unavailable`; restore and confirm recovery. Do not stop the production database.

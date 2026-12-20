@@ -6,8 +6,8 @@ the ``public.revoke_user_sessions`` call that a disable needs. The database
 trigger remains the final, race-resistant guard; a trigger rejection is mapped
 back to the contract's ``409 last_admin``.
 
-Audit rows carry role/state metadata only. No email, token, password or TOTP
-secret is ever written to ``summary`` or ``changes``.
+Audit rows carry role/name/state metadata only. No display name, email, token,
+password or TOTP secret is ever written to ``summary`` or ``changes``.
 """
 
 from __future__ import annotations
@@ -76,6 +76,7 @@ async def update_user(
     actor: User,
     user_id: UUID,
     *,
+    name: str | None,
     role: str | None,
     disabled: bool | None,
 ) -> User:
@@ -111,6 +112,19 @@ async def update_user(
             created_at=now,
         )
         profile.role = role
+
+    if name is not None and name != profile.name:
+        await record_audit(
+            session,
+            action="user.name_change",
+            entity_type="user",
+            entity_id=profile.id,
+            actor_user_id=actor.id,
+            summary="Staff display name changed.",
+            changes={},
+            created_at=now,
+        )
+        profile.name = name
 
     if disabled is True and profile.disabled_at is None:
         profile.disabled_at = now

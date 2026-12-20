@@ -1,10 +1,10 @@
-"""Admin content routes for the page-section collection.
+"""Admin content routes over the collection registry.
 
-Editors and Admins read, save drafts and submit review. Publish, unpublish,
-rollback, order and delete are Admin-only through ``require_admin``; the fixed
-page-section collection refuses order and delete with ``409 invalid_state``.
-Preview is the same authenticated detail read with explicit ``no-store`` and
-``noindex`` headers.
+Editors and Admins read, save drafts, submit review and preview. Editors may
+also delete their own unreviewed draft through ``require_staff``; the workflow
+owns the ownership and state policy. Publish, unpublish, rollback and order stay
+Admin-only through ``require_admin``. Fixed collections refuse order and delete
+with ``409 invalid_state``.
 """
 
 from __future__ import annotations
@@ -113,7 +113,7 @@ async def read_admin_content(
 async def delete_admin_content(
     collection: Annotated[Collection, Path()],
     content_id: Annotated[UUID, Path()],
-    actor: User = Depends(require_admin),
+    actor: User = Depends(require_staff),
     session: AsyncSession = Depends(get_session),
 ) -> None:
     adapter = get_collection_adapter(collection)

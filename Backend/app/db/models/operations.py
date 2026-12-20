@@ -41,6 +41,12 @@ class Media(Base):
             name="ck_media_public_image_alt",
         ),
         Index("ix_media_uploader_user_id", "uploader_user_id"),
+        Index(
+            "ix_media_live_created_at",
+            desc("created_at"),
+            desc("id"),
+            postgresql_where=text("deleted_at IS NULL"),
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid7)
@@ -70,6 +76,11 @@ class Enquiry(Base):
             "status IN ('New', 'In progress', 'Closed')", name="ck_enquiries_status"
         ),
         Index("ix_enquiries_status_created_at", "status", desc("created_at")),
+        Index(
+            "ix_enquiries_created_at",
+            desc("created_at"),
+            desc("id"),
+        ),
         Index("ix_enquiries_email", "email"),
         Index("ix_enquiries_service_id", "service_id"),
         Index("ix_enquiries_consent_version_id", "consent_notice_version_id"),

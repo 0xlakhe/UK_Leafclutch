@@ -127,11 +127,13 @@ async def test_editor_creates_a_category_and_service_with_immutable_versions(
     assert all("COPY" not in row["summary"] for row in audit)
     assert all("COPY" not in row["changes"] for row in audit)
 
-async def test_editor_cannot_publish_order_or_delete_collections(
+async def test_editor_cannot_publish_or_order_but_can_delete_own_category(
     api, db_session, keypair
 ) -> None:
     private_key, _ = keypair
-    _, headers = await staff_headers(db_session, private_key, role="Editor")
+    editor_id, headers = await staff_headers(
+        db_session, private_key, role="Editor"
+    )
     category = await create_category(api, headers, slug="editor-category")
 
     publish_response = await publish(api, CATEGORIES, category["id"], headers)
@@ -142,12 +144,18 @@ async def test_editor_cannot_publish_order_or_delete_collections(
         f"{CATEGORIES}/{category['id']}", headers=headers
     )
 
-    for response in (publish_response, order_response, delete_response):
+    for response in (publish_response, order_response):
         assert response.status_code == 403
         assert response.json()["error"]["code"] == "forbidden"
-    assert [row["action"] for row in await content_audit(db_session)] == [
-        "content.create"
-    ]
+    assert delete_response.status_code == 204, delete_response.text
+    stored = await db_session.scalar(
+        text("SELECT deleted_at FROM service_categories WHERE id = :id"),
+        {"id": category["id"]},
+    )
+    assert stored is not None
+    audit = await content_audit(db_session)
+    assert [row["action"] for row in audit] == ["content.create", "content.delete"]
+    assert audit[-1]["actor_user_id"] == editor_id
 
 async def test_aal1_admin_cannot_publish_or_order(
     api, db_session, keypair

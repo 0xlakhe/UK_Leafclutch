@@ -38,7 +38,9 @@ We configure Supabase `password_min_length=12`; Supabase enforces the configured
 | Submit an enquiry                                        | Yes    | Yes    | Yes   |
 | Read admin content and preview drafts                    | No     | Yes    | Yes   |
 | Create/edit drafts, submit review, upload/replace media  | No     | Yes    | Yes   |
-| Publish, unpublish, rollback, delete content             | No     | No     | Yes   |
+| Publish, unpublish, rollback content                     | No     | No     | Yes   |
+| Delete content                                           | No     | Own unreviewed drafts | Yes |
+| Delete media                                             | No     | Own unreferenced uploads | Yes |
 | Record or revoke approvals, edit legal/product approvals | No     | No     | Yes   |
 | View/manage enquiries, notes, export, delete             | No     | No     | Yes   |
 | Invite/change/disable users                              | No     | No     | Yes   |
@@ -78,18 +80,18 @@ All errors use one shape:
 | 401  | `invalid_token`          | Missing, malformed, wrongly issued or expired Supabase access token.                                           |
 | 401  | `session_idle`           | The profile's `last_seen_at` is absent or older than 12 hours.                                                 |
 | 401  | `unauthorized`           | Bad BFF shared secret or another authentication failure without a more specific code.                          |
-| 403  | `forbidden`              | Wrong role or a disabled user.                                                                                 |
+| 403  | `forbidden`              | Wrong role, a disabled user, or a resource the caller does not own where ownership is required (content draft creator or media uploader). |
 | 403  | `mfa_required`           | The caller has `aal1` but the admin operation requires `aal2`.                                                 |
 | 404  | `not_found`              | Unknown id, unpublished public content, unknown invite token, or a resource the caller may not know exists.     |
 | 409  | `version_conflict`       | Stale draft write.                                                                                             |
-| 409  | `invalid_state`          | Submit/publish/delete from a state that does not allow it.                                                     |
+| 409  | `invalid_state`          | Submit/publish/delete/reorder from a state that does not allow it (including fixed, published or in-review deletion). |
 | 409  | `approval_required`      | Project, proof, legal or product publication without an active approval.                                      |
 | 409  | `approval_expired`       | The approval has expired.                                                                                      |
 | 409  | `privacy_unavailable`    | The enquiry form has no published privacy notice to record.                                                    |
 | 409  | `privacy_notice_changed` | The submitted privacy version is no longer current; the form must reload it.                                    |
 | 409  | `category_in_use`        | Category unpublish or delete blocked by a service or project.                                                  |
 | 409  | `last_admin`             | Disabling or demoting the last active Admin.                                                                   |
-| 409  | `media_in_use`           | Deleting or exposing media that is still referenced.                                                           |
+| 409  | `media_in_use`           | Deleting or exposing media that is still referenced; the media row stays live.                                  |
 | 409  | `email_conflict`         | The verified JWT email already belongs to another staff profile.                                               |
 | 410  | `not_found`              | The invite has expired or was revoked.                                                                         |
 | 422  | `validation_error`       | Field validation failed.                                                                                       |
@@ -202,11 +204,11 @@ Rules:
 
 ### 4.5 Admin content
 
-All admin content routes require a session. Editors may read, create/edit drafts, submit review and preview. Admin-only actions are marked.
+All admin content routes require a session. Editors may read, create/edit drafts, submit review, preview and delete their own unreviewed drafts. Admin-only actions are marked.
 
 | Method | Path                                                      | Role         | Success                      | Notes                                                         |
 | ------ | --------------------------------------------------------- | ------------ | ---------------------------- | ------------------------------------------------------------- |
-| GET    | `/api/v1/admin/content/{collection}`                            | Editor/Admin | `200 {items, next_cursor}` | Filters: `status`, `q`, `category_id`, `kind`.        |
+| GET    | `/api/v1/admin/content/{collection}`                            | Editor/Admin | `200 {items, next_cursor}` | Filters: `status`, `q`, `category_id`, `kind`; keyset pagination in declared order. |
 | POST   | `/api/v1/admin/content/{collection}`                            | Editor/Admin | `201 ContentItemDetail`    | Not for fixed collections. Creates identity + draft.          |
 | GET    | `/api/v1/admin/content/{collection}/{id}`                       | Editor/Admin | `200 ContentItemDetail`    | Includes draft, published and version summary.                |
 | PUT    | `/api/v1/admin/content/{collection}/{id}/draft`                 | Editor/Admin | `200 ContentVersion`       | New immutable version; `If-Match` or `expected_version_id` must match an existing draft, and both are omitted for a first draft. |
@@ -216,8 +218,10 @@ All admin content routes require a session. Editors may read, create/edit drafts
 | POST   | `/api/v1/admin/content/{collection}/{id}/rollback`              | Admin        | `200 ContentItemDetail`    | Republish an older version; validates and revalidates.        |
 | GET    | `/api/v1/admin/content/{collection}/{id}/versions`              | Editor/Admin | `200 {items, next_cursor}` | Version metadata, newest first.                               |
 | GET    | `/api/v1/admin/content/{collection}/{id}/versions/{version_id}` | Editor/Admin | `200 ContentVersion`       | Full immutable version.                                       |
-| DELETE | `/api/v1/admin/content/{collection}/{id}`                       | Admin        | `204`                      | Soft delete; unpublish first; fixed/legal pages refuse.        |
+| DELETE | `/api/v1/admin/content/{collection}/{id}`                       | Editor/Admin | `204`                      | Admin: any unpublished non-fixed item. Editor: own unreviewed draft only. Fixed, published or in-review items return `409 invalid_state`; another owner or null creator returns `403 forbidden`; referenced categories return `409 category_in_use`. |
 | POST   | `/api/v1/admin/content/{collection}/order`                      | Admin        | `200 {items}`              | Collection-level published order; fixed collections refuse.   |
+
+`GET /admin/content/{collection}` uses keyset paging in the collection's declared admin order and returns an opaque `next_cursor`; the final page has `next_cursor: null`. Ordered collections (`services`, `service-categories`, `projects`, `proof-items`, `faqs`, `products`) order by `(published_sort_order, id)` ascending; `page-sections` by `(position, id)`; `legal-pages` by the fixed rank `privacy=0, cookies=1, terms=2, accessibility=3, else=4` then `id`; `site-settings` by `(settings_key, id)`. Pass `next_cursor` back unchanged as `cursor` for the same endpoint, filters and order; it is not an offset. Invalid, tampered or wrong-order cursors return `422 validation_error` with `fields.cursor`. `limit` remains 1–100 with a default of 20.
 
 Generic item shape:
 
@@ -247,10 +251,13 @@ Generic item shape:
   },
   "published": null,
   "approval": null,
+  "created_by": {"id": "uuid", "name": "Staff name"},
   "updated_at": "2026-11-28T12:00:00Z",
   "updated_by": {"id": "uuid", "name": "Staff name"}
 }
 ```
+
+`created_by` is the identity creator resolved from `created_by_user_id`; it is `null` for seeded or legacy rows. It is distinct from the version authors on `draft.created_by` and `published.created_by`. An Editor may soft-delete only an item whose identity `created_by.id` matches the caller, with `published_version_id: null` and `draft_state: "draft"`. Another owner or a null creator returns `403 forbidden`; fixed collections, published items and items with `draft_state: "in_review"` return `409 invalid_state`; a category referenced by any service or project version returns `409 category_in_use`; missing or soft-deleted items return `404 not_found`. An Admin may delete any unpublished non-fixed item, including one in review or created by someone else. The database category and pointer guards remain the final backstop.
 
 `approval` is present for project and proof items: `{id, approved_by, approved_on, expires_on, revoked_at, active}`. It summarises the current draft version, or the published version when no draft exists; `active` uses the Europe/London civil-date rule. A version can have several historical approval rows but only one unrevoked record, so the summary prefers the unrevoked record. `published_at` is not a database column; the UI reads the published version’s creation time and the audit event for the publish moment.
 
@@ -284,7 +291,7 @@ Collection data fields (the version `data` object):
 | `products`           | `name`, `summary`, `description`, `cover_media_id`; approval fields are read-only and set by the approve action.                                     |
 | `site-settings`      | Company/contact/legal fields, `working_hours`, `footer_links`, `seo_defaults` as in `schema.md`.                                                     |
 
-Fixed collections (`page-sections`, `legal-pages`, `site-settings`) are seeded identities. `POST` is rejected by the create model with `422 validation_error`; `DELETE` and `/order` return `409 invalid_state`. `legal-pages` cannot be deleted because the four keys are legal obligations. `page-sections`, `services`, `service-categories`, `projects`, `proof-items`, `faqs`, `legal-pages`, `products` and `site-settings` are registered.
+Fixed collections (`page-sections`, `legal-pages`, `site-settings`) are seeded identities. `POST` is rejected by the create model with `422 validation_error`; `DELETE` and `/order` return `409 invalid_state` for both roles. `legal-pages` cannot be deleted because the four keys are legal obligations. `page-sections`, `services`, `service-categories`, `projects`, `proof-items`, `faqs`, `legal-pages`, `products` and `site-settings` are registered.
 
 `page-sections` and the P4.3–P4.6 collections are implemented. A page section's version `payload` uses the `SectionPayload` union: the ten fixed keys, strict fields and a payload `section_key` that must match the identity. Saving a draft validates the payload; publishing validates the stored version again, so an out-of-band invalid row cannot reach the published pointer. A payload whose key does not match the section is rejected with `422 validation_error`, and an invalid stored version at publish time returns `409 invalid_state` with the pointer unchanged.
 
@@ -296,7 +303,7 @@ Fixed collections (`page-sections`, `legal-pages`, `site-settings`) are seeded i
 
 `site-settings` is the seeded singleton with key `site`; it supports draft, publish, unpublish, rollback, versions and preview, but not create, delete or reorder. The public `/site` read reflects the published version only and returns `404` while the singleton is unpublished. `legal-pages` is the four fixed keys; its approval action is described in §4.6.
 
-Every draft, submit, publish, unpublish, rollback, order and delete mutation writes an audit row with version ids, version numbers and the item key or slug only. Editorial copy never reaches `summary` or `changes`.
+Every draft, submit, publish, unpublish, rollback, order and delete mutation writes an audit row with version ids, version numbers and the item key or slug only. Editorial copy never reaches `summary` or `changes`; delete keeps the version history and records the item key only.
 
 ### 4.6 Staff approval of legal pages and products
 
@@ -341,7 +348,7 @@ One version has at most one unrevoked approval. Recording a replacement for the 
 | GET    | `/api/v1/admin/media`                 | Editor/Admin | `200 {items, next_cursor}`                                          | Filters `q`, `visibility`.                                      |
 | GET    | `/api/v1/admin/media/{id}`            | Editor/Admin | `200 Media`                                                         | Live media only; soft-deleted media returns `404`.                  |
 | PATCH  | `/api/v1/admin/media/{id}`            | Editor/Admin | `200 Media`                                                         | Alt text and visibility; private evidence cannot become public.     |
-| DELETE | `/api/v1/admin/media/{id}`            | Admin        | `204`                                                               | Soft delete; `409 media_in_use` when referenced.                  |
+| DELETE | `/api/v1/admin/media/{id}`            | Editor/Admin | `204`                                                               | Soft delete; Admin any live unreferenced media, Editor own upload only. Another/null uploader `403 forbidden`; referenced `409 media_in_use`; missing/deleted `404 not_found`. |
 | GET    | `/api/v1/admin/media/{id}/signed-url` | Editor/Admin | `200 {url, expires_at}`                                             | Private media gets a short-lived signed URL; public media gets its public URL. |
 
 Upload request: `{filename, mime_type, byte_size, visibility, alt_text?}`. `alt_text` is required when `visibility` is `public`; private evidence may omit it. The server chooses the bucket from the visibility (`site-media` for public, `proof-evidence` for private), generates the object key, and returns only a Storage-issued upload URL and the headers the browser must send. The Supabase secret key is never returned. The upload URL expires in two hours, which is Supabase's fixed signed-upload window.
@@ -350,7 +357,7 @@ Completion repeats the type, size and alt-text checks, then requires the bucket 
 
 PATCH changes `alt_text`, `visibility` and the technical metadata `original_filename`, `width` and `height`; `width` and `height` accept `null` to clear them. A visibility change copies the object to the matching bucket, commits the row, and removes the old copy. Private-to-public copies, commits, then deletes the private source; public-to-private copies, deletes the public source, then commits, so no public object stays readable behind a private row. A Storage failure returns `503 dependency_unavailable` and the service compensates; a failed commit is compensated too, and a retry is idempotent. A crash in the residual window is repaired by `uv run python -m scripts.reconcile_media_storage`, which treats the row as authoritative (see `docs/schema.md`). Private media referenced by an approval is never made public: the request returns `409 media_in_use`, and the database trigger remains the final guard. A non-image private object returns `409 invalid_state` if public visibility is requested; a public image must keep non-blank alt text. Signed URLs accept `expires_in` from 30 to 300 seconds (default 300); `expires_at` is `null` for public media because its URL does not expire.
 
-`GET /admin/media` lists live media newest first with an opaque `next_cursor`; `q` matches the original filename or alt text, and `visibility` filters `public` or `private`. Soft-deleted media is never listed and `GET /admin/media/{id}` returns `404 not_found` for it. `DELETE /admin/media/{id}` is Admin-only and soft-deletes the row; media referenced by an approval, a project version, a proof item, a service icon, a product cover, a page-section payload or the site SEO social image returns `409 media_in_use` and stays live. The delete locks the media row `FOR UPDATE`; every reference insert takes `FOR SHARE` in a database trigger and rejects a deleted row, so a concurrent version create cannot slip in after the check. Audit rows for media carry the id and visibility only, never the object key, filename or alt text.
+`GET /admin/media` lists live media newest first with an opaque `next_cursor`; `q` matches the original filename or alt text, and `visibility` filters `public` or `private`. Soft-deleted media is never listed and `GET /admin/media/{id}` returns `404 not_found` for it. `DELETE /admin/media/{id}` accepts Editor/Admin and soft-deletes a live unreferenced row. An Admin may delete any live unreferenced media, including a row with a null or different uploader; an Editor may delete only a row whose `uploader_user_id` matches the caller. Another uploader or a null uploader returns `403 forbidden`, and missing or already soft-deleted rows return `404 not_found`. Media referenced by an approval, a project version, a proof item, a service icon, a product cover, a page-section payload or the site SEO social image returns `409 media_in_use` and stays live. The delete locks the media row `FOR UPDATE` and leaves the Storage object untouched; every reference insert takes `FOR SHARE` in a database trigger and rejects a deleted row, so a concurrent version create cannot slip in after the check. Audit rows for media carry the id and visibility only, never the object key, filename or alt text.
 
 Upload limits (initial, configurable):
 
@@ -389,11 +396,13 @@ All routes require a Bearer token, `aal2` and the Admin role.
 | POST   | `/api/v1/admin/users/invites`             | `201 Invite`               | `{email, name, role}`; creates the 7-day app-managed invite and queues the Resend email; `409` for an active profile. |
 | POST   | `/api/v1/admin/users/invites/{id}/resend` | `202`                      | Re-sends an unexpired invite; an expired invite is revoked and replaced. |
 | DELETE | `/api/v1/admin/users/invites/{id}`        | `204`                      | Revokes an unaccepted invite.                                          |
-| PATCH  | `/api/v1/admin/users/{id}`                | `200 AdminUser`            | `role`, `disabled`; last-Admin guard. Disabling bans the Supabase user and revokes their sessions through `public.revoke_user_sessions`. Enabling reverses the ban. |
+| PATCH  | `/api/v1/admin/users/{id}`                | `200 AdminUser`            | `name`, `role`, `disabled` (any supplied combination); last-Admin guard applies to role/disabled. Disabling bans the Supabase user and revokes their sessions through `public.revoke_user_sessions`. Enabling reverses the ban. |
 | POST   | `/api/v1/admin/users/{id}/password-reset` | `202`                      | Generates a Supabase recovery link, queues it through the outbox and audits it; no link in the response. No delete endpoint. |
 | POST   | `/api/v1/admin/users/{id}/mfa/reset`      | `202`                      | Removes every TOTP factor through the Admin API and clears `mfa_enrolled_at`; the user enrols again at next sign-in. Audited. |
 
 `AdminUser` is `{id, name, email, role, mfa_enrolled_at, last_sign_in_at, last_seen_at, disabled_at, created_at, updated_at}`. Removing a factor or banning a Supabase user never deletes the `public.users` profile.
+
+`PATCH /admin/users/{id}` accepts any non-empty combination of `name`, `role` and `disabled`. `name` is trimmed, must be 1–200 characters and rejects ASCII control characters (including CR/LF and tabs); normal Unicode is accepted. A no-op value writes no audit row. A changed name writes `user.name_change` with `changes: {}` and the generic summary “Staff display name changed.”; neither the old nor the new name is written to audit `summary` or `changes`. The last-Admin guard applies only to `role` and `disabled`, so a name-only change to the last active Admin succeeds. Multiple changed fields commit in one transaction and write separate deterministic audit rows for each changed field.
 
 `InviteList` items are `{id, email, name, role, expires_at, created_at, invited_by}`; `invited_by` is `{id, name}` or null. The token hash is never returned. The server derives one status per invite: `accepted` if `accepted_at` is set; otherwise `revoked` if `revoked_at` is set; otherwise `expired` if `expires_at <= now()`; otherwise `pending`. The `status` filter selects that derived status, `q` is a case-insensitive contains match on name or email, and the default is `pending`. Results are newest first by `created_at, id`. Creating an invite trims `name`, rejects ASCII control characters and accepts normal Unicode; an invalid name returns `422 validation_error`. Creating an invite for an email that already has a profile returns `409 email_conflict`; one that already has a pending invite returns `409 invalid_state`.
 
@@ -447,6 +456,7 @@ Audit `action` vocabulary (append-only; new actions are additive):
 | `auth.sign_in`, `auth.sign_in_failed`, `auth.sign_out` | Staff sign-in outcomes and sign-out. Failed sign-ins carry only an email hash. |
 | `auth.invite`, `auth.invite_accept`, `auth.password_reset`, `auth.mfa_enrolled`, `auth.mfa_reset` | Invite lifecycle, first `aal2` registration, password reset and TOTP factor reset. |
 | `user.role_change`, `user.disable`, `user.enable` | Staff authorisation and account status. |
+| `user.name_change` | Staff display name changed; metadata only, with no old or new name in `summary` or `changes`. |
 | `content.create`, `content.draft`, `content.submit`, `content.publish`, `content.unpublish`, `content.rollback`, `content.delete`, `content.order` | Editorial lifecycle. |
 | `approval.record`, `approval.revoke` | Client proof approval changes. |
 | `legal.approve`, `product.approve` | Staff approval of legal pages and products. |
@@ -455,7 +465,7 @@ Audit `action` vocabulary (append-only; new actions are additive):
 
 The BFF writes `auth.sign_out` when it clears the Supabase session and self-service `auth.password_reset` when the user requests a reset link, both through `POST /auth/audit` with `X-BFF-Secret`. Successful sign-in is written by `POST /auth/session`; an Admin-initiated password reset is written by the admin reset endpoint.
 
-`summary` and `changes` carry metadata only. They never contain enquiry contents, note bodies, raw email addresses, password hashes, TOTP secrets, tokens or recovery codes.
+`summary` and `changes` carry metadata only. They never contain enquiry contents, note bodies, staff display names, raw email addresses, password hashes, TOTP secrets, tokens or recovery codes.
 
 ### 4.13 Preview
 

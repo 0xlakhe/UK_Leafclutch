@@ -207,6 +207,15 @@ async def submit_review(
     return await build_detail(session, adapter, item)
 
 
+def _refuse_published_delete(item: Any) -> None:
+    if item.published_version_id is not None:
+        raise APIError(
+            409,
+            "invalid_state",
+            message="Unpublish this item before deleting it.",
+        )
+
+
 async def delete_content(
     session: AsyncSession,
     adapter: CollectionAdapter,
@@ -216,13 +225,18 @@ async def delete_content(
     item = await require_item(session, adapter, item_id, lock=True)
     if adapter.fixed:
         raise APIError(409, "invalid_state")
+    if actor.role != "Admin":
+        _refuse_published_delete(item)
+        if item.draft_state != "draft":
+            raise APIError(
+                409,
+                "invalid_state",
+                message="Save a draft change before deleting an item in review.",
+            )
+        if item.created_by_user_id != actor.id:
+            raise APIError(403, "forbidden")
     await validate_delete(session, adapter, item)
-    if item.published_version_id is not None:
-        raise APIError(
-            409,
-            "invalid_state",
-            message="Unpublish this item before deleting it.",
-        )
+    _refuse_published_delete(item)
     item.deleted_at = now()
     touch(item, actor)
     await record_audit(
@@ -459,7 +473,7 @@ async def order_content(
         await session.scalars(
             select(model)
             .where(model.deleted_at.is_(None))
-            .order_by(*adapter.list_order())
+            .order_by(*adapter.list_order.order_by)
         )
     )
     return ContentItemList(

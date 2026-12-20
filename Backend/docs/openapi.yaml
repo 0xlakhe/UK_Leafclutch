@@ -485,14 +485,20 @@ paths:
           $ref: '#/components/responses/NotFound'
     delete:
       tags: [Admin content]
-      x-required-role: Admin
+      x-required-role: Editor/Admin
       x-requires-mfa: true
-      summary: Soft-delete an item
+      summary: Soft-delete an own draft or any unpublished item
       description: |
-        Soft-deletes an unpublished, non-fixed item. A published item must be
-        unpublished first; fixed collections return `409 invalid_state` and a
-        category still referenced by any service or project version returns
-        `409 category_in_use`.
+        Soft-deletes an unpublished, non-fixed item. An Admin may delete any
+        unpublished item, including one in review or created by someone else.
+        An Editor may delete only an item whose identity `created_by` matches
+        the caller (`created_by_user_id`), while `draft_state` is `draft` and
+        `published_version_id` is null. Another owner or a null creator returns
+        `403 forbidden`; fixed collections, published items and items with
+        `draft_state` `in_review` return `409 invalid_state`; a category still
+        referenced by any service or project version returns `409
+        category_in_use`; missing or soft-deleted items return
+        `404 not_found`.
       security:
         - bearerAuth: []
       responses:
@@ -1073,16 +1079,22 @@ paths:
           $ref: '#/components/responses/ServiceUnavailable'
     delete:
       tags: [Admin media]
-      x-required-role: Admin
+      x-required-role: Editor/Admin
       x-requires-mfa: true
-      summary: Soft-delete media
+      summary: Soft-delete an own upload or any unreferenced media
       description: |
-        Soft-deletes an unreferenced media record. Media referenced by an
-        approval, a project version, a proof item, a service icon, a product
-        cover, a page-section payload or the site SEO social image returns
-        `409 media_in_use`; approval evidence also cannot be deleted by the
-        database trigger. Every reference insert takes a `FOR SHARE` lock on
-        the media row, so a concurrent version create cannot bypass the check.
+        Soft-deletes a live unreferenced media record and leaves the Storage
+        object untouched. An Admin may delete any live unreferenced row,
+        including one with a null or different uploader. An Editor may delete
+        only a row whose `uploader_user_id` matches the caller; another uploader
+        or a null uploader returns `403 forbidden`. Missing or soft-deleted rows
+        return `404 not_found`. Media referenced by an approval, a project
+        version, a proof item, a service icon, a product cover, a page-section
+        payload or the site SEO social image returns `409 media_in_use` and
+        stays live; approval evidence also cannot be deleted by the database
+        trigger. Deletion locks the media row `FOR UPDATE` and every reference
+        insert takes a `FOR SHARE` lock on the media row, so a concurrent
+        version create cannot bypass the check.
       security:
         - bearerAuth: []
       responses:
@@ -1492,7 +1504,14 @@ paths:
       tags: [Admin users]
       x-required-role: Admin
       x-requires-mfa: true
-      summary: Change role or disable a user
+      summary: Change role, display name or disable a user
+      description: |
+        Updates any supplied combination of `name`, `role` and `disabled`.
+        `name` is trimmed, must be 1–200 characters and rejects ASCII control
+        characters; normal Unicode names are accepted. A no-op name change
+        writes no audit row. A name change is audited as `user.name_change`
+        with metadata only; no old or new name is written to audit `summary`
+        or `changes`. The last-Admin guard applies to `role` and `disabled`.
       security:
         - bearerAuth: []
       requestBody:
@@ -1879,6 +1898,9 @@ components:
     Cursor:
       name: cursor
       in: query
+      description: >-
+        Opaque keyset cursor returned as `next_cursor`; pass it back unchanged
+        for the same endpoint, filters and order. It is not an offset.
       schema:
         type: string
     Limit:
@@ -1917,7 +1939,7 @@ components:
           schema:
             $ref: '#/components/schemas/ErrorResponse'
     Forbidden:
-      description: Wrong role, disabled user or missing aal2 for an admin operation.
+      description: Wrong role, disabled user, missing aal2 for an admin operation, or an ownership refusal (content draft creator or media uploader).
       content:
         application/json:
           schema:
@@ -2845,6 +2867,14 @@ components:
           oneOf:
             - $ref: '#/components/schemas/ApprovalSummary'
             - type: 'null'
+        created_by:
+          description: >-
+            Staff profile that created the identity, resolved from
+            created_by_user_id; null for seeded or legacy rows. Distinct from
+            the version authors on draft.created_by and published.created_by.
+          oneOf:
+            - $ref: '#/components/schemas/UserSummary'
+            - type: 'null'
         updated_at:
           type: string
           format: date-time
@@ -3171,6 +3201,14 @@ components:
       type: object
       minProperties: 1
       properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: |
+            Trimmed display name. ASCII control characters, including CR/LF
+            and tabs, are rejected; normal Unicode names are accepted. A
+            no-op name change writes no audit row.
         role:
           $ref: '#/components/schemas/UserRole'
         disabled:

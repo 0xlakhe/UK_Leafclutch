@@ -236,6 +236,57 @@ async def test_application_table_count_is_27(db) -> None:
     assert len(tables) == 27
 
 
+async def test_followup_indexes_and_existing_public_partial_indexes(db) -> None:
+    ordered_tables = (
+        "faqs",
+        "products",
+        "projects",
+        "proof_items",
+        "service_categories",
+        "services",
+    )
+    expected = {
+        "ix_media_live_created_at": (
+            "media",
+            "CREATE INDEX ix_media_live_created_at ON public.media "
+            "USING btree (created_at DESC, id DESC) "
+            "WHERE (deleted_at IS NULL)",
+        ),
+        "ix_enquiries_created_at": (
+            "enquiries",
+            "CREATE INDEX ix_enquiries_created_at ON public.enquiries "
+            "USING btree (created_at DESC, id DESC)",
+        ),
+    }
+    for table in ordered_tables:
+        expected[f"ix_{table}_live_order"] = (
+            table,
+            f"CREATE INDEX ix_{table}_live_order ON public.{table} "
+            "USING btree (published_sort_order, id) "
+            "WHERE (deleted_at IS NULL)",
+        )
+        expected[f"ix_{table}_published_order"] = (
+            table,
+            f"CREATE INDEX ix_{table}_published_order ON public.{table} "
+            "USING btree (published_sort_order) "
+            "WHERE ((published_version_id IS NOT NULL) "
+            "AND (deleted_at IS NULL))",
+        )
+
+    rows = (
+        await db.execute(
+            text(
+                "SELECT indexname, tablename, indexdef FROM pg_indexes "
+                "WHERE schemaname = 'public' "
+                "AND indexname = ANY(CAST(:names AS text[]))"
+            ),
+            {"names": list(expected)},
+        )
+    ).all()
+    actual = {name: (table, definition) for name, table, definition in rows}
+    assert actual == expected
+
+
 async def test_custom_auth_tables_are_removed(db) -> None:
     tables = set(await db.scalars(
         text("SELECT tablename FROM pg_tables WHERE schemaname = 'public'")

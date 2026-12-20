@@ -4,13 +4,19 @@ from __future__ import annotations
 
 import re
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_validator,
+)
 
 from app.core.contracts import UserSummary
-from app.core.validation import validate_display_name
+from app.core.validation import DisplayName
 
 EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
@@ -39,12 +45,20 @@ class UserPatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     role: Literal["Admin", "Editor"] | None = None
+    name: DisplayName | None = None
     disabled: bool | None = Field(default=None, strict=True)
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def reject_explicit_null_name(cls, value: Any) -> Any:
+        if value is None:
+            raise ValueError("Enter a name.")
+        return value
 
     @model_validator(mode="after")
     def require_a_change(self) -> "UserPatch":
-        if self.role is None and self.disabled is None:
-            raise ValueError("Provide role, disabled or both.")
+        if self.role is None and self.name is None and self.disabled is None:
+            raise ValueError("Provide name, role, disabled or a combination.")
         return self
 
 
@@ -79,7 +93,7 @@ class InviteCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     email: str = Field(max_length=320)
-    name: str = Field(min_length=1, max_length=200)
+    name: DisplayName
     role: Literal["Admin", "Editor"]
 
     @field_validator("email")
@@ -89,8 +103,3 @@ class InviteCreate(BaseModel):
         if not EMAIL_PATTERN.fullmatch(value):
             raise ValueError("Enter a valid email address.")
         return value
-
-    @field_validator("name")
-    @classmethod
-    def valid_name(cls, value: str) -> str:
-        return validate_display_name(value)

@@ -569,6 +569,8 @@ async def delete_media(
     )
     if media is None:
         raise APIError(404, "not_found")
+    if actor.role != "Admin" and media.uploader_user_id != actor.id:
+        raise APIError(403, "forbidden")
     if await media_is_referenced(session, media.id):
         raise APIError(409, "media_in_use")
 

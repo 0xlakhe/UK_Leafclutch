@@ -32,8 +32,8 @@ and PostgreSQL schema do not change under this decision.
    `approvals/policy.py`.
 3. **One Media lifecycle owner.** `media/lifecycle.py` owns presign, verified
    completion, visibility moves with compensation, soft delete, reconciliation
-   and repair. `media/policy.py` owns live public/private Media predicates,
-   database-guard error translation and shared Media resolution;
+   and repair. `app/db/media_rules.py` owns live public/private Media predicates,
+   live Media preconditions/loading and database-guard error translation;
    `media/references.py` is the single service-side reference map. Content,
    approvals and public reads consume those rules instead of copying them.
 4. **One published-read seam.** `public_site/published.py` owns
@@ -79,7 +79,7 @@ and PostgreSQL schema do not change under this decision.
 - `Backend/app/features/content/invariants.py`,
   `Backend/app/features/content/publication.py`
 - `Backend/app/features/media/lifecycle.py`,
-  `Backend/app/features/media/policy.py`,
+  `Backend/app/db/media_rules.py`,
   `Backend/app/features/media/references.py`
 - `Backend/app/features/public_site/published.py`
 - `Backend/docs/design.md` §6 and `Backend/docs/backend.md` §4, §9, §10

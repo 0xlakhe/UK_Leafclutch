@@ -200,6 +200,7 @@ class ContentItemSummary(AdminContentModel):
     draft_version_id: UUID | None = None
     published_version_id: UUID | None = None
     approval: ApprovalSummary | None = None
+    created_by: UserSummary | None = None
     updated_at: datetime
     updated_by: UserSummary | None = None
 

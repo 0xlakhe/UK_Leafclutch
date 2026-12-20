@@ -221,6 +221,43 @@ async def test_create_invite_accepts_a_normal_unicode_name(
     assert f"Hello {name}," in outbox.text_body
 
 
+async def test_create_invite_trims_before_length_bounds(
+    api, db_session, keypair
+) -> None:
+    private_key, _ = keypair
+    _, headers = await staff_headers(db_session, private_key)
+    max_name = "A" * 200
+
+    response = await api.client.post(
+        ADMIN,
+        headers=headers,
+        json={
+            "email": "padded@example.org",
+            "name": max_name + " ",
+            "role": "Editor",
+        },
+    )
+
+    assert response.status_code == 201, response.text
+    assert response.json()["name"] == max_name
+    row = await invite_row(db_session, UUID(response.json()["id"]))
+    assert row.name == max_name
+
+    for invalid_name in ("A" * 201, "A" * 201 + " ", "   "):
+        invalid = await api.client.post(
+            ADMIN,
+            headers=headers,
+            json={
+                "email": "invalid@example.org",
+                "name": invalid_name,
+                "role": "Editor",
+            },
+        )
+        assert invalid.status_code == 422, invalid_name
+        assert invalid.json()["error"]["code"] == "validation_error"
+        assert "name" in invalid.json()["error"]["fields"]
+
+
 async def test_invite_list_derives_the_contract_statuses(
     api, db_session, keypair
 ) -> None:

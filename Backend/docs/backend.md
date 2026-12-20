@@ -159,7 +159,9 @@ Roles live only in `public.users.role`. Hiding a button in the UI is not a permi
 | Submit an enquiry | Yes | Yes | Yes |
 | Read admin content and preview drafts | No | Yes | Yes |
 | Create or edit drafts, submit review, upload or replace media | No | Yes | Yes |
-| Publish, unpublish, rollback, delete content, reorder a collection | No | No | Yes |
+| Publish, unpublish, rollback content or reorder a collection | No | No | Yes |
+| Delete content | No | Own unreviewed drafts | Yes |
+| Delete media | No | Own unreferenced uploads | Yes |
 | Record or revoke client approvals, approve legal pages or products | No | No | Yes |
 | View or manage enquiries, notes, export, delete | No | No | Yes |
 | Invite, change, disable or re-enable users | No | No | Yes |
@@ -230,7 +232,7 @@ flowchart LR
     Review -->|publish: Admin and gate| Published[Published<br/>public pointer set]
     Published -->|unpublish: clone live into draft| Draft
     Published -->|rollback: republish older version| Published
-    Draft -->|soft delete: Admin| Deleted[Soft-deleted<br/>history retained]
+    Draft -->|soft delete: Admin or owning Editor| Deleted[Soft-deleted<br/>history retained]
     Published -->|unpublish, then soft delete| Deleted
 ```
 
@@ -252,7 +254,7 @@ The collection name is part of the path. Every version `data` object carries the
 | `products` | Slug | Create; soft delete | Yes | `approved_for_uk`, an approver and a timestamp on the exact version. Products are placeholder-only while no product is approved. |
 | `site-settings` | Singleton `site` | No create or delete | No | Published settings only. |
 
-Fixed collections are seeded identities: ten page sections (`hero`, `proof_figures`, `services`, `not_sure`, `featured_work`, `how_we_work`, `about`, `testimonials`, `faqs`, `contact`), four legal keys (`privacy`, `cookies`, `terms`, `accessibility`) and the `site` settings singleton. They cannot be created, deleted or reordered through the API. The seed migration creates identities only; it does not seed copy, services, projects or clients.
+Fixed collections are seeded identities: ten page sections (`hero`, `proof_figures`, `services`, `not_sure`, `featured_work`, `how_we_work`, `about`, `testimonials`, `faqs`, `contact`), four legal keys (`privacy`, `cookies`, `terms`, `accessibility`) and the `site` settings singleton. They cannot be created, deleted or reordered through the API. An Editor may soft-delete only their own unreviewed draft; an Admin may delete any unpublished non-fixed item, including one in review or created by someone else. The seed migration creates identities only; it does not seed copy, services, projects or clients.
 
 ### Approvals, expiry and evidence
 
@@ -270,7 +272,7 @@ Legal and product approval never mutates an existing version. The approve action
 
 ### Soft delete, ordering and retention
 
-- **Soft delete.** Editorial identities and media use `deleted_at`; public reads and admin lists exclude soft-deleted rows. Versions are retained. Legal and fixed page sections cannot be deleted through the API. Enquiries are the exception: Admin deletion is a hard delete.
+- **Soft delete.** Editorial identities and media use `deleted_at`; public reads and admin lists exclude soft-deleted rows. Versions are retained. Fixed, legal and singleton collections cannot be deleted through the API. An Editor may delete only an item they created while its `draft_state` is `draft` and `published_version_id` is null; another owner or a null creator returns `403 forbidden`, while fixed, published or `in_review` items return `409 invalid_state`. Admin may delete any unpublished non-fixed item. For media, Admin may delete any live unreferenced row, including one with a null or different uploader; Editor may delete only their own live unreferenced upload, with another or null uploader returning `403 forbidden` and referenced media staying live with `409 media_in_use`. Referenced categories keep returning `409 category_in_use`. Enquiries are the exception: Admin deletion is a hard delete.
 - **Ordering.** Ordered collections have `draft_sort_order` and `published_sort_order`. Reordering is an Admin action and updates the published order in one transaction; it is not a content version. Page sections use fixed `position` and cannot be reordered.
 - **Retention.** Retention is enforced by the daily job, not by a request.
 
@@ -302,7 +304,7 @@ The schema doc lists every table and rule. Read it before changing a query, a li
 - **Base path.** Business routes use `/api/v1`. `GET /health` and `GET /health/ready` sit outside the version prefix. The OpenAPI server URL is `/`.
 - **Format.** JSON only, UTF-8, `snake_case` fields. IDs are UUID strings. Timestamps are RFC 3339 UTC; dates are `YYYY-MM-DD`. Slugs are lowercase and hyphenated.
 - **Versioning.** Additive changes are preferred. Removing or renaming a field, changing a type or changing an auth requirement is breaking and needs a new version.
-- **Pagination.** Admin lists return `{ "items": [...], "next_cursor": "..." }`. The cursor is opaque, is passed back as `cursor`, and the default page size is 20 with a maximum of 100. Public arrays are bounded; featured projects are capped at six.
+- **Pagination.** Admin lists return `{ "items": [...], "next_cursor": "..." }`. The cursor is opaque, is passed back as `cursor`, and the default page size is 20 with a maximum of 100. Admin content lists use keyset paging in each collection's declared admin order: ordered collections by `(published_sort_order, id)`, `page-sections` by `(position, id)`, `legal-pages` by fixed rank (`privacy=0, cookies=1, terms=2, accessibility=3, else=4`) then `id`, and `site-settings` by `(settings_key, id)`. Invalid, tampered or wrong-order cursors return `422 validation_error` with `fields.cursor`. Other admin lists and content versions keep the newest-first `(created_at DESC, id DESC)` cursor. Public arrays are bounded; featured projects are capped at six.
 - **Concurrency.** A draft save sends `If-Match: "<draft_version_id>"` or `expected_version_id` in the body. The two must agree if both are present. A stale or missing match returns `409 version_conflict`. The header is the recommended form.
 - **Idempotency.** Phase 1 has no general `Idempotency-Key` store. Publish and approval are guarded by state and unique constraints. The enquiry form disables double-submit and the rate limiter is the backstop. Add an idempotency table only if duplicate enquiries become a real problem.
 - **Errors.** The shared envelope in section 3 applies to every route. `422 validation_error` includes all field errors together.
@@ -348,11 +350,11 @@ All paths and methods below exist in [`docs/openapi.yaml`](openapi.yaml). The ta
 
 | Method | Path | Auth or role | Purpose |
 |---|---|---|---|
-| GET | `/api/v1/admin/content/{collection}` | Editor/Admin | List content items with `status`, `q`, `category_id` and `kind` filters where the collection supports them. |
+| GET | `/api/v1/admin/content/{collection}` | Editor/Admin | List content items with `status`, `q`, `category_id` and `kind` filters where the collection supports them, using keyset pagination in the collection's declared admin order; invalid cursors return `422 validation_error` on `cursor`. |
 | POST | `/api/v1/admin/content/{collection}` | Editor/Admin | Create an identity and its first draft; rejected for fixed collections. |
 | POST | `/api/v1/admin/content/{collection}/order` | Admin | Set the published order for an ordered collection in one transaction. |
 | GET | `/api/v1/admin/content/{collection}/{id}` | Editor/Admin | Read an item with its draft, published version and version summary. |
-| DELETE | `/api/v1/admin/content/{collection}/{id}` | Admin | Soft-delete an item; fixed and legal collections refuse. |
+| DELETE | `/api/v1/admin/content/{collection}/{id}` | Editor/Admin | Admin soft-deletes any unpublished non-fixed item; Editor soft-deletes only their own unreviewed draft. Fixed, published or in-review items refuse with `409 invalid_state`; another owner or null creator refuses with `403 forbidden`. |
 | PUT | `/api/v1/admin/content/{collection}/{id}/draft` | Editor/Admin | Save a new immutable draft version; requires a matching `If-Match` or `expected_version_id`. |
 | POST | `/api/v1/admin/content/{collection}/{id}/submit` | Editor/Admin | Move the current draft to `in_review`; an empty draft is rejected. |
 | POST | `/api/v1/admin/content/{collection}/{id}/publish` | Admin | Validate the chosen version, apply its gate, swap the published pointer, audit and revalidate. |
@@ -380,7 +382,7 @@ All paths and methods below exist in [`docs/openapi.yaml`](openapi.yaml). The ta
 | GET | `/api/v1/admin/media` | Editor/Admin | List live media with `q` and `visibility` filters. |
 | GET | `/api/v1/admin/media/{id}` | Editor/Admin | Read one live media record; soft-deleted media is `404`. |
 | PATCH | `/api/v1/admin/media/{id}` | Editor/Admin | Change alt text, visibility and technical metadata; private evidence cannot become public. |
-| DELETE | `/api/v1/admin/media/{id}` | Admin | Soft-delete media; `409 media_in_use` when referenced. |
+| DELETE | `/api/v1/admin/media/{id}` | Editor/Admin | Admin soft-deletes any live unreferenced media; Editor only their own live unreferenced upload. Another or null uploader returns `403 forbidden`; referenced media returns `409 media_in_use`; missing or soft-deleted media returns `404 not_found`. |
 | GET | `/api/v1/admin/media/{id}/signed-url` | Editor/Admin | Return a short-lived signed URL for private media, or the public URL for public media. |
 
 #### Enquiries
@@ -404,7 +406,7 @@ All paths and methods below exist in [`docs/openapi.yaml`](openapi.yaml). The ta
 | POST | `/api/v1/admin/users/invites/{id}/resend` | Admin | Rotate the token for an unexpired invite, or replace an expired invite. |
 | DELETE | `/api/v1/admin/users/invites/{id}` | Admin | Revoke an unaccepted invite. |
 | GET | `/api/v1/admin/users/{id}` | Admin | Read one staff profile, role, disabled state, MFA enrolment and activity. |
-| PATCH | `/api/v1/admin/users/{id}` | Admin | Change `role` or `disabled`; applies the last-Admin guard and session revocation on disable. |
+| PATCH | `/api/v1/admin/users/{id}` | Admin | Change `name`, `role` or `disabled`, alone or together; applies the last-Admin guard to role/disabled and session revocation on disable. |
 | POST | `/api/v1/admin/users/{id}/password-reset` | Admin | Generate a Supabase recovery link, queue it through the outbox and audit it; the link is not returned. |
 | POST | `/api/v1/admin/users/{id}/mfa/reset` | Admin | Remove every TOTP factor and clear `mfa_enrolled_at`; the user enrols again at next sign-in. |
 
@@ -498,7 +500,7 @@ The verifier in `app/core/security.py` accepts only `ES256`. It checks the signa
 
 ### Profile, role and second factor
 
-After verification, FastAPI loads the profile by `sub`. The role comes only from `public.users.role`; it is never copied from `user_metadata` or any user-editable claim. A missing or disabled profile is `403 forbidden`. Every admin operation requires `aal2`; an `aal1` token gets `403 mfa_required`. Editors can create and edit drafts, submit review and preview; they cannot publish, unpublish, roll back, delete, reorder, approve, manage users or enquiries, or read audit.
+After verification, FastAPI loads the profile by `sub`. The role comes only from `public.users.role`; it is never copied from `user_metadata` or any user-editable claim. A missing or disabled profile is `403 forbidden`. Every admin operation requires `aal2`; an `aal1` token gets `403 mfa_required`. Editors can create and edit drafts, submit review, preview, soft-delete their own unreviewed drafts, and soft-delete their own unreferenced uploads. They cannot publish, unpublish, roll back, delete another owner's content, published/in-review content, another or null-uploader media, reorder, approve, manage users or enquiries, or read audit.
 
 ### The 12-hour idle boundary
 
@@ -526,6 +528,12 @@ Invites are app-managed for seven days. The database stores only a SHA-256 hash 
 - The application calls the function; the runtime role has only `EXECUTE` on it and no `auth` table privileges.
 - The last active Admin cannot be disabled, demoted or deleted. The service returns `409 last_admin`; the `protect_users` trigger is the final guard.
 - Staff profiles are never deleted. `ON DELETE RESTRICT` from `public.users` to `auth.users` also blocks deleting the identity underneath.
+
+### Display names
+
+- An Admin can change a staff member's `public.users.name` through `PATCH /api/v1/admin/users/{id}` alone or together with `role` and `disabled`. The name is trimmed, non-empty, at most 200 characters and rejects ASCII control characters; normal Unicode is accepted. The rule is shared with invite names through `app/core/validation.py`.
+- A no-op name writes no audit row. A changed name writes `user.name_change` with empty `changes` and no old or new name in `summary` or `changes`. Combined changes commit once and write separate deterministic audit rows for each changed field. The last-Admin guard applies only to `role` and `disabled`.
+- `public.users.name` is the application display profile only. `POST /auth/session` still never copies `name` from `user_metadata`, and no Supabase user-metadata update is made.
 
 ### Password reset and MFA reset
 
@@ -647,7 +655,7 @@ Hard delete removes the enquiry and cascades to notes and outbox rows. It audits
 
 Media is stored in Supabase Storage and recorded in one `media` row per object. Public site images live in `site-media`; private proof evidence lives in `proof-evidence`. The buckets are operator setup: set `file_size_limit`, `allowed_mime_types`, private-bucket policies and CORS before launch. The bucket limits are the backstop; the service checks them again on presign and completion.
 
-`app/features/media/lifecycle.py` owns the complete operations: presign, verified completion, visibility moves with compensation, soft delete, reconciliation and repair. `policy.py` owns the live public/private predicates, the live public Media check reused by content and public reads, the private-evidence check used by approvals, and database-guard error translation. `references.py` is the single service-side map of references to a Media row. Callers do not sequence bucket moves, compensation or repeated visibility rules themselves.
+`app/features/media/lifecycle.py` owns the complete operations: presign, verified completion, visibility moves with compensation, soft delete (Admin any live unreferenced media; Editor own unreferenced upload) with the ownership check before the reference map, reconciliation and repair. `app/db/media_rules.py` owns the live public/private Media predicates, live public Media checks reused by content and public reads, private-evidence and Media precondition checks used by approvals, public Media loading and database-guard error translation. `app/features/media/references.py` is the single service-side map of references to a Media row. Callers do not sequence bucket moves, compensation or repeated visibility rules themselves.
 
 ### Upload flow
 
@@ -686,11 +694,11 @@ Every editorial reference to media is guarded in the database. The `guard_media_
 
 Each collection declares its Media references once (`name`, payload/stored path, version column or child reference, guard table, reference query and whether live-public validation applies at draft time). `media/references.py` derives the service-side map from those declarations plus approval evidence; `content/invariants.py` consumes the same declarations for draft validation, `public_site/published.py` consumes them for hydration, and the contract test checks the declared guard tables against the migration triggers. Existing validation scope is explicit: Projects media, Proof item media and Product covers require live public Media at draft time; Services icons, Page-section media and Site settings social images stay referential/public-read-only.
 
-A media row referenced by an approval, a project version, a proof item, a service icon, a product cover, a page-section payload or the site SEO social image returns `409 media_in_use` and stays live. Private evidence referenced by an approval can never become public. Audit rows for media carry the id and visibility only, not the object key, filename or alt text.
+A media row referenced by an approval, a project version, a proof item, a service icon, a product cover, a page-section payload or the site SEO social image returns `409 media_in_use` and stays live. An Admin may delete any live unreferenced row, including one with a null or different uploader; an Editor may delete only their own live unreferenced upload, with another or null uploader returning `403 forbidden`. Soft delete leaves the Storage object untouched. Private evidence referenced by an approval can never become public. Audit rows for media carry the id and visibility only, not the object key, filename or alt text.
 
 ## 10. Admin content and publishing
 
-The admin API is a generic content workflow over a collection registry. The router and invariant module do not know each collection's payload shape; each adapter declares its payload model, identity/version mapping, list ordering, category and Media references, publication gate, guard metadata and review metadata. `content/workflow.py` owns the complete mutation transaction sequence, `content/queries.py` is the read interface, and `content/records.py` holds shared record helpers; no sibling module imports private helpers. `content/invariants.py` owns payload discriminator checks, category dependencies, live public Media checks, approval gates and reference blockers, so a new collection cannot inherit silent no-op validation rules. This is why one set of routes serves nine collections.
+The admin API is a generic content workflow over a collection registry. The router and invariant module do not know each collection's payload shape; each adapter declares its payload model, identity/version mapping, list order and keyset cursor key, category and Media references, publication gate, guard metadata and review metadata. `content/workflow.py` owns the complete mutation transaction sequence and uses the same declared order for order responses, `content/queries.py` is the read interface and builds list ORDER BY and keyset predicates from that declaration, and `content/records.py` holds shared record helpers; no sibling module imports private helpers. `content/invariants.py` owns payload discriminator checks, category dependencies, live public Media checks, approval gates and reference blockers, so a new collection cannot inherit silent no-op validation rules. This is why one set of routes serves nine collections.
 
 ### Lifecycle actions
 
@@ -703,7 +711,7 @@ The admin API is a generic content workflow over a collection registry. The rout
 | Unpublish | Admin | Clears the published pointer, clones the formerly live version into a new draft, audits and revalidates. |
 | Rollback | Admin | Republishes an older version of the same identity, subject to the same gate and approval rules. |
 | Order | Admin | Updates published order for an ordered collection in one transaction. |
-| Delete | Admin | Soft-deletes the identity; fixed and legal collections refuse. |
+| Delete | Admin; owning Editor for own unreviewed draft | Soft-deletes the identity and retains versions. Admin may delete any unpublished non-fixed item; Editor only their own `draft_state = draft` item with no published pointer. Fixed/published/in-review items return `409 invalid_state`; non-owner/null creator returns `403 forbidden`; referenced categories return `409 category_in_use`. |
 
 `page-sections` versions carry a payload validated by the section-key Pydantic union. The payload's `section_key` must match the identity; a mismatch is `422 validation_error`. Publishing revalidates the stored version, so an out-of-band invalid row cannot reach the published pointer and returns `409 invalid_state` with the pointer unchanged.
 
@@ -788,7 +796,7 @@ The stub is never applied to Supabase. The `9b7d2e4a6c1f` migration fails closed
 
 ### Migrations
 
-There are five revisions, in order:
+There are six revisions, in order:
 
 | Revision | Purpose |
 |---|---|
@@ -796,7 +804,8 @@ There are five revisions, in order:
 | `7231f6607c71` | Structural seeds: page sections, legal keys and the site-settings singleton. |
 | `9b7d2e4a6c1f` | Supabase Auth profile rewrite and the `auth.users` foreign key. |
 | `5f1c8a2d7b64` | Media-reference guard. |
-| `b4e7c2a9d1f5` | `public.revoke_user_sessions(uuid)` and the session-revocation path. Current head. |
+| `b4e7c2a9d1f5` | `public.revoke_user_sessions(uuid)` and the session-revocation path. |
+| `f849fbbed994` | Follow-up admin list indexes: media live created order, enquiry created order and six ordered live-order indexes. Current head. |
 
 Never edit an applied migration; add a new revision. Check reversibility and drift only against the local Docker database:
 
@@ -806,7 +815,7 @@ uv run alembic upgrade head
 uv run alembic check
 ```
 
-The repository `.env` may point at the development Supabase project. Keep local Alembic commands on the Docker database URL; the security review records why. The development Supabase project is at head `b4e7c2a9d1f5`; never run the development seed against staging or production.
+The repository `.env` may point at the development Supabase project. Keep local Alembic commands on the Docker database URL; the security review records why. The development Supabase project is at `b4e7c2a9d1f5`; the local-only `f849fbbed994` index revision has not been applied there. Never run the development seed against staging or production.
 
 ### Development demo seed
 
@@ -835,7 +844,7 @@ uv run mypy app
 uv run openapi-spec-validator docs/openapi.yaml
 ```
 
-The suite covers the OpenAPI contract, pointer ownership, immutable versions, approval gates, the last Admin, Supabase profile ownership, invite expiry, category dependencies, enquiry cascade, audit append-only and retention, seed keys and RLS, among other invariants. It uses the real local PostgreSQL database, not SQLite, and mocks Supabase, Turnstile, Resend and Sentry. The current count is 491 passing tests.
+The suite covers the OpenAPI and collection contracts, pointer ownership, immutable versions, approval gates, the last Admin, Supabase profile ownership, invite expiry, category and Media references, follow-up deletion ownership, indexes and keyset pagination, enquiry cascade, audit append-only and retention, seed keys and RLS, among other invariants. It uses the real local PostgreSQL database, not SQLite, and mocks Supabase, Turnstile, Resend and Sentry. The current count is 532 passing tests.
 
 CI is defined at [`../../.github/workflows/backend-ci.yml`](../../.github/workflows/backend-ci.yml). It runs Ruff, mypy, the OpenAPI validator, the local auth stub, migrations, `alembic check` and pytest against a PostgreSQL 16 service, then a gitleaks secret scan over the full history. CI does not prove anything about a deployed environment.
 
@@ -941,18 +950,18 @@ This is a code and database review, not a penetration test. The BFF is a placeho
 | 401 | `invalid_token` | Missing, malformed, wrongly issued or expired Supabase access token. |
 | 401 | `session_idle` | `last_seen_at` is absent or older than 12 hours. |
 | 401 | `unauthorized` | Bad BFF shared secret or another authentication failure without a more specific code. |
-| 403 | `forbidden` | Wrong role or a disabled user. |
+| 403 | `forbidden` | Wrong role, a disabled user, or a resource the caller does not own where ownership is required (content draft creator or media uploader). |
 | 403 | `mfa_required` | The caller has `aal1` but the operation requires `aal2`. |
 | 404 | `not_found` | Unknown id, unpublished public content, unknown invite token, or a resource the caller may not know exists. |
 | 409 | `version_conflict` | Stale draft write. |
-| 409 | `invalid_state` | Submit, publish, delete or reorder from a state that does not allow it. |
+| 409 | `invalid_state` | Submit, publish, delete or reorder from a state that does not allow it (including fixed, published or in-review deletion). |
 | 409 | `approval_required` | Project, proof, legal or product publication without an active approval. |
 | 409 | `approval_expired` | The approval has expired. |
 | 409 | `privacy_unavailable` | The enquiry form has no published privacy notice to record. |
 | 409 | `privacy_notice_changed` | The submitted privacy version is no longer current; reload it. |
 | 409 | `category_in_use` | Category unpublish or delete blocked by a service or project. |
 | 409 | `last_admin` | Disabling or demoting the last active Admin. |
-| 409 | `media_in_use` | Deleting or exposing media that is still referenced. |
+| 409 | `media_in_use` | Deleting or exposing media that is still referenced; the media row stays live. |
 | 409 | `email_conflict` | The verified JWT email already belongs to another staff profile. |
 | 410 | `not_found` | The invite has expired or was revoked. |
 | 422 | `validation_error` | Field validation failed; `fields` lists every error. |
@@ -987,7 +996,7 @@ The backend is complete, but the launch is not. The following are open and are n
 | Gap | Current state | What closes it |
 |---|---|---|
 | Production and staging environments | Not provisioned | Create the London projects, host, DNS, TLS, secrets and worker; run `docs/deployment.md` §10 and fill the evidence log. |
-| Development Supabase revision | At `5f1c8a2d7b64`; code head is `b4e7c2a9d1f5` | Apply `b4e7c2a9d1f5` to development before exercising the session-revocation/disable flow there. |
+| Development Supabase revision | At `b4e7c2a9d1f5`; code head is `f849fbbed994` | The session-revocation function and demo seed are applied. Apply the local-only `f849fbbed994` index revision before exercising index checks there. |
 | Production backups and restore | Not configured or tested | Enable daily backups or PITR, copy both Storage buckets, restore to staging and record the evidence. |
 | BFF and frontend | Placeholder | Build the Next.js BFF, public site and admin UI; complete the end-to-end auth, invite, reset, preview and publishing flows. |
 | Content and legal sign-off | Not supplied | Approve the landing copy, company details, four legal pages and consent wording; no placeholder claims. |

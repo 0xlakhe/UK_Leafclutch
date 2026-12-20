@@ -217,12 +217,10 @@ def test_admin_operations_declare_required_roles(spec: dict) -> None:
         ("/api/v1/admin/content/{collection}/{id}/unpublish", "post"),
         ("/api/v1/admin/content/{collection}/{id}/rollback", "post"),
         ("/api/v1/admin/content/{collection}/order", "post"),
-        ("/api/v1/admin/content/{collection}/{id}", "delete"),
         ("/api/v1/admin/legal-pages/{id}/approve", "post"),
         ("/api/v1/admin/products/{id}/approve", "post"),
         ("/api/v1/admin/approvals", "post"),
         ("/api/v1/admin/approvals/{id}/revoke", "post"),
-        ("/api/v1/admin/media/{id}", "delete"),
         ("/api/v1/admin/enquiries/{id}", "delete"),
         ("/api/v1/admin/enquiries/{id}", "patch"),
         ("/api/v1/admin/users", "get"),
@@ -242,13 +240,78 @@ def test_admin_operations_declare_required_roles(spec: dict) -> None:
     editor_allowed = [
         ("/api/v1/admin/content/{collection}", "get"),
         ("/api/v1/admin/content/{collection}", "post"),
+        ("/api/v1/admin/content/{collection}/{id}", "delete"),
         ("/api/v1/admin/content/{collection}/{id}/draft", "put"),
         ("/api/v1/admin/content/{collection}/{id}/submit", "post"),
+        ("/api/v1/admin/media/{id}", "delete"),
         ("/api/v1/admin/media/uploads", "post"),
         ("/api/v1/admin/preview/{collection}/{id}", "get"),
     ]
     for path, method in editor_allowed:
         assert spec["paths"][path][method]["x-required-role"] == "Editor/Admin", path
+
+
+def test_content_delete_contract(spec: dict) -> None:
+    operation = spec["paths"]["/api/v1/admin/content/{collection}/{id}"]["delete"]
+    assert operation["x-required-role"] == "Editor/Admin"
+    assert operation["x-requires-mfa"] is True
+    assert set(operation["responses"]) >= {"204", "401", "403", "404", "409"}
+    description = operation["description"]
+    for phrase in (
+        "created_by",
+        "draft_state",
+        "in_review",
+        "fixed",
+        "category_in_use",
+    ):
+        assert phrase in description, phrase
+
+    summary = spec["components"]["schemas"]["ContentItemSummary"]
+    created_by = summary["properties"]["created_by"]
+    assert created_by["oneOf"] == [
+        {"$ref": "#/components/schemas/UserSummary"},
+        {"type": "null"},
+    ]
+    assert "created_by" not in summary["required"]
+
+
+def test_cursor_parameter_describes_keyset_pagination(spec: dict) -> None:
+    cursor = spec["components"]["parameters"]["Cursor"]
+    assert cursor["name"] == "cursor"
+    assert cursor["in"] == "query"
+    assert cursor["schema"] == {"type": "string"}
+    description = cursor["description"]
+    for phrase in ("Opaque", "keyset cursor", "next_cursor", "not an offset"):
+        assert phrase in description, phrase
+
+
+def test_forbidden_response_describes_ownership_refusals(spec: dict) -> None:
+    description = spec["components"]["responses"]["Forbidden"]["description"]
+    for phrase in (
+        "Wrong role",
+        "disabled user",
+        "missing aal2",
+        "content draft creator",
+        "media uploader",
+    ):
+        assert phrase in description, phrase
+
+
+def test_media_delete_contract(spec: dict) -> None:
+    operation = spec["paths"]["/api/v1/admin/media/{id}"]["delete"]
+    assert operation["x-required-role"] == "Editor/Admin"
+    assert operation["x-requires-mfa"] is True
+    assert set(operation["responses"]) >= {"204", "401", "403", "404", "409"}
+    description = operation["description"]
+    for phrase in (
+        "Editor",
+        "Admin",
+        "uploader_user_id",
+        "403 forbidden",
+        "media_in_use",
+        "FOR SHARE",
+    ):
+        assert phrase in description, phrase
 
 
 def test_public_and_auth_operations_are_explicitly_anonymous(spec: dict) -> None:
@@ -537,10 +600,19 @@ def test_admin_user_lifecycle_contract(spec: dict) -> None:
 
     patch = spec["components"]["schemas"]["UserPatch"]
     assert patch["minProperties"] == 1
-    assert set(patch["properties"]) == {"role", "disabled"}
-    assert spec["paths"]["/api/v1/admin/users/{id}"]["patch"]["requestBody"][
-        "content"
-    ]["application/json"]["schema"]["$ref"] == "#/components/schemas/UserPatch"
+    assert set(patch["properties"]) == {"name", "role", "disabled"}
+    name_property = patch["properties"]["name"]
+    assert name_property["type"] == "string"
+    assert name_property["minLength"] == 1
+    assert name_property["maxLength"] == 200
+    assert "control characters" in name_property["description"].lower()
+    patch_operation = spec["paths"]["/api/v1/admin/users/{id}"]["patch"]
+    assert "name" in patch_operation["summary"].lower()
+    assert "user.name_change" in patch_operation["description"]
+    assert "metadata" in patch_operation["description"].lower()
+    assert patch_operation["requestBody"]["content"]["application/json"]["schema"][
+        "$ref"
+    ] == "#/components/schemas/UserPatch"
 
     invite_create = spec["paths"]["/api/v1/admin/users/invites"]["post"]
     assert invite_create["responses"]["201"]["content"]["application/json"][
@@ -813,7 +885,7 @@ def test_media_contract_covers_upload_visibility_and_signed_urls(spec: dict) -> 
     delete = spec["paths"]["/api/v1/admin/media/{id}"]["delete"]
     assert listed["x-required-role"] == "Editor/Admin"
     assert detail["x-required-role"] == "Editor/Admin"
-    assert delete["x-required-role"] == "Admin"
+    assert delete["x-required-role"] == "Editor/Admin"
     assert delete["x-requires-mfa"] is True
     assert "409" in delete["responses"]
     query_names = {

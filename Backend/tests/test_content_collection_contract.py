@@ -3,11 +3,23 @@ from __future__ import annotations
 import importlib.util
 from pathlib import Path
 
-from app.features.content.collections.base import CollectionRules
+from app.db.models import (
+    FAQ,
+    FAQVersion,
+    LegalPage,
+    PageSection,
+    SiteSettings,
+)
+from app.features.content.collections.base import (
+    BaseAdapter,
+    CollectionRules,
+    ListOrder,
+)
 from app.features.content.collections.registry import (
     all_collection_adapters,
     reviewed_collection_specs,
 )
+from app.features.content.schemas import FaqData
 
 
 def test_every_content_collection_declares_facts_and_rules() -> None:
@@ -87,6 +99,75 @@ def test_every_content_collection_declares_facts_and_rules() -> None:
     assert specs["services"].title_column == "title"
     assert specs["services"].fallback_column == "slug"
     assert specs["proof-items"].title_kind == "proof_kind"
+
+
+def test_collection_list_orders_are_declared_on_the_adapter_seam() -> None:
+    by_name = {adapter.name: adapter for adapter in all_collection_adapters()}
+    for adapter in by_name.values():
+        order = adapter.list_order
+        assert isinstance(order, ListOrder)
+        assert order.name == adapter.name
+        assert len(order.order_by) == len(order.expressions) + 1
+        assert order.order_by[-1] is adapter.identity_model.id
+
+    for name in (
+        "faqs",
+        "products",
+        "projects",
+        "proof-items",
+        "service-categories",
+        "services",
+    ):
+        order = by_name[name].list_order
+        model = by_name[name].identity_model
+        assert len(order.expressions) == 1
+        assert order.expressions[0] is model.published_sort_order
+        assert order.value_types == (int,)
+
+    sections = by_name["page-sections"].list_order
+    assert sections.expressions[0] is PageSection.position
+    assert sections.value_types == (int,)
+    assert sections.row_values(
+        PageSection(section_key="hero", position=2)
+    ) == (2,)
+
+    legal = by_name["legal-pages"].list_order
+    assert legal.value_types == (int,)
+    for key, rank in (
+        ("privacy", 0),
+        ("cookies", 1),
+        ("terms", 2),
+        ("accessibility", 3),
+        ("other", 4),
+    ):
+        assert legal.row_values(LegalPage(page_key=key)) == (rank,)
+
+    settings = by_name["site-settings"].list_order
+    assert settings.expressions[0] is SiteSettings.settings_key
+    assert settings.value_types == (str,)
+    assert settings.row_values(
+        SiteSettings(settings_key="site")
+    ) == ("site",)
+
+    class UnorderedProbe(BaseAdapter):
+        name = "faqs"
+        entity_type = "faqs"
+        fixed = False
+        ordered = False
+        identity_model = FAQ
+        version_model = FAQVersion
+        version_identity_attr = "faq_id"
+        subject_attr = None
+        payload_model = FaqData
+        rules = CollectionRules()
+        review_queue = None
+
+    probe = UnorderedProbe().list_order
+    assert probe.expressions == ()
+    assert probe.value_types == ()
+    assert len(probe.order_by) == 1
+    assert probe.order_by[0] is FAQ.id
+    assert probe.row_values(object()) == ()
 
 
 def test_declared_media_references_match_database_guard_tables() -> None:

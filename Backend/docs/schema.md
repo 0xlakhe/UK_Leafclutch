@@ -178,6 +178,7 @@ erDiagram
 - PRIMARY KEY (id).
 - CHECK `ck_enquiries_status`: `status IN ('New', 'In progress', 'Closed')`.
 - INDEX `ix_enquiries_consent_version_id` (enquiries.consent_notice_version_id).
+- INDEX `ix_enquiries_created_at` (enquiries.created_at DESC, enquiries.id DESC).
 - INDEX `ix_enquiries_email` (enquiries.email).
 - INDEX `ix_enquiries_service_id` (enquiries.service_id).
 - INDEX `ix_enquiries_status_created_at` (enquiries.status, created_at DESC).
@@ -240,6 +241,7 @@ erDiagram
 - FK `fk_faqs_draft_version_identity` (id, draft_version_id) → (faq_versions.faq_id, faq_versions.id), ON DELETE RESTRICT.
 - FK `fk_faqs_published_version_identity` (id, published_version_id) → (faq_versions.faq_id, faq_versions.id), ON DELETE RESTRICT.
 - INDEX `ix_faqs_draft_version_id` (faqs.draft_version_id).
+- INDEX `ix_faqs_live_order` (faqs.published_sort_order, faqs.id); WHERE `deleted_at IS NULL`.
 - INDEX `ix_faqs_published_order` (faqs.published_sort_order); WHERE `published_version_id IS NOT NULL AND deleted_at IS NULL`.
 - INDEX `ix_faqs_published_version_id` (faqs.published_version_id).
 
@@ -350,6 +352,7 @@ erDiagram
 - PRIMARY KEY (id).
 - CHECK `ck_media_visibility`: `visibility IN ('public', 'private')`.
 - UNIQUE `uq_media_bucket_key` (bucket, object_key).
+- INDEX `ix_media_live_created_at` (media.created_at DESC, media.id DESC); WHERE `deleted_at IS NULL`.
 - INDEX `ix_media_uploader_user_id` (media.uploader_user_id).
 
 #### `page_section_versions`
@@ -452,6 +455,7 @@ erDiagram
 - FK `auto-named` (created_by_user_id) → (users.id), ON DELETE RESTRICT.
 - PRIMARY KEY (id).
 - INDEX `ix_products_draft_version_id` (products.draft_version_id).
+- INDEX `ix_products_live_order` (products.published_sort_order, products.id); WHERE `deleted_at IS NULL`.
 - INDEX `ix_products_published_order` (products.published_sort_order); WHERE `published_version_id IS NOT NULL AND deleted_at IS NULL`.
 - INDEX `ix_products_published_version_id` (products.published_version_id).
 - INDEX `uq_products_live_slug` (products.slug); UNIQUE; WHERE `deleted_at IS NULL`.
@@ -524,6 +528,7 @@ erDiagram
 - FK `fk_projects_published_version_identity` (id, published_version_id) → (project_versions.project_id, project_versions.id), ON DELETE RESTRICT.
 - CHECK `ck_projects_draft_state`: `draft_state IN ('draft', 'in_review')`.
 - INDEX `ix_projects_draft_version_id` (projects.draft_version_id).
+- INDEX `ix_projects_live_order` (projects.published_sort_order, projects.id); WHERE `deleted_at IS NULL`.
 - INDEX `ix_projects_published_order` (projects.published_sort_order); WHERE `published_version_id IS NOT NULL AND deleted_at IS NULL`.
 - INDEX `ix_projects_published_version_id` (projects.published_version_id).
 - INDEX `uq_projects_live_slug` (projects.slug); UNIQUE; WHERE `deleted_at IS NULL`.
@@ -575,6 +580,7 @@ erDiagram
 - CHECK `ck_proof_items_sort_orders`: `draft_sort_order >= 0 AND published_sort_order >= 0`.
 - CHECK `ck_proof_items_kind`: `kind IN ('figure', 'testimonial', 'logo')`.
 - INDEX `ix_proof_items_draft_version_id` (proof_items.draft_version_id).
+- INDEX `ix_proof_items_live_order` (proof_items.published_sort_order, proof_items.id); WHERE `deleted_at IS NULL`.
 - INDEX `ix_proof_items_published_order` (proof_items.published_sort_order); WHERE `published_version_id IS NOT NULL AND deleted_at IS NULL`.
 - INDEX `ix_proof_items_published_version_id` (proof_items.published_version_id).
 
@@ -603,6 +609,7 @@ erDiagram
 - FK `auto-named` (updated_by_user_id) → (users.id), ON DELETE RESTRICT.
 - FK `auto-named` (created_by_user_id) → (users.id), ON DELETE RESTRICT.
 - INDEX `ix_service_categories_draft_version_id` (service_categories.draft_version_id).
+- INDEX `ix_service_categories_live_order` (service_categories.published_sort_order, service_categories.id); WHERE `deleted_at IS NULL`.
 - INDEX `ix_service_categories_published_order` (service_categories.published_sort_order); WHERE `published_version_id IS NOT NULL AND deleted_at IS NULL`.
 - INDEX `ix_service_categories_published_version_id` (service_categories.published_version_id).
 - INDEX `uq_service_categories_live_slug` (service_categories.slug); UNIQUE; WHERE `deleted_at IS NULL`.
@@ -676,6 +683,7 @@ erDiagram
 - CHECK `ck_services_sort_orders`: `draft_sort_order >= 0 AND published_sort_order >= 0`.
 - FK `auto-named` (updated_by_user_id) → (users.id), ON DELETE RESTRICT.
 - INDEX `ix_services_draft_version_id` (services.draft_version_id).
+- INDEX `ix_services_live_order` (services.published_sort_order, services.id); WHERE `deleted_at IS NULL`.
 - INDEX `ix_services_published_order` (services.published_sort_order); WHERE `published_version_id IS NOT NULL AND deleted_at IS NULL`.
 - INDEX `ix_services_published_version_id` (services.published_version_id).
 - INDEX `uq_services_live_slug` (services.slug); UNIQUE; WHERE `deleted_at IS NULL`.
@@ -772,7 +780,7 @@ The nine editorial entities are `page_sections`, `services`, `service_categories
 - **Publish:** the service authorises an Admin, validates the complete payload with Pydantic, performs the relevant workflow checks, and swaps `published_version_id`. Public order is copied or assigned to `published_sort_order` in the same transaction. The version itself is not mutated. Legal/product approval of an existing draft first inserts a new version cloned from that draft with the approval fields populated, points the draft at that new version, and then publishes it; approval never edits an immutable draft.
 - **Unpublish:** clear the published pointer and insert a new draft version cloned from the formerly live version. Point `draft_version_id` at that clone and set `draft_state = 'draft'`. This preserves the live version in history.
 - **Rollback:** republish an older version of the same identity. Project/proof rollback requires an approval that is active at rollback time; legal and product gates apply again through the same trigger.
-- **Delete:** Admin actions set `deleted_at` on identities and media. The public contract excludes them. Versions are retained and cannot be updated or deleted. Users are disabled, never deleted. Enquiries are the exception: Admin deletion is a hard delete.
+- **Delete:** Admin actions set `deleted_at` on content identities and media. An Editor may also set `deleted_at` on a content identity they created while `draft_state = 'draft'` and `published_version_id IS NULL`, and on a media row whose `uploader_user_id` matches the caller while unreferenced; the service enforces the ownership and state rules, while fixed/published/in-review, category-reference and media-reference guards remain. The public contract excludes soft-deleted rows. Versions are retained and cannot be updated or deleted. Users are disabled, never deleted. Enquiries are the exception: Admin deletion is a hard delete.
 - **Last changed:** the service sets `updated_by_user_id` and `updated_at` on every identity mutation and `created_by_user_id` on each version. Nullable actor columns permit migrations and system jobs, not anonymous Admin edits.
 
 The two composite foreign keys per identity enforce that a draft or published pointer identifies a version belonging to that same identity. Version and project-media rows have mutation-blocking triggers. A collection-level **Publish order** operation locks the affected identities and updates their published sort values in one transaction; it is deliberately not an independent content version.
@@ -808,7 +816,7 @@ Retries are idempotent: an existing destination copy is accepted as already copi
 
 The operational repair is `uv run python -m scripts.reconcile_media_storage [--media-id <uuid>]`. It treats the row as authoritative: it removes an object from the wrong bucket (including a leaked public copy of private media), restores an object that exists only in the wrong bucket, and reports `missing` with exit code 1 when neither bucket has it. It never writes the database and prints media ids and outcomes only. Run it after a `503` on a visibility change, a process crash or a Storage incident; a missing object must first be restored from the storage backup.
 
-Every editorial reference to media takes a `FOR SHARE` row lock in the `guard_media_reference` `BEFORE INSERT` trigger and rejects a soft-deleted row: `project_media.media_id`, `proof_item_versions.media_id`, `service_versions.icon_media_id`, `product_versions.cover_media_id`, `page_section_versions.payload->>'media_id'` and `site_setting_versions.seo_defaults->>'default_social_image_media_id'`. Media soft deletion selects the row `FOR UPDATE` before checking references, so a deletion and a concurrent version insert serialise: an insert that waits sees the committed `deleted_at` and fails; a deletion that waits sees the committed reference. Approval evidence keeps its separate `guard_approval_evidence` and `guard_evidence_media` triggers. The service reference check remains for a friendly `409 media_in_use`; the trigger is the final guard.
+Every editorial reference to media takes a `FOR SHARE` row lock in the `guard_media_reference` `BEFORE INSERT` trigger and rejects a soft-deleted row: `project_media.media_id`, `proof_item_versions.media_id`, `service_versions.icon_media_id`, `product_versions.cover_media_id`, `page_section_versions.payload->>'media_id'` and `site_setting_versions.seo_defaults->>'default_social_image_media_id'`. Media soft deletion selects the row `FOR UPDATE`, checks Editor uploader ownership (another or null uploader returns `403 forbidden`; Admin may delete any live row) and then checks references, so a deletion and a concurrent version insert serialise: an insert that waits sees the committed `deleted_at` and fails; a deletion that waits sees the committed reference. Approval evidence keeps its separate `guard_approval_evidence` and `guard_evidence_media` triggers. The service reference check remains for a friendly `409 media_in_use`; the trigger is the final guard.
 
 ### Categories
 
@@ -820,7 +828,7 @@ Supabase Auth is the identity provider (ADR 0007). It owns `auth.users`, passwor
 
 FastAPI verifies the Supabase access token against JWKS: ES256, issuer `https://<ref>.supabase.co/auth/v1`, audience `authenticated`, and expiry. It then loads `public.users` by `sub`, rejects a missing or disabled profile, and requires `aal2` for every admin operation. Roles live only in `public.users.role`; `user_metadata` is never trusted.
 
-The profile is created with the Supabase user id on first-Admin bootstrap or invite acceptance. Acceptance calls the Supabase Admin API `POST /admin/users` with `email_confirm: true`, inserts the profile with the invite's name and role, and marks the invite accepted in one application workflow. Public sign-ups are disabled in Supabase. `POST /auth/session` treats the verified JWT email as authoritative and updates `public.users.email` when it differs; `name` and role are never copied from `user_metadata`. If another profile owns the email, the unique constraint returns `409 email_conflict` and the profile is unchanged.
+The profile is created with the Supabase user id on first-Admin bootstrap or invite acceptance. Acceptance calls the Supabase Admin API `POST /admin/users` with `email_confirm: true`, inserts the profile with the invite's name and role, and marks the invite accepted in one application workflow. Public sign-ups are disabled in Supabase. An Admin may change `public.users.name` through `PATCH /api/v1/admin/users/{id}`; the shared display-name rule trims it, requires 1–200 characters and rejects ASCII control characters, and the change writes a metadata-only `user.name_change` audit row without the old or new name. `POST /auth/session` treats the verified JWT email as authoritative and updates `public.users.email` when it differs; `name` and role are never copied from `user_metadata`. If another profile owns the email, the unique constraint returns `409 email_conflict` and the profile is unchanged.
 
 Sessions: the Supabase session settings are recorded in `docs/deployment.md`. Because Supabase evaluates inactivity at refresh, and the timebox is effective at refresh plus up to one JWT lifetime, FastAPI also enforces a hard boundary: an authenticated request whose `users.last_seen_at` is absent or older than 12 hours returns `401 session_idle`. Authenticated requests update `last_seen_at`; `/auth/session` initialises it on first sign-in. Disabling a profile sets `disabled_at`, bans the Supabase user and calls `public.revoke_user_sessions(uuid)`, which deletes that user's `auth.sessions` rows as the migration role and returns the count; there is no admin sign-out-all endpoint, so this function-backed session revocation is the mechanism.
 
@@ -891,7 +899,7 @@ There are no seed versions or public copy, service categories, services, project
 | Session revocation                 | `public.revoke_user_sessions(uuid)` `SECURITY DEFINER` with pinned `search_path`; `EXECUTE` only for `leafclutch_api`, no `auth` grants | Disable flow calls the function; role script fails closed on missing execute or any `auth` table privilege                                                     |
 | Category dependencies              | Unpublish, soft-delete and hard-delete triggers plus FKs                                                                                            | Surface conflicts and order operations correctly                                                                                                                 |
 | Ordering                           | Non-negative draft/published sort columns and indexes                                                                                               | Admin reorder and collection Publish order transaction                                                                                                           |
-| Fixed sections/legal keys          | Key checks, uniqueness and seed                                                                                                                     | Reject add/remove/reorder/delete Admin commands                                                                                                                  |
+| Fixed sections/legal keys          | Key checks, uniqueness and seed                                                                                                                     | Reject add/remove/reorder/delete commands for either role                                                                                                        |
 | Settings singleton                 | `settings_key = 'site'` check and unique constraint                                                                                               | Use the singleton for all repeated legal details                                                                                                                 |
 | JSONB                              | Object/array checks and discriminator match triggers                                                                                                | Full Pydantic discriminated-union validation before save/publish                                                                                                 |
 | Audit                              | Append-only trigger with narrowly scoped 12-month retention exception                                                                               | Write-time and read-time prohibited-content filter, actor capture and 12-month retention job implemented                                                         |
@@ -904,7 +912,7 @@ There are no seed versions or public copy, service categories, services, project
 
 Use a Supabase project in London (`eu-west-2`) with Storage in the same region. Keep the Supabase Data API disabled for these tables and do not expose the secret key to a browser. Run Alembic with the Supabase `postgres`/migration role through `MIGRATION_DATABASE_URL`; the running API, email worker and retention job use the dedicated `leafclutch_api` login role through `DATABASE_URL`. The migration conditionally creates local `anon` and `authenticated` NOLOGIN roles only when absent, enables RLS on all 27 application tables and creates no policies for them.
 
-There are five revisions: `0e53351bd321` (schema and guards), `7231f6607c71` (structural seeds), `9b7d2e4a6c1f` (Supabase Auth profiles), `5f1c8a2d7b64` (media-reference guard) and `b4e7c2a9d1f5` (session revocation function), currently at head. Supabase owns the `auth` schema. Revision `9b7d2e4a6c1f` drops `users.password_hash`, `users.totp_secret` and `users.totp_enabled_at`; adds `users.mfa_enrolled_at` and `users.last_seen_at`; adds `invites.name`; drops `sessions`, `password_reset_tokens`, `recovery_codes` and `login_attempts`; and adds `users.id → auth.users.id` with `ON DELETE RESTRICT`. It never creates or alters `auth.users`. Alembic autogenerate skips every object in the `auth` schema. Local Docker Postgres receives a documented `auth.users` stub from `docker/init/01-supabase-auth-stub.sql` (or `scripts/bootstrap_local_auth_stub.sh` on an existing volume); this stub is never applied to Supabase. The migration fails closed if a `public.users` row has no matching `auth.users` row, so existing custom-auth identities must be recreated in Supabase before upgrading.
+There are six revisions: `0e53351bd321` (schema and guards), `7231f6607c71` (structural seeds), `9b7d2e4a6c1f` (Supabase Auth profiles), `5f1c8a2d7b64` (media-reference guard), `b4e7c2a9d1f5` (session revocation function) and `f849fbbed994` (follow-up admin list indexes), currently at head. Supabase owns the `auth` schema. Revision `9b7d2e4a6c1f` drops `users.password_hash`, `users.totp_secret` and `users.totp_enabled_at`; adds `users.mfa_enrolled_at` and `users.last_seen_at`; adds `invites.name`; drops `sessions`, `password_reset_tokens`, `recovery_codes` and `login_attempts`; and adds `users.id → auth.users.id` with `ON DELETE RESTRICT`. It never creates or alters `auth.users`. Alembic autogenerate skips every object in the `auth` schema. Local Docker Postgres receives a documented `auth.users` stub from `docker/init/01-supabase-auth-stub.sql` (or `scripts/bootstrap_local_auth_stub.sh` on an existing volume); this stub is never applied to Supabase. The migration fails closed if a `public.users` row has no matching `auth.users` row, so existing custom-auth identities must be recreated in Supabase before upgrading.
 
 FastAPI needs DML for profile, content and enquiry writes, sequence use, and `EXECUTE` on `public.revoke_user_sessions(uuid)` when disabling a user. It has no `auth` schema or table grants and does not read `auth.users` or any other `auth` table; the function owns the `auth.sessions` delete as the migration role. The foreign-key check from `public.users` to `auth.users` runs in the database's internal RI triggers and needs no `SELECT` grant on `auth.users`.
 
@@ -938,7 +946,7 @@ The application role bypasses RLS because RLS is the anonymous-access backstop, 
 
 ## Validation
 
-The suite has 491 tests: 23 database invariant tests (including the 27-table count, RLS 27, profile FK and columns, invite expiry, last Admin, audit retention, project/proof approval gates and seeds), 3 payload-schema tests, 3 configuration tests, 1 health test, 2 readiness tests, 29 OpenAPI contract tests, 72 auth tests (12 auth audit, 4 auth contract, 12 invite lookup/acceptance, 14 session and idle rules, 19 ES256/JWKS verification and 11 mocked Admin API client), 50 admin staff lifecycle tests (24 user lifecycle, 18 invite administration, 8 credential and MFA reset), 5 session-revocation tests (function count and target isolation, `SECURITY DEFINER` with pinned `search_path`, `PUBLIC`/anon denial, runtime-role execute with auth-table denial, role-script contract), 22 public content tests (published-only reads, legal approval, cache headers, ETag/304, private-data boundaries and the public social image URL), 28 public enquiry tests (including the BFF visitor-IP boundary and 3 Turnstile classification regressions), 24 outbox worker and template tests (including 10 Turnstile adapter classification regressions), 11 admin enquiry tests (list/detail/notes/export/delete/retention), 63 media tests, 10 media-reference guard tests (including the two-connection delete/insert race), 27 page-section admin content tests, 18 admin collections tests (P4.3–P4.6), 6 product tests, 15 project, proof-item, approval and category-dependency tests, 9 admin audit read tests, 1 audit write-redaction test, 4 retention-worker tests, 7 Sentry observability and redaction tests, 7 request-logging tests, 12 storage-adapter tests and 6 development-seed tests (guard, determinism, idempotency and reset). The auth and admin tests use a locally generated ES256 keypair and force the local Docker database; they mock the Admin API, Turnstile, Resend and Sentry and never call Supabase, Cloudflare, Resend or Sentry. `uv run alembic check` compares metadata with the migrated database while skipping Supabase's `auth` schema. `uv run openapi-spec-validator docs/openapi.yaml` validates the contract.
+The suite has 532 tests against the real local PostgreSQL database, covering database invariants and schema guards (including the 27-table count, RLS, pointer ownership, immutable versions, approval gates, retention, seed keys and follow-up indexes), payload/configuration/health/readiness checks, OpenAPI and collection/workflow contracts, auth/session/JWT/invites, staff lifecycle including display-name editing, public content reads, public enquiries and outbox workers, admin content/collections/projects/proof/products/media (including B1/B4 own-deletion rules and P5 keyset pagination), dashboard and admin read tests, media-reference and storage checks, observability, request logging and the development seed. The auth and admin tests use a locally generated ES256 keypair and force the local Docker database; they mock the Admin API, Turnstile, Resend and Sentry and never call Supabase, Cloudflare, Resend or Sentry. `uv run alembic check` compares metadata with the migrated database while skipping Supabase's `auth` schema. `uv run openapi-spec-validator docs/openapi.yaml` validates the contract.
 
 ## Deferred
 
