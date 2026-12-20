@@ -123,7 +123,7 @@ The API is REST over JSON, versioned under `/api/v1`. FastAPI generates OpenAPI 
 | Auth | `GET /auth/invites/{token}`, `POST /auth/invites/accept`, `POST /auth/session`, `GET /auth/me`, `POST /auth/audit` | Invite acceptance creates the Supabase user; `POST /auth/session` registers a successful BFF sign-in and returns the profile; `POST /auth/audit` records BFF-only failures with `X-BFF-Secret`. Sign-in, TOTP, reset, logout and cookies are BFF/Supabase, not FastAPI. |
 | Public content | `GET /public/site`, `GET /public/landing`, `GET /public/legal/{key}` | Published only; the layout fetches `/public/site`, the page fetches landing or legal content. |
 | Public enquiries | `POST /public/enquiries` | Honeypot, Turnstile, rate limit, validation, commit, outbox. |
-| Admin content | `/admin/content/{collection}` and `/admin/content/{collection}/{id}` for sections, services, categories, projects, proof, FAQs, legal pages, products, settings; legal/product approve actions | List/read/create, new draft version, submit review, publish, unpublish, versions, rollback, soft delete. Collection names match the schema. |
+| Admin content | `/admin/content/{collection}` and `/admin/content/{collection}/{id}` for sections, services, categories, projects, proof, FAQs, legal pages, products, settings; legal/product approve actions | List/read/create, new draft version, submit review, publish, unpublish, versions, rollback, soft delete (Admin any unpublished non-fixed item; Editor own unreviewed draft). Collection names match the schema. |
 | Admin ordering | `POST /admin/content/{collection}/order` | Collection-level Publish order. |
 | Admin approvals | `GET/POST /admin/approvals`, `POST /admin/approvals/{id}/revoke` | Version-scoped client proof; private evidence. |
 | Admin media | `POST /admin/media/uploads`, `POST /admin/media`, `PATCH /admin/media/{id}`, signed URL | Presigned upload, alt text, visibility; private evidence never becomes public. |
@@ -162,7 +162,7 @@ Admin: `/admin/login`, `/admin/mfa`, `/admin/accept-invite`, `/admin/reset-passw
 - Supabase sign-in, TOTP challenge/enrolment, invite acceptance, password reset, account/MFA.
 - Dashboard: recent enquiries, drafts in review, approvals expiring.
 - Content lists with status, last changed by/when, filters and reorder.
-- Content editor: draft and published tabs, section-specific forms from the Pydantic payload contract, preview, save draft, submit review, publish/unpublish, version history and rollback, delete (Admin).
+- Content editor: draft and published tabs, section-specific forms from the Pydantic payload contract, preview, save draft, submit review, publish/unpublish, version history and rollback, delete (Admin any unpublished non-fixed item; Editor their own unreviewed draft).
 - Approvals: record, evidence upload, expiry and revoke.
 - Media library: upload, alt text required for public images, usage, private evidence.
 - Enquiries: list, filters, status, notes, first reply, export, hard delete.
@@ -170,7 +170,7 @@ Admin: `/admin/login`, `/admin/mfa`, `/admin/accept-invite`, `/admin/reset-passw
 - Settings: company, contact, hours, footer links, SEO defaults; draft and publish.
 - Audit: read-only.
 
-Every screen defines empty, loading, error, success and permission states. Editors see no publish/delete controls and the server rejects those actions anyway.
+Every screen defines empty, loading, error, success and permission states. Editors see no publish controls and no delete control for items they do not own or that are published/in review; the server rejects those actions anyway.
 
 ### 5.5 Design system
 

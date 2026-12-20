@@ -216,6 +216,21 @@ async def delete_content(
     item = await require_item(session, adapter, item_id, lock=True)
     if adapter.fixed:
         raise APIError(409, "invalid_state")
+    if actor.role != "Admin":
+        if item.published_version_id is not None:
+            raise APIError(
+                409,
+                "invalid_state",
+                message="Unpublish this item before deleting it.",
+            )
+        if item.draft_state != "draft":
+            raise APIError(
+                409,
+                "invalid_state",
+                message="Save a draft change before deleting an item in review.",
+            )
+        if item.created_by_user_id != actor.id:
+            raise APIError(403, "forbidden")
     await validate_delete(session, adapter, item)
     if item.published_version_id is not None:
         raise APIError(

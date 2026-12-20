@@ -38,7 +38,8 @@ We configure Supabase `password_min_length=12`; Supabase enforces the configured
 | Submit an enquiry                                        | Yes    | Yes    | Yes   |
 | Read admin content and preview drafts                    | No     | Yes    | Yes   |
 | Create/edit drafts, submit review, upload/replace media  | No     | Yes    | Yes   |
-| Publish, unpublish, rollback, delete content             | No     | No     | Yes   |
+| Publish, unpublish, rollback content                     | No     | No     | Yes   |
+| Delete content                                           | No     | Own unreviewed drafts | Yes |
 | Record or revoke approvals, edit legal/product approvals | No     | No     | Yes   |
 | View/manage enquiries, notes, export, delete             | No     | No     | Yes   |
 | Invite/change/disable users                              | No     | No     | Yes   |
@@ -78,11 +79,11 @@ All errors use one shape:
 | 401  | `invalid_token`          | Missing, malformed, wrongly issued or expired Supabase access token.                                           |
 | 401  | `session_idle`           | The profile's `last_seen_at` is absent or older than 12 hours.                                                 |
 | 401  | `unauthorized`           | Bad BFF shared secret or another authentication failure without a more specific code.                          |
-| 403  | `forbidden`              | Wrong role or a disabled user.                                                                                 |
+| 403  | `forbidden`              | Wrong role, a disabled user, or a resource the caller does not own where ownership is required.                |
 | 403  | `mfa_required`           | The caller has `aal1` but the admin operation requires `aal2`.                                                 |
 | 404  | `not_found`              | Unknown id, unpublished public content, unknown invite token, or a resource the caller may not know exists.     |
 | 409  | `version_conflict`       | Stale draft write.                                                                                             |
-| 409  | `invalid_state`          | Submit/publish/delete from a state that does not allow it.                                                     |
+| 409  | `invalid_state`          | Submit/publish/delete/reorder from a state that does not allow it (including fixed, published or in-review deletion). |
 | 409  | `approval_required`      | Project, proof, legal or product publication without an active approval.                                      |
 | 409  | `approval_expired`       | The approval has expired.                                                                                      |
 | 409  | `privacy_unavailable`    | The enquiry form has no published privacy notice to record.                                                    |
@@ -202,7 +203,7 @@ Rules:
 
 ### 4.5 Admin content
 
-All admin content routes require a session. Editors may read, create/edit drafts, submit review and preview. Admin-only actions are marked.
+All admin content routes require a session. Editors may read, create/edit drafts, submit review, preview and delete their own unreviewed drafts. Admin-only actions are marked.
 
 | Method | Path                                                      | Role         | Success                      | Notes                                                         |
 | ------ | --------------------------------------------------------- | ------------ | ---------------------------- | ------------------------------------------------------------- |
@@ -216,7 +217,7 @@ All admin content routes require a session. Editors may read, create/edit drafts
 | POST   | `/api/v1/admin/content/{collection}/{id}/rollback`              | Admin        | `200 ContentItemDetail`    | Republish an older version; validates and revalidates.        |
 | GET    | `/api/v1/admin/content/{collection}/{id}/versions`              | Editor/Admin | `200 {items, next_cursor}` | Version metadata, newest first.                               |
 | GET    | `/api/v1/admin/content/{collection}/{id}/versions/{version_id}` | Editor/Admin | `200 ContentVersion`       | Full immutable version.                                       |
-| DELETE | `/api/v1/admin/content/{collection}/{id}`                       | Admin        | `204`                      | Soft delete; unpublish first; fixed/legal pages refuse.        |
+| DELETE | `/api/v1/admin/content/{collection}/{id}`                       | Editor/Admin | `204`                      | Admin: any unpublished non-fixed item. Editor: own unreviewed draft only. Fixed, published or in-review items return `409 invalid_state`; another owner or null creator returns `403 forbidden`; referenced categories return `409 category_in_use`. |
 | POST   | `/api/v1/admin/content/{collection}/order`                      | Admin        | `200 {items}`              | Collection-level published order; fixed collections refuse.   |
 
 Generic item shape:
@@ -247,10 +248,13 @@ Generic item shape:
   },
   "published": null,
   "approval": null,
+  "created_by": {"id": "uuid", "name": "Staff name"},
   "updated_at": "2026-11-28T12:00:00Z",
   "updated_by": {"id": "uuid", "name": "Staff name"}
 }
 ```
+
+`created_by` is the identity creator resolved from `created_by_user_id`; it is `null` for seeded or legacy rows. It is distinct from the version authors on `draft.created_by` and `published.created_by`. An Editor may soft-delete only an item whose identity `created_by.id` matches the caller, with `published_version_id: null` and `draft_state: "draft"`. Another owner or a null creator returns `403 forbidden`; fixed collections, published items and items with `draft_state: "in_review"` return `409 invalid_state`; a category referenced by any service or project version returns `409 category_in_use`; missing or soft-deleted items return `404 not_found`. An Admin may delete any unpublished non-fixed item, including one in review or created by someone else. The database category and pointer guards remain the final backstop.
 
 `approval` is present for project and proof items: `{id, approved_by, approved_on, expires_on, revoked_at, active}`. It summarises the current draft version, or the published version when no draft exists; `active` uses the Europe/London civil-date rule. A version can have several historical approval rows but only one unrevoked record, so the summary prefers the unrevoked record. `published_at` is not a database column; the UI reads the published version’s creation time and the audit event for the publish moment.
 
@@ -284,7 +288,7 @@ Collection data fields (the version `data` object):
 | `products`           | `name`, `summary`, `description`, `cover_media_id`; approval fields are read-only and set by the approve action.                                     |
 | `site-settings`      | Company/contact/legal fields, `working_hours`, `footer_links`, `seo_defaults` as in `schema.md`.                                                     |
 
-Fixed collections (`page-sections`, `legal-pages`, `site-settings`) are seeded identities. `POST` is rejected by the create model with `422 validation_error`; `DELETE` and `/order` return `409 invalid_state`. `legal-pages` cannot be deleted because the four keys are legal obligations. `page-sections`, `services`, `service-categories`, `projects`, `proof-items`, `faqs`, `legal-pages`, `products` and `site-settings` are registered.
+Fixed collections (`page-sections`, `legal-pages`, `site-settings`) are seeded identities. `POST` is rejected by the create model with `422 validation_error`; `DELETE` and `/order` return `409 invalid_state` for both roles. `legal-pages` cannot be deleted because the four keys are legal obligations. `page-sections`, `services`, `service-categories`, `projects`, `proof-items`, `faqs`, `legal-pages`, `products` and `site-settings` are registered.
 
 `page-sections` and the P4.3–P4.6 collections are implemented. A page section's version `payload` uses the `SectionPayload` union: the ten fixed keys, strict fields and a payload `section_key` that must match the identity. Saving a draft validates the payload; publishing validates the stored version again, so an out-of-band invalid row cannot reach the published pointer. A payload whose key does not match the section is rejected with `422 validation_error`, and an invalid stored version at publish time returns `409 invalid_state` with the pointer unchanged.
 
@@ -296,7 +300,7 @@ Fixed collections (`page-sections`, `legal-pages`, `site-settings`) are seeded i
 
 `site-settings` is the seeded singleton with key `site`; it supports draft, publish, unpublish, rollback, versions and preview, but not create, delete or reorder. The public `/site` read reflects the published version only and returns `404` while the singleton is unpublished. `legal-pages` is the four fixed keys; its approval action is described in §4.6.
 
-Every draft, submit, publish, unpublish, rollback, order and delete mutation writes an audit row with version ids, version numbers and the item key or slug only. Editorial copy never reaches `summary` or `changes`.
+Every draft, submit, publish, unpublish, rollback, order and delete mutation writes an audit row with version ids, version numbers and the item key or slug only. Editorial copy never reaches `summary` or `changes`; delete keeps the version history and records the item key only.
 
 ### 4.6 Staff approval of legal pages and products
 

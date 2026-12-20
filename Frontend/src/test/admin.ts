@@ -72,6 +72,7 @@ export function itemSummary(
     draft_version_id: VERSION_ID,
     published_version_id: null,
     approval: null,
+    created_by: { id: TEST_ADMIN.id, name: TEST_ADMIN.name },
     updated_at: "2026-11-28T10:00:00Z",
     updated_by: { id: TEST_ADMIN.id, name: TEST_ADMIN.name },
     ...overrides,

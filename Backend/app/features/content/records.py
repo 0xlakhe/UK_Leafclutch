@@ -209,6 +209,7 @@ def item_summary(
         draft_version_id=item.draft_version_id,
         published_version_id=item.published_version_id,
         approval=approval,
+        created_by=users.get(item.created_by_user_id),
         updated_at=item.updated_at,
         updated_by=users.get(item.updated_by_user_id),
     )
@@ -222,9 +223,10 @@ async def item_summaries(
     users = await user_map(
         session,
         {
-            row.updated_by_user_id
+            user_id
             for row in rows
-            if row.updated_by_user_id is not None
+            for user_id in (row.created_by_user_id, row.updated_by_user_id)
+            if user_id is not None
         },
     )
     version_ids: set[UUID] = {
@@ -265,6 +267,7 @@ async def build_detail(
     user_ids = {
         value
         for value in (
+            item.created_by_user_id,
             item.updated_by_user_id,
             draft.created_by_user_id if draft is not None else None,
             published.created_by_user_id if published is not None else None,

@@ -94,6 +94,60 @@ export function canEditCollection(role: UserRole): boolean {
   return canRole(role, "edit");
 }
 
+export type ContentDeleteEligibility = {
+  canDelete: boolean;
+  refusal: string | null;
+};
+
+const FIXED_DELETE_REFUSAL = "Fixed collections cannot be deleted.";
+const PUBLISHED_DELETE_REFUSAL =
+  "Unpublish this item before deleting it. The API returns 409 invalid_state while a published pointer exists.";
+const IN_REVIEW_DELETE_REFUSAL =
+  "This draft is in review. Save a draft change to return it to draft before deleting it; the API returns 409 invalid_state while it is in review.";
+const OTHER_OWNER_DELETE_REFUSAL =
+  "Only the Editor who created this draft, or an Admin, can delete it. The API returns 403 forbidden.";
+const NULL_CREATOR_DELETE_REFUSAL =
+  "This item has no recorded creator. Only an Admin can delete it; the API returns 403 forbidden.";
+
+export function contentDeleteEligibility(
+  role: UserRole,
+  item: Pick<
+    ContentItemSummary,
+    "created_by" | "draft_state" | "published_version_id"
+  >,
+  profileId: string,
+  meta: Pick<CollectionMeta, "fixed" | "deleteRefusal">,
+): ContentDeleteEligibility {
+  if (meta.fixed) {
+    return {
+      canDelete: false,
+      refusal: meta.deleteRefusal ?? FIXED_DELETE_REFUSAL,
+    };
+  }
+
+  if (item.published_version_id != null) {
+    return { canDelete: false, refusal: PUBLISHED_DELETE_REFUSAL };
+  }
+
+  if (role === "Admin") {
+    return { canDelete: true, refusal: null };
+  }
+
+  if (item.draft_state !== "draft") {
+    return { canDelete: false, refusal: IN_REVIEW_DELETE_REFUSAL };
+  }
+
+  if (!item.created_by) {
+    return { canDelete: false, refusal: NULL_CREATOR_DELETE_REFUSAL };
+  }
+
+  if (item.created_by.id !== profileId) {
+    return { canDelete: false, refusal: OTHER_OWNER_DELETE_REFUSAL };
+  }
+
+  return { canDelete: true, refusal: null };
+}
+
 export function identityLabel(
   item: Pick<ContentItemSummary, "key" | "slug" | "kind" | "id">,
 ): string {

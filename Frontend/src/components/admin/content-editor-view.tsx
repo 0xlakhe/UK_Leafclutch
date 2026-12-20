@@ -7,6 +7,7 @@ import {
   canEditCollection,
   canRole,
   collectionMeta,
+  contentDeleteEligibility,
   identityLabel,
   statusLabel,
   type Collection,
@@ -328,14 +329,15 @@ export function ContentEditorView({
               {!canEdit ? (
                 <GateNotice tone="neutral">
                   Your role can read this draft. Saving and submitting require an
-                  Editor or Admin; publishing, unpublishing, rollback and delete
-                  require an Admin.
+                  Editor or Admin; publishing, unpublishing, rollback and legal
+                  or product approval require an Admin. Editors may delete only
+                  their own unreviewed drafts.
                 </GateNotice>
               ) : !isAdmin ? (
                 <GateNotice tone="neutral">
-                  Publishing, unpublishing, rollback, delete, legal approval and
-                  product approval require an Admin. Backend checks stay
-                  authoritative.
+                  Publishing, unpublishing, rollback, legal approval and product
+                  approval require an Admin. You can delete a draft you created
+                  while it is unreviewed. Backend checks stay authoritative.
                 </GateNotice>
               ) : null}
             </section>
@@ -530,7 +532,8 @@ export function ContentEditorView({
       <DeletePanel
         meta={meta}
         role={role}
-        published={Boolean(published)}
+        item={item}
+        profileId={profileId}
         action={deleteAction}
         reloadHref={reloadHref}
       />
@@ -664,22 +667,24 @@ function ApprovalPanel({
 function DeletePanel({
   meta,
   role,
-  published,
+  item,
+  profileId,
   action,
   reloadHref,
 }: {
   meta: ReturnType<typeof collectionMeta>;
   role: UserRole;
-  published: boolean;
+  item: ContentItemDetail;
+  profileId: string;
   action: AdminFormAction;
   reloadHref: string;
 }) {
-  const isAdmin = canRole(role, "publish");
-  const refusal = meta.fixed
-    ? meta.deleteRefusal
-    : published
-      ? "Unpublish this item before deleting it. The API returns 409 invalid_state while a published pointer exists."
-      : null;
+  const { canDelete, refusal } = contentDeleteEligibility(
+    role,
+    item,
+    profileId,
+    meta,
+  );
 
   return (
     <section
@@ -694,12 +699,12 @@ function DeletePanel({
           {refusal}
         </p>
       ) : null}
-      {!isAdmin ? (
+      {!canDelete ? (
         <p className="text-sm text-muted">
-          Soft delete requires an Admin. Hiding the control is not a security
-          boundary; FastAPI checks the role on every request.
+          Hiding the control is not a security boundary; FastAPI checks the
+          role, draft state and creator on every request.
         </p>
-      ) : refusal ? null : (
+      ) : (
         <AdminActionForm
           action={action}
           submitLabel="Delete item"
@@ -708,8 +713,10 @@ function DeletePanel({
           buttonClassName="!bg-red-700 !text-white hover:!bg-red-800"
         >
           <p className="text-sm text-muted">
-            Soft-deletes this identity and keeps its version history. Fixed
-            collections and published items are refused by the API.
+            Soft-deletes this identity and keeps its version history. Admins
+            may delete any unpublished non-fixed item; Editors may delete only
+            their own unreviewed draft. Fixed collections, published or
+            in-review items, and referenced categories are refused by the API.
           </p>
         </AdminActionForm>
       )}

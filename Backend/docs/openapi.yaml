@@ -485,14 +485,20 @@ paths:
           $ref: '#/components/responses/NotFound'
     delete:
       tags: [Admin content]
-      x-required-role: Admin
+      x-required-role: Editor/Admin
       x-requires-mfa: true
-      summary: Soft-delete an item
+      summary: Soft-delete an own draft or any unpublished item
       description: |
-        Soft-deletes an unpublished, non-fixed item. A published item must be
-        unpublished first; fixed collections return `409 invalid_state` and a
-        category still referenced by any service or project version returns
-        `409 category_in_use`.
+        Soft-deletes an unpublished, non-fixed item. An Admin may delete any
+        unpublished item, including one in review or created by someone else.
+        An Editor may delete only an item whose identity `created_by` matches
+        the caller (`created_by_user_id`), while `draft_state` is `draft` and
+        `published_version_id` is null. Another owner or a null creator returns
+        `403 forbidden`; fixed collections, published items and items with
+        `draft_state` `in_review` return `409 invalid_state`; a category still
+        referenced by any service or project version returns `409
+        category_in_use`; missing or soft-deleted items return
+        `404 not_found`.
       security:
         - bearerAuth: []
       responses:
@@ -2851,6 +2857,14 @@ components:
             version-scoped client approval.
           oneOf:
             - $ref: '#/components/schemas/ApprovalSummary'
+            - type: 'null'
+        created_by:
+          description: >-
+            Staff profile that created the identity, resolved from
+            created_by_user_id; null for seeded or legacy rows. Distinct from
+            the version authors on draft.created_by and published.created_by.
+          oneOf:
+            - $ref: '#/components/schemas/UserSummary'
             - type: 'null'
         updated_at:
           type: string

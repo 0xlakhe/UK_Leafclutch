@@ -159,7 +159,8 @@ Roles live only in `public.users.role`. Hiding a button in the UI is not a permi
 | Submit an enquiry | Yes | Yes | Yes |
 | Read admin content and preview drafts | No | Yes | Yes |
 | Create or edit drafts, submit review, upload or replace media | No | Yes | Yes |
-| Publish, unpublish, rollback, delete content, reorder a collection | No | No | Yes |
+| Publish, unpublish, rollback content or reorder a collection | No | No | Yes |
+| Delete content | No | Own unreviewed drafts | Yes |
 | Record or revoke client approvals, approve legal pages or products | No | No | Yes |
 | View or manage enquiries, notes, export, delete | No | No | Yes |
 | Invite, change, disable or re-enable users | No | No | Yes |
@@ -230,7 +231,7 @@ flowchart LR
     Review -->|publish: Admin and gate| Published[Published<br/>public pointer set]
     Published -->|unpublish: clone live into draft| Draft
     Published -->|rollback: republish older version| Published
-    Draft -->|soft delete: Admin| Deleted[Soft-deleted<br/>history retained]
+    Draft -->|soft delete: Admin or owning Editor| Deleted[Soft-deleted<br/>history retained]
     Published -->|unpublish, then soft delete| Deleted
 ```
 
@@ -252,7 +253,7 @@ The collection name is part of the path. Every version `data` object carries the
 | `products` | Slug | Create; soft delete | Yes | `approved_for_uk`, an approver and a timestamp on the exact version. Products are placeholder-only while no product is approved. |
 | `site-settings` | Singleton `site` | No create or delete | No | Published settings only. |
 
-Fixed collections are seeded identities: ten page sections (`hero`, `proof_figures`, `services`, `not_sure`, `featured_work`, `how_we_work`, `about`, `testimonials`, `faqs`, `contact`), four legal keys (`privacy`, `cookies`, `terms`, `accessibility`) and the `site` settings singleton. They cannot be created, deleted or reordered through the API. The seed migration creates identities only; it does not seed copy, services, projects or clients.
+Fixed collections are seeded identities: ten page sections (`hero`, `proof_figures`, `services`, `not_sure`, `featured_work`, `how_we_work`, `about`, `testimonials`, `faqs`, `contact`), four legal keys (`privacy`, `cookies`, `terms`, `accessibility`) and the `site` settings singleton. They cannot be created, deleted or reordered through the API. An Editor may soft-delete only their own unreviewed draft; an Admin may delete any unpublished non-fixed item, including one in review or created by someone else. The seed migration creates identities only; it does not seed copy, services, projects or clients.
 
 ### Approvals, expiry and evidence
 
@@ -270,7 +271,7 @@ Legal and product approval never mutates an existing version. The approve action
 
 ### Soft delete, ordering and retention
 
-- **Soft delete.** Editorial identities and media use `deleted_at`; public reads and admin lists exclude soft-deleted rows. Versions are retained. Legal and fixed page sections cannot be deleted through the API. Enquiries are the exception: Admin deletion is a hard delete.
+- **Soft delete.** Editorial identities and media use `deleted_at`; public reads and admin lists exclude soft-deleted rows. Versions are retained. Fixed, legal and singleton collections cannot be deleted through the API. An Editor may delete only an item they created while its `draft_state` is `draft` and `published_version_id` is null; another owner or a null creator returns `403 forbidden`, while fixed, published or `in_review` items return `409 invalid_state`. Admin may delete any unpublished non-fixed item. Referenced categories keep returning `409 category_in_use`. Enquiries are the exception: Admin deletion is a hard delete.
 - **Ordering.** Ordered collections have `draft_sort_order` and `published_sort_order`. Reordering is an Admin action and updates the published order in one transaction; it is not a content version. Page sections use fixed `position` and cannot be reordered.
 - **Retention.** Retention is enforced by the daily job, not by a request.
 
@@ -352,7 +353,7 @@ All paths and methods below exist in [`docs/openapi.yaml`](openapi.yaml). The ta
 | POST | `/api/v1/admin/content/{collection}` | Editor/Admin | Create an identity and its first draft; rejected for fixed collections. |
 | POST | `/api/v1/admin/content/{collection}/order` | Admin | Set the published order for an ordered collection in one transaction. |
 | GET | `/api/v1/admin/content/{collection}/{id}` | Editor/Admin | Read an item with its draft, published version and version summary. |
-| DELETE | `/api/v1/admin/content/{collection}/{id}` | Admin | Soft-delete an item; fixed and legal collections refuse. |
+| DELETE | `/api/v1/admin/content/{collection}/{id}` | Editor/Admin | Admin soft-deletes any unpublished non-fixed item; Editor soft-deletes only their own unreviewed draft. Fixed, published or in-review items refuse with `409 invalid_state`; another owner or null creator refuses with `403 forbidden`. |
 | PUT | `/api/v1/admin/content/{collection}/{id}/draft` | Editor/Admin | Save a new immutable draft version; requires a matching `If-Match` or `expected_version_id`. |
 | POST | `/api/v1/admin/content/{collection}/{id}/submit` | Editor/Admin | Move the current draft to `in_review`; an empty draft is rejected. |
 | POST | `/api/v1/admin/content/{collection}/{id}/publish` | Admin | Validate the chosen version, apply its gate, swap the published pointer, audit and revalidate. |
@@ -498,7 +499,7 @@ The verifier in `app/core/security.py` accepts only `ES256`. It checks the signa
 
 ### Profile, role and second factor
 
-After verification, FastAPI loads the profile by `sub`. The role comes only from `public.users.role`; it is never copied from `user_metadata` or any user-editable claim. A missing or disabled profile is `403 forbidden`. Every admin operation requires `aal2`; an `aal1` token gets `403 mfa_required`. Editors can create and edit drafts, submit review and preview; they cannot publish, unpublish, roll back, delete, reorder, approve, manage users or enquiries, or read audit.
+After verification, FastAPI loads the profile by `sub`. The role comes only from `public.users.role`; it is never copied from `user_metadata` or any user-editable claim. A missing or disabled profile is `403 forbidden`. Every admin operation requires `aal2`; an `aal1` token gets `403 mfa_required`. Editors can create and edit drafts, submit review, preview, and soft-delete their own unreviewed drafts. They cannot publish, unpublish, roll back, delete another owner's item or a published/in-review item, reorder, approve, manage users or enquiries, or read audit.
 
 ### The 12-hour idle boundary
 
@@ -709,7 +710,7 @@ The admin API is a generic content workflow over a collection registry. The rout
 | Unpublish | Admin | Clears the published pointer, clones the formerly live version into a new draft, audits and revalidates. |
 | Rollback | Admin | Republishes an older version of the same identity, subject to the same gate and approval rules. |
 | Order | Admin | Updates published order for an ordered collection in one transaction. |
-| Delete | Admin | Soft-deletes the identity; fixed and legal collections refuse. |
+| Delete | Admin; owning Editor for own unreviewed draft | Soft-deletes the identity and retains versions. Admin may delete any unpublished non-fixed item; Editor only their own `draft_state = draft` item with no published pointer. Fixed/published/in-review items return `409 invalid_state`; non-owner/null creator returns `403 forbidden`; referenced categories return `409 category_in_use`. |
 
 `page-sections` versions carry a payload validated by the section-key Pydantic union. The payload's `section_key` must match the identity; a mismatch is `422 validation_error`. Publishing revalidates the stored version, so an out-of-band invalid row cannot reach the published pointer and returns `409 invalid_state` with the pointer unchanged.
 
@@ -947,11 +948,11 @@ This is a code and database review, not a penetration test. The BFF is a placeho
 | 401 | `invalid_token` | Missing, malformed, wrongly issued or expired Supabase access token. |
 | 401 | `session_idle` | `last_seen_at` is absent or older than 12 hours. |
 | 401 | `unauthorized` | Bad BFF shared secret or another authentication failure without a more specific code. |
-| 403 | `forbidden` | Wrong role or a disabled user. |
+| 403 | `forbidden` | Wrong role, a disabled user, or a resource the caller does not own where ownership is required. |
 | 403 | `mfa_required` | The caller has `aal1` but the operation requires `aal2`. |
 | 404 | `not_found` | Unknown id, unpublished public content, unknown invite token, or a resource the caller may not know exists. |
 | 409 | `version_conflict` | Stale draft write. |
-| 409 | `invalid_state` | Submit, publish, delete or reorder from a state that does not allow it. |
+| 409 | `invalid_state` | Submit, publish, delete or reorder from a state that does not allow it (including fixed, published or in-review deletion). |
 | 409 | `approval_required` | Project, proof, legal or product publication without an active approval. |
 | 409 | `approval_expired` | The approval has expired. |
 | 409 | `privacy_unavailable` | The enquiry form has no published privacy notice to record. |

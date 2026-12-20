@@ -15,6 +15,7 @@ import type { Collection, ContentItemDetail } from "@/lib/admin/collections";
 import {
   OLD_VERSION_ID,
   TEST_ADMIN,
+  TEST_EDITOR,
   TEST_OTHER_ADMIN,
   VERSION_ID,
   itemDetail,
@@ -25,6 +26,8 @@ import { render, screen } from "@/test/react";
 
 const action: AdminFormAction = async () => ({ status: "idle" });
 
+const editorSummary = { id: TEST_EDITOR.id, name: TEST_EDITOR.name };
+
 function renderEditor({
   collection = "services",
   role = "Admin" as const,
@@ -32,7 +35,7 @@ function renderEditor({
   tab = "draft" as const,
   versions = [versionSummary()],
   versionDetail = null,
-  profileId = TEST_ADMIN.id,
+  profileId,
 }: {
   collection?: Collection;
   role?: "Admin" | "Editor";
@@ -46,7 +49,7 @@ function renderEditor({
     <ContentEditorView
       collection={collection}
       role={role}
-      profileId={profileId}
+      profileId={profileId ?? (role === "Admin" ? TEST_ADMIN.id : TEST_EDITOR.id)}
       item={item}
       versions={versions}
       versionDetail={versionDetail}
@@ -95,6 +98,115 @@ describe("content editor view", () => {
     expect(
       screen.getAllByRole("button", { name: "Rollback" }).length,
     ).toBeGreaterThan(0);
+  });
+
+  it("lets an Editor delete their own unreviewed draft", () => {
+    renderEditor({
+      role: "Editor",
+      profileId: TEST_EDITOR.id,
+      item: itemDetail({ created_by: editorSummary }),
+    });
+
+    expect(screen.getByRole("button", { name: "Delete item" })).toBeInTheDocument();
+    expect(screen.queryByText(/Soft delete requires an Admin/)).toBeNull();
+    expect(
+      screen.getByText(/Editors may delete only their own unreviewed draft/),
+    ).toBeInTheDocument();
+  });
+
+  it("refuses an Editor delete for another owner or a null creator", () => {
+    renderEditor({
+      role: "Editor",
+      profileId: TEST_EDITOR.id,
+      item: itemDetail({
+        created_by: { id: TEST_ADMIN.id, name: TEST_ADMIN.name },
+      }),
+    });
+
+    expect(screen.queryByRole("button", { name: "Delete item" })).toBeNull();
+    expect(
+      screen.getByText(/Only the Editor who created this draft/),
+    ).toBeInTheDocument();
+  });
+
+  it("explains the null creator refusal to an Editor", () => {
+    renderEditor({
+      role: "Editor",
+      profileId: TEST_EDITOR.id,
+      item: itemDetail({ created_by: null }),
+    });
+
+    expect(screen.queryByRole("button", { name: "Delete item" })).toBeNull();
+    expect(screen.getByText(/no recorded creator/)).toBeInTheDocument();
+    expect(screen.getByText(/Only an Admin can delete it/)).toBeInTheDocument();
+  });
+
+  it("refuses an Editor delete while the draft is in review", () => {
+    renderEditor({
+      role: "Editor",
+      profileId: TEST_EDITOR.id,
+      item: itemDetail({
+        created_by: editorSummary,
+        draft_state: "in_review",
+      }),
+    });
+
+    expect(screen.queryByRole("button", { name: "Delete item" })).toBeNull();
+    expect(screen.getByText(/This draft is in review/)).toBeInTheDocument();
+  });
+
+  it("refuses an Editor delete while the item is published", () => {
+    renderEditor({
+      role: "Editor",
+      profileId: TEST_EDITOR.id,
+      item: itemDetail({
+        created_by: editorSummary,
+        published_version_id: VERSION_ID,
+      }),
+    });
+
+    expect(screen.queryByRole("button", { name: "Delete item" })).toBeNull();
+    expect(
+      screen.getByText(/Unpublish this item before deleting it/),
+    ).toBeInTheDocument();
+  });
+
+  it("explains the fixed collection delete refusal to an Editor", () => {
+    renderEditor({
+      collection: "page-sections",
+      role: "Editor",
+      profileId: TEST_EDITOR.id,
+      item: itemDetail({
+        collection: "page-sections",
+        key: "hero",
+        slug: null,
+        created_by: editorSummary,
+        draft: version({
+          data: {
+            collection: "page-sections",
+            payload: { section_key: "hero", headline: "Hello" },
+          },
+        }),
+      }),
+    });
+
+    expect(
+      screen.getByText(/Page sections cannot be deleted/),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Delete item" })).toBeNull();
+  });
+
+  it("lets an Admin delete an in-review item created by an Editor", () => {
+    renderEditor({
+      role: "Admin",
+      profileId: TEST_ADMIN.id,
+      item: itemDetail({
+        created_by: editorSummary,
+        draft_state: "in_review",
+      }),
+    });
+
+    expect(screen.getByRole("button", { name: "Delete item" })).toBeInTheDocument();
   });
 
   it("explains a fixed collection delete refusal without a delete form", () => {

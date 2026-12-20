@@ -744,7 +744,7 @@ curl -s -o /dev/null -w '%{http_code}\n' "$API/api/v1/admin/users"   # 401
 Functional checks:
 
 - [ ] **[HUMAN]** BFF sign-in with TOTP reaches `aal2`; `GET /auth/me` returns the profile and a 12-hour idle boundary.
-- [ ] **[HUMAN]** Admin can list users, invites, enquiries, audit and media; Editor cannot publish, unpublish, roll back, delete or change roles.
+- [ ] **[HUMAN]** Admin can list users, invites, enquiries, audit and media; Editor cannot publish, unpublish, roll back, reorder, change roles, or delete another user's, published or in-review content. Editor can delete their own unreviewed draft.
 - [ ] **[HUMAN]** An `aal1` token calling an admin route returns `403 mfa_required`; an Editor calling an Admin-only route returns `403 forbidden`; a disabled user is rejected.
 - [ ] **[HUMAN]** Enquiry: submit through the real form with a test mailbox; confirm one `enquiries` row, one confirmation and one internal outbox row, both emails delivered, no message body in the internal alert or logs. Hard-delete the test enquiry and confirm notes/outbox cascade and the audit row.
 - [ ] **[HUMAN]** Enquiry rate limit: four submissions from one IP in 10 minutes; the fourth returns `429 rate_limited` with `Retry-After` (staging only; do not spam production).

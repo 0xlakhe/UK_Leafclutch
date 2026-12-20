@@ -217,7 +217,6 @@ def test_admin_operations_declare_required_roles(spec: dict) -> None:
         ("/api/v1/admin/content/{collection}/{id}/unpublish", "post"),
         ("/api/v1/admin/content/{collection}/{id}/rollback", "post"),
         ("/api/v1/admin/content/{collection}/order", "post"),
-        ("/api/v1/admin/content/{collection}/{id}", "delete"),
         ("/api/v1/admin/legal-pages/{id}/approve", "post"),
         ("/api/v1/admin/products/{id}/approve", "post"),
         ("/api/v1/admin/approvals", "post"),
@@ -242,6 +241,7 @@ def test_admin_operations_declare_required_roles(spec: dict) -> None:
     editor_allowed = [
         ("/api/v1/admin/content/{collection}", "get"),
         ("/api/v1/admin/content/{collection}", "post"),
+        ("/api/v1/admin/content/{collection}/{id}", "delete"),
         ("/api/v1/admin/content/{collection}/{id}/draft", "put"),
         ("/api/v1/admin/content/{collection}/{id}/submit", "post"),
         ("/api/v1/admin/media/uploads", "post"),
@@ -249,6 +249,30 @@ def test_admin_operations_declare_required_roles(spec: dict) -> None:
     ]
     for path, method in editor_allowed:
         assert spec["paths"][path][method]["x-required-role"] == "Editor/Admin", path
+
+
+def test_content_delete_contract(spec: dict) -> None:
+    operation = spec["paths"]["/api/v1/admin/content/{collection}/{id}"]["delete"]
+    assert operation["x-required-role"] == "Editor/Admin"
+    assert operation["x-requires-mfa"] is True
+    assert set(operation["responses"]) >= {"204", "401", "403", "404", "409"}
+    description = operation["description"]
+    for phrase in (
+        "created_by",
+        "draft_state",
+        "in_review",
+        "fixed",
+        "category_in_use",
+    ):
+        assert phrase in description, phrase
+
+    summary = spec["components"]["schemas"]["ContentItemSummary"]
+    created_by = summary["properties"]["created_by"]
+    assert created_by["oneOf"] == [
+        {"$ref": "#/components/schemas/UserSummary"},
+        {"type": "null"},
+    ]
+    assert "created_by" not in summary["required"]
 
 
 def test_public_and_auth_operations_are_explicitly_anonymous(spec: dict) -> None:

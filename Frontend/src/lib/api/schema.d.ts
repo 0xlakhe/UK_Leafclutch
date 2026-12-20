@@ -726,11 +726,17 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * Soft-delete an item
-         * @description Soft-deletes an unpublished, non-fixed item. A published item must be
-         *     unpublished first; fixed collections return `409 invalid_state` and a
-         *     category still referenced by any service or project version returns
-         *     `409 category_in_use`.
+         * Soft-delete an own draft or any unpublished item
+         * @description Soft-deletes an unpublished, non-fixed item. An Admin may delete any
+         *     unpublished item, including one in review or created by someone else.
+         *     An Editor may delete only an item whose identity `created_by` matches
+         *     the caller (`created_by_user_id`), while `draft_state` is `draft` and
+         *     `published_version_id` is null. Another owner or a null creator returns
+         *     `403 forbidden`; fixed collections, published items and items with
+         *     `draft_state` `in_review` return `409 invalid_state`; a category still
+         *     referenced by any service or project version returns `409
+         *     category_in_use`; missing or soft-deleted items return
+         *     `404 not_found`.
          */
         delete: {
             parameters: {
@@ -3068,6 +3074,8 @@ export interface components {
             published_version_id?: string | null;
             /** @description Current draft version's approval summary, or the published version's when no draft exists. Null for collections without version-scoped client approval. */
             approval?: components["schemas"]["ApprovalSummary"] | null;
+            /** @description Staff profile that created the identity, resolved from created_by_user_id; null for seeded or legacy rows. Distinct from the version authors on draft.created_by and published.created_by. */
+            created_by?: components["schemas"]["UserSummary"] | null;
             /** Format: date-time */
             updated_at: string;
             updated_by?: components["schemas"]["UserSummary"] | null;
