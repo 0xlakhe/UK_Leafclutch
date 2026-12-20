@@ -21,11 +21,11 @@ from uuid import UUID
 from sqlalchemy import delete, func, select, text, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.contracts import UserSummary
 from app.core.pagination import decode_cursor, encode_cursor
 from app.core.time import months_before, utc_now
 from app.db.models import AuditLog, User
 from app.features.audit.schemas import AuditEntry
-from app.features.users.schemas import UserSummary
 
 AUDIT_RETENTION_MONTHS = 12
 _REDACTED = "[Filtered]"

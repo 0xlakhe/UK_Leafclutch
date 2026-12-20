@@ -12,23 +12,25 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import APIError
 from app.core.pagination import decode_cursor, encode_cursor
-from app.db.models import Approval, Media, ProjectVersion, ProofItemVersion, User
+from app.db.media_rules import require_live_private_media
+from app.db.models import Approval, ProjectVersion, ProofItemVersion, User
 from app.features.approvals.policy import (
     PROJECT_SUBJECT,
     PROOF_SUBJECT,
+    active_approval_condition,
     approval_is_active,
     london_today,
 )
-from app.features.audit.service import record_audit
-from app.features.content.schemas import (
+from app.features.approvals.schemas import (
     Approval as ApprovalOut,
 )
-from app.features.content.schemas import (
+from app.features.approvals.schemas import (
     ApprovalCreate,
     ApprovalList,
     ApprovalStatus,
     ApprovalSummary,
 )
+from app.features.audit.service import record_audit
 
 
 def _approval_summary(
@@ -142,11 +144,7 @@ def _status_filter(query: Select, status: ApprovalStatus, today: date) -> Select
     if status == "revoked":
         return query.where(Approval.revoked_at.is_not(None))
     if status == "active":
-        return query.where(
-            Approval.revoked_at.is_(None),
-            Approval.approved_on <= today,
-            (Approval.expires_on.is_(None)) | (Approval.expires_on >= today),
-        )
+        return query.where(active_approval_condition(today))
     return query.where(
         Approval.revoked_at.is_(None),
         Approval.expires_on.is_not(None),
@@ -198,23 +196,13 @@ async def list_approvals(
 async def _require_evidence(
     session: AsyncSession, evidence_media_id: UUID
 ) -> None:
-    evidence = await session.scalar(
-        select(Media)
-        .where(Media.id == evidence_media_id)
-        .with_for_update()
+    await require_live_private_media(
+        session,
+        evidence_media_id,
+        field="evidence_media_id",
+        message="Choose live private evidence media.",
+        lock=True,
     )
-    if (
-        evidence is None
-        or evidence.deleted_at is not None
-        or evidence.visibility != "private"
-    ):
-        raise APIError(
-            422,
-            "validation_error",
-            fields={
-                "evidence_media_id": "Choose live private evidence media."
-            },
-        )
 
 
 async def create_approval(

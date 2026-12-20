@@ -36,7 +36,7 @@ from sqlalchemy import select
 from app.core.config import get_settings
 from app.db.models import Media
 from app.db.session import SessionLocal
-from app.features.media.reconcile import (
+from app.features.media.lifecycle import (
     REPAIR_MISSING,
     REPAIR_OTHER_COPY_REMOVED,
     REPAIR_RESTORED,

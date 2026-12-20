@@ -1,13 +1,4 @@
-"""Collection registry and adapter seam for admin content.
-
-One adapter binds a collection name to its identity/version tables and to the
-rules the generic workflow needs: identity and version serialization, payload
-validation, fixed/ordered behaviour and the list order. Each collection adds an
-adapter without changing the router or the publish workflow.
-
-The adapter is the only place that knows a collection's payload shape or its
-identity columns. The content workflow works through this seam.
-"""
+"""FAQs: ordered question and answer records."""
 
 from __future__ import annotations
 
@@ -17,34 +8,32 @@ from pydantic import ValidationError
 from sqlalchemy import Select, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models import (
-    FAQ,
-    FAQVersion,
-)
+from app.db.models import FAQ, FAQVersion
 from app.features.content.collections.base import (
     BaseAdapter,
+    CollectionRules,
+    ReviewQueueSpec,
     _invalid_stored,
     _needle,
-    _require_data,
 )
-from app.features.content.schemas import (
-    Collection,
-    FaqData,
-)
+from app.features.content.schemas import Collection, FaqData
 
 
 class FaqAdapter(BaseAdapter):
     name: Collection = "faqs"
     entity_type = "faqs"
+    fixed = False
     ordered = True
     identity_model = FAQ
     version_model = FAQVersion
     version_identity_attr = "faq_id"
-
-    def prepare_payload(self, identity: FAQ, data: Any) -> dict[str, Any]:
-        _require_data(data, FaqData, self.name)
-        assert isinstance(data, FaqData)
-        return data.model_dump(mode="json")
+    subject_attr = None
+    payload_model = FaqData
+    rules = CollectionRules()
+    review_queue = ReviewQueueSpec(
+        title_kind="version",
+        title_column="question",
+    )
 
     def build_identity(
         self, slug: str | None, actor_id: Any, kind: str | None = None

@@ -21,14 +21,14 @@ from app.core.pagination import (
     encode_offset_cursor,
 )
 from app.features.content.collections.base import CollectionAdapter
-from app.features.content.common import (
-    _build_detail,
-    _content_version,
-    _item_summaries,
-    _load_version,
-    _require_item,
-    _user_map,
-    _version_summary,
+from app.features.content.records import (
+    build_detail,
+    content_version,
+    item_summaries,
+    load_version,
+    require_item,
+    user_map,
+    version_summary,
 )
 from app.features.content.schemas import (
     ContentItemDetail,
@@ -74,7 +74,7 @@ async def list_content(
         else None
     )
     return ContentItemList(
-        items=await _item_summaries(session, adapter, rows),
+        items=await item_summaries(session, adapter, rows),
         next_cursor=next_cursor,
     )
 
@@ -82,8 +82,8 @@ async def list_content(
 async def get_content_detail(
     session: AsyncSession, adapter: CollectionAdapter, item_id: UUID
 ) -> ContentItemDetail:
-    item = await _require_item(session, adapter, item_id)
-    return await _build_detail(session, adapter, item)
+    item = await require_item(session, adapter, item_id)
+    return await build_detail(session, adapter, item)
 
 
 async def list_versions(
@@ -94,7 +94,7 @@ async def list_versions(
     cursor: str | None,
     limit: int,
 ) -> ContentVersionList:
-    item = await _require_item(session, adapter, item_id)
+    item = await require_item(session, adapter, item_id)
     model = adapter.version_model
     identity_column = getattr(model, adapter.version_identity_attr)
     query = select(model).where(identity_column == item.id)
@@ -109,7 +109,7 @@ async def list_versions(
     rows = list(await session.scalars(query.limit(limit + 1)))
     has_more = len(rows) > limit
     rows = rows[:limit]
-    users = await _user_map(
+    users = await user_map(
         session,
         {
             row.created_by_user_id
@@ -123,7 +123,7 @@ async def list_versions(
         else None
     )
     return ContentVersionList(
-        items=[_version_summary(row, users) for row in rows],
+        items=[version_summary(row, users) for row in rows],
         next_cursor=next_cursor,
     )
 
@@ -134,11 +134,11 @@ async def get_content_version(
     item_id: UUID,
     version_id: UUID,
 ) -> ContentVersion:
-    item = await _require_item(session, adapter, item_id)
-    version = await _load_version(session, adapter, item, version_id)
+    item = await require_item(session, adapter, item_id)
+    version = await load_version(session, adapter, item, version_id)
     users = set()
     if version.created_by_user_id is not None:
         users.add(version.created_by_user_id)
-    return await _content_version(
-        session, adapter, item, version, await _user_map(session, users)
+    return await content_version(
+        session, adapter, item, version, await user_map(session, users)
     )

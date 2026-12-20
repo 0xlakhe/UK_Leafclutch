@@ -6,21 +6,22 @@ import hashlib
 import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any
-from uuid import UUID
 
-from sqlalchemy import and_, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.errors import APIError
 from app.core.rate_limit import RateLimiter, denied_headers, rate_limit_headers
-from app.db.models import Enquiry, LegalPage, LegalPageVersion, Service, ServiceVersion
+from app.db.models import Enquiry
 from app.features.enquiries.schemas import EnquiryCreate, EnquiryCreated
 from app.features.enquiries.turnstile import TurnstileUnavailable, TurnstileVerifier
 from app.features.outbox.enqueue import enqueue_enquiry_emails
 from app.features.outbox.sender import OutboxConfigurationError
+from app.features.public_site.published import (
+    load_privacy_notice_version,
+    load_published_service_title,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -53,47 +54,6 @@ def _unavailable(reason: str) -> APIError:
 class SubmissionOutcome:
     created: EnquiryCreated
     headers: dict[str, str]
-
-
-async def _published_privacy_version(session: AsyncSession) -> tuple[Any, str]:
-    result = (
-        await session.execute(
-            select(LegalPageVersion.id, LegalPageVersion.version_number)
-            .join(LegalPage, LegalPage.id == LegalPageVersion.legal_page_id)
-            .where(
-                LegalPage.page_key == "privacy",
-                LegalPage.deleted_at.is_(None),
-                LegalPage.published_version_id == LegalPageVersion.id,
-                LegalPageVersion.approver_id.is_not(None),
-                LegalPageVersion.approved_at.is_not(None),
-            )
-        )
-    ).first()
-    if result is None:
-        raise APIError(409, "privacy_unavailable")
-    version_id, version_number = result
-    return version_id, f"Version {version_number}"
-
-
-async def _published_service(
-    session: AsyncSession, service_id: UUID
-) -> tuple[Any, str] | None:
-    row = (
-        await session.execute(
-            select(Service.id, ServiceVersion.title)
-            .join(
-                ServiceVersion,
-                and_(
-                    ServiceVersion.id == Service.published_version_id,
-                    ServiceVersion.service_id == Service.id,
-                ),
-            )
-            .where(Service.id == service_id, Service.deleted_at.is_(None))
-        )
-    ).first()
-    if row is None:
-        return None
-    return row[0], row[1]
 
 
 async def submit_enquiry(
@@ -138,19 +98,23 @@ async def submit_enquiry(
     headers = rate_limit_headers(ip_decision, email_decision)
 
     try:
-        version_id, version_label = await _published_privacy_version(session)
-        if payload.consent_notice_version_id != version_id:
+        privacy = await load_privacy_notice_version(session)
+        if privacy is None:
+            raise APIError(409, "privacy_unavailable")
+        if payload.consent_notice_version_id != privacy.version_id:
             raise APIError(
                 409,
                 "privacy_notice_changed",
-                details={"current_version_id": str(version_id)},
+                details={"current_version_id": str(privacy.version_id)},
             )
 
         service_id = payload.service_id
         service_label = NOT_SURE_LABEL
         if service_id is not None:
-            service = await _published_service(session, service_id)
-            if service is None:
+            published_title = await load_published_service_title(
+                session, service_id
+            )
+            if published_title is None:
                 raise APIError(
                     422,
                     "validation_error",
@@ -158,7 +122,7 @@ async def submit_enquiry(
                         "service_id": "Choose a published service, or leave it blank."
                     },
                 )
-            service_label = str(service[1])
+            service_label = published_title
 
         enquiry = Enquiry(
             name=payload.name,
@@ -168,8 +132,8 @@ async def submit_enquiry(
             service_label=service_label,
             message=payload.message,
             source_page=payload.source_page,
-            consent_notice_version_id=version_id,
-            consent_notice_version_label=version_label,
+            consent_notice_version_id=privacy.version_id,
+            consent_notice_version_label=f"Version {privacy.version_number}",
             status="New",
         )
         session.add(enquiry)

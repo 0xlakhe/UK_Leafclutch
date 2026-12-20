@@ -19,10 +19,11 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
-    StringConstraints,
     model_validator,
 )
 
+from app.core.contracts import UserSummary
+from app.features.approvals.schemas import ApprovalSummary
 from app.features.content.payloads import (
     FooterLinks,
     NonEmptyStr,
@@ -53,40 +54,10 @@ SLUG_COLLECTIONS: frozenset[Collection] = frozenset(
 
 ContentStatus = Literal["draft", "in_review"]
 ProofKind = Literal["figure", "testimonial", "logo"]
-ApprovalStatus = Literal["active", "expired", "revoked"]
-ApprovalContact = Annotated[
-    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)
-]
 
 
 class AdminContentModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
-
-
-class UserSummary(AdminContentModel):
-    id: UUID
-    name: NonEmptyStr
-
-
-class ApprovalSummary(AdminContentModel):
-    id: UUID
-    approved_by: NonEmptyStr
-    approved_on: date
-    expires_on: date | None = None
-    revoked_at: datetime | None = None
-    active: bool
-
-
-class Approval(ApprovalSummary):
-    project_version_id: UUID | None = None
-    proof_item_version_id: UUID | None = None
-    evidence_media_id: UUID
-    created_at: datetime
-
-
-class ApprovalList(AdminContentModel):
-    items: list[Approval]
-    next_cursor: str | None = None
 
 
 class PageSectionData(AdminContentModel):
@@ -305,19 +276,4 @@ class OrderRequest(AdminContentModel):
     items: list[OrderItem] = Field(min_length=1)
 
 
-class ApprovalCreate(AdminContentModel):
-    project_version_id: UUID | None = None
-    proof_item_version_id: UUID | None = None
-    approved_by: ApprovalContact
-    approved_on: date
-    expires_on: date | None = None
-    evidence_media_id: UUID
 
-    @model_validator(mode="after")
-    def validate_approval(self) -> "ApprovalCreate":
-        subjects = (self.project_version_id, self.proof_item_version_id)
-        if sum(subject is not None for subject in subjects) != 1:
-            raise ValueError("exactly one of project_version_id or proof_item_version_id is required")
-        if self.expires_on is not None and self.expires_on < self.approved_on:
-            raise ValueError("expires_on cannot be before approved_on")
-        return self

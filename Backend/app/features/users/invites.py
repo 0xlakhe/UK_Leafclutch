@@ -16,12 +16,13 @@ from sqlalchemy import Select, and_, func, or_, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
+from app.core.contracts import UserSummary
 from app.core.errors import APIError
 from app.core.pagination import decode_cursor, encode_cursor
 from app.db.models import EmailOutbox, Invite, User
 from app.features.audit.service import record_audit
 from app.features.users.invite_tokens import generate_invite_token, hash_invite_token
-from app.features.users.schemas import AdminInvite, UserSummary
+from app.features.users.schemas import AdminInvite
 
 INVITE_TTL = timedelta(days=7)
 InviteStatus = Literal["pending", "accepted", "expired", "revoked"]
@@ -57,6 +58,15 @@ def _enqueue_invite_email(invite: Invite, token: str) -> EmailOutbox:
     return message
 
 
+def pending_invite_condition(now: datetime):
+    """The live pending-invite predicate shared by listing and the dashboard."""
+    return and_(
+        Invite.accepted_at.is_(None),
+        Invite.revoked_at.is_(None),
+        Invite.expires_at > now,
+    )
+
+
 def _status_condition(status: InviteStatus, now: datetime):
     if status == "accepted":
         return Invite.accepted_at.is_not(None)
@@ -68,11 +78,7 @@ def _status_condition(status: InviteStatus, now: datetime):
             Invite.revoked_at.is_(None),
             Invite.expires_at <= now,
         )
-    return and_(
-        Invite.accepted_at.is_(None),
-        Invite.revoked_at.is_(None),
-        Invite.expires_at > now,
-    )
+    return pending_invite_condition(now)
 
 
 def _escape_like(value: str) -> str:

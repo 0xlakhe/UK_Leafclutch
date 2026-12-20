@@ -83,29 +83,33 @@ flowchart LR
 
 ### Code layout
 
-The application is feature-first. A feature package owns its router, Pydantic schemas, use cases and, where useful, focused query, adapter or policy modules. Shared infrastructure stays in `core`, `db`, `models` and `adapters`; SQLAlchemy models remain shared because features share foreign keys and relationships.
+The application is feature-first. A feature package owns its router, Pydantic schemas, use cases and, where useful, focused query, adapter or policy modules. Shared infrastructure stays in `core`, `db`, `models` and `adapters`; shared response projections live in `app/core/contracts.py`; SQLAlchemy models remain shared because features share foreign keys and relationships.
 
 ```text
 app/
 ├── main.py
-├── core/              # config, errors, security, pagination, time, middleware, validation
-├── db/                # session, IDs, public-read SQL, models/
+├── core/              # config, errors, security, pagination, time, middleware, validation, contracts
+├── db/                # session, IDs, shared Media rules, models/
 ├── adapters/          # external providers (Supabase Admin)
 └── features/
     ├── auth/          # router, schemas, service, invite acceptance, dependencies
-    ├── users/         # router, schemas, staff service, invites, invite tokens, credentials
-    ├── content/       # router, schemas, drafting, publishing, queries, approvals, revalidation, collections/
-    ├── public_site/   # router, schemas, landing/site/legal loaders, SQL
-    ├── media/         # router, schemas, upload, manage, queries, reconcile, storage
-    ├── enquiries/     # public/admin routers, schemas, submit, queries, mutations, export, delete, retention, turnstile
+    ├── users/         # router, schemas, staff service, invites, invite tokens, credentials, summary
+    ├── content/       # router, schemas, workflow, records, queries, publication, invariants, revalidation, summary, admin_contract, collections/
+    ├── public_site/   # router, schemas, published seam, landing/site/legal projections, helpers
+    ├── media/         # router, schemas, lifecycle, references, queries, storage, summary
+    ├── enquiries/     # public/admin routers, schemas, submit, queries, mutations, export, delete, retention, turnstile, summary
     ├── outbox/        # templates, enqueue, sender, delivery, retention
-    ├── approvals/     # router, policy, service (response schemas live in content)
-    ├── audit/         # router, schemas, service
-    ├── dashboard/     # router, schemas, service
+    ├── approvals/     # router, schemas, policy, service, summary
+    ├── audit/         # router, schemas, service, summary
+    ├── dashboard/     # router, schemas, role-gated composition service
     └── health/        # router
 ```
 
-`content/collections/` holds one adapter per collection (`pages`, `services`, `categories`, `projects`, `proof_items`, `products`, `faqs`, `legal_pages`, `site_settings`) behind the `CollectionAdapter` seam. `app/db/models/` is the only shared persistence package; moving models into features would create circular imports around the shared foreign keys.
+`content/collections/` holds one small adapter per collection (`pages`, `services`, `categories`, `projects`, `proof_items`, `products`, `faqs`, `legal_pages`, `site_settings`) behind the `CollectionAdapter` seam. Each declares its payload model, payload identity/Media references, identity/version mapping, category dependency, publication gate, guard table and review summary metadata; `content/invariants.py` owns the shared workflow rules, and a missing declaration fails at class definition. `content/workflow.py` owns the complete mutation sequence, `content/queries.py` is the separate read interface, and `content/records.py` holds explicitly shared record helpers. `content/admin_contract.py` emits `docs/content-collections.json`; `app/db/models/` is the only shared persistence package; moving models into features would create circular imports around the shared foreign keys.
+
+`app/db/media_rules.py` is the neutral shared Media rule module (visibility predicates, live public/private preconditions, public Media loading and database-guard error translation), so content, approvals and public reads do not depend on the Media feature and the collection Media-reference declarations stay acyclic. `media/references.py` derives the service-side reference map from those declarations plus approval evidence; `media/lifecycle.py` consumes it.
+
+`public_site/published.py` is the published-read seam. It owns every public published-version query, the active Approval record gate (shared with `approvals.policy`), the approved Legal-version gate (shared with content publication invariants), live public Media resolution (from `app/db/media_rules.py`), collection payload identity/Media-field facts, payload hydration and the omit-and-log policy. It also provides Enquiry submission's approved privacy-version and published Service-title reads. `landing.py`, `site.py` and `legal.py` compose response projections only.
 
 ### Environments and topology
 
@@ -284,9 +288,9 @@ There are no public database views and no anon policies. FastAPI queries publish
 
 - Join the identity to its published version and exclude `deleted_at IS NOT NULL`.
 - Order by `published_sort_order` where the collection is ordered; page sections use `position`.
-- For projects and proof items, use the canonical approval-aware SQL in `app/db/public_reads.py`; the tests execute that SQL against real PostgreSQL.
-- For media, require `visibility = 'public'` and `deleted_at IS NULL`. Private evidence is never selected.
-- For legal pages, require a published pointer and the approver pair; an unapproved published pointer is still a `404`.
+- For projects and proof items, use the published-read seam in `app/features/public_site/published.py`, including its shared active Approval record predicate; the tests execute those queries against real PostgreSQL. Enquiry submission uses the same seam for the approved privacy notice version and published Service lookup.
+- For media, require `visibility = 'public'` and `deleted_at IS NULL` through the shared rule in `app/db/media_rules.py`. Private evidence is never selected.
+- For legal pages, require a published pointer and the approver pair; an unapproved published pointer is still a `404`. Enquiry consent checks the same shared Legal-page approval predicate.
 - For site settings, return `404` when the singleton is unpublished; `privacy_notice` is null until an approved privacy page is published.
 
 The schema doc lists every table and rule. Read it before changing a query, a lifecycle action or a guard.
@@ -414,7 +418,7 @@ All paths and methods below exist in [`docs/openapi.yaml`](openapi.yaml). The ta
 
 | Method | Path | Auth or role | Purpose |
 |---|---|---|---|
-| GET | `/api/v1/admin/dashboard` | Editor/Admin | Read the role-aware summary: content (seven reviewed collections, pipeline, six-row `by_section`, 50-item `review_queue`), approvals and media for every staff member, plus enquiries, staff, activity (`window_days`, 1–365, default 30) and recent activity for Admins only (JSON `null` for Editors, with no Admin-only query). Never enquiry contents or contacts, media storage keys or URLs, or audit changes, IP addresses or user agents. |
+| GET | `/api/v1/admin/dashboard` | Editor/Admin | Read the role-gated composition of feature-owned summaries: content (seven reviewed collections, pipeline, seven-row `by_collection`, 50-item `review_queue`), Approval records and Media for every staff member, plus Enquiries, staff, activity (`window_days`, 1–365, default 30) and recent activity for Admins only (JSON `null` for Editors, with no Admin-only query). The dashboard service only selects allowed summary interfaces and assembles the response; each owning feature module owns its summary query, rules and model. Never enquiry contents or contacts, Media storage keys or URLs, or audit changes, IP addresses or user agents. |
 
 #### Preview
 
@@ -543,7 +547,7 @@ Failed sign-ins carry a SHA-256 email hash, never the raw email. The admin audit
 
 ## 7. Public content and caching
 
-There are three public content reads. All return published content only; drafts, soft-deleted rows, unapproved legal copy and expired approvals never appear. The public SEO object adds `default_social_image_url`, an absolute Open Graph URL derived server-side from the published media reference; it is `null` when the media is missing, private or deleted, or when `SUPABASE_URL` is unset. The admin write shape keeps `SEODefaults` with the media id only.
+There are three public content reads. All return published content only; drafts, soft-deleted rows, unapproved legal copy and expired approvals never appear. Every read goes through `public_site/published.py`, the published-read seam that owns the published-version joins, Approval record and Legal-page gates, public Media resolution, payload hydration and omit-and-log policy; the landing, site and legal modules are thin page projections. The public SEO object adds `default_social_image_url`, an absolute Open Graph URL derived server-side from the published media reference; it is `null` when the media is missing, private or deleted, or when `SUPABASE_URL` is unset. The admin write shape keeps `SEODefaults` with the media id only.
 
 | Endpoint | Returns |
 |---|---|
@@ -643,6 +647,8 @@ Hard delete removes the enquiry and cascades to notes and outbox rows. It audits
 
 Media is stored in Supabase Storage and recorded in one `media` row per object. Public site images live in `site-media`; private proof evidence lives in `proof-evidence`. The buckets are operator setup: set `file_size_limit`, `allowed_mime_types`, private-bucket policies and CORS before launch. The bucket limits are the backstop; the service checks them again on presign and completion.
 
+`app/features/media/lifecycle.py` owns the complete operations: presign, verified completion, visibility moves with compensation, soft delete, reconciliation and repair. `policy.py` owns the live public/private predicates, the live public Media check reused by content and public reads, the private-evidence check used by approvals, and database-guard error translation. `references.py` is the single service-side map of references to a Media row. Callers do not sequence bucket moves, compensation or repeated visibility rules themselves.
+
 ### Upload flow
 
 1. `POST /admin/media/uploads` takes `filename`, `mime_type`, `byte_size`, `visibility` and optional `alt_text`. Public images require alt text. The server chooses the bucket from visibility, generates the object key and returns a Storage-issued upload URL and the headers the browser must send. The Supabase secret key is never returned. The upload URL expires in two hours, Supabase's fixed signed-upload window.
@@ -678,11 +684,13 @@ The script treats the database row as authoritative. It removes an object from t
 
 Every editorial reference to media is guarded in the database. The `guard_media_reference` `BEFORE INSERT` trigger takes `FOR SHARE` on the media row and rejects a soft-deleted row for project media, proof versions, service icons, product covers, page-section payloads and the site SEO social image. Media soft deletion locks the row `FOR UPDATE` before checking references, so a deletion and a concurrent version insert serialise. Approval evidence keeps its separate triggers.
 
+Each collection declares its Media references once (`name`, payload/stored path, version column or child reference, guard table, reference query and whether live-public validation applies at draft time). `media/references.py` derives the service-side map from those declarations plus approval evidence; `content/invariants.py` consumes the same declarations for draft validation, `public_site/published.py` consumes them for hydration, and the contract test checks the declared guard tables against the migration triggers. Existing validation scope is explicit: Projects media, Proof item media and Product covers require live public Media at draft time; Services icons, Page-section media and Site settings social images stay referential/public-read-only.
+
 A media row referenced by an approval, a project version, a proof item, a service icon, a product cover, a page-section payload or the site SEO social image returns `409 media_in_use` and stays live. Private evidence referenced by an approval can never become public. Audit rows for media carry the id and visibility only, not the object key, filename or alt text.
 
 ## 10. Admin content and publishing
 
-The admin API is a generic content workflow over a collection registry. The router and service do not know each collection's payload shape; an adapter binds the collection name to its tables, validation, fixed/ordered behaviour and list ordering. This is why one set of routes serves nine collections.
+The admin API is a generic content workflow over a collection registry. The router and invariant module do not know each collection's payload shape; each adapter declares its payload model, identity/version mapping, list ordering, category and Media references, publication gate, guard metadata and review metadata. `content/workflow.py` owns the complete mutation transaction sequence, `content/queries.py` is the read interface, and `content/records.py` holds shared record helpers; no sibling module imports private helpers. `content/invariants.py` owns payload discriminator checks, category dependencies, live public Media checks, approval gates and reference blockers, so a new collection cannot inherit silent no-op validation rules. This is why one set of routes serves nine collections.
 
 ### Lifecycle actions
 
@@ -827,7 +835,7 @@ uv run mypy app
 uv run openapi-spec-validator docs/openapi.yaml
 ```
 
-The suite covers the OpenAPI contract, pointer ownership, immutable versions, approval gates, the last Admin, Supabase profile ownership, invite expiry, category dependencies, enquiry cascade, audit append-only and retention, seed keys and RLS, among other invariants. It uses the real local PostgreSQL database, not SQLite, and mocks Supabase, Turnstile, Resend and Sentry. The current count is 458 passing tests.
+The suite covers the OpenAPI contract, pointer ownership, immutable versions, approval gates, the last Admin, Supabase profile ownership, invite expiry, category dependencies, enquiry cascade, audit append-only and retention, seed keys and RLS, among other invariants. It uses the real local PostgreSQL database, not SQLite, and mocks Supabase, Turnstile, Resend and Sentry. The current count is 491 passing tests.
 
 CI is defined at [`../../.github/workflows/backend-ci.yml`](../../.github/workflows/backend-ci.yml). It runs Ruff, mypy, the OpenAPI validator, the local auth stub, migrations, `alembic check` and pytest against a PostgreSQL 16 service, then a gitleaks secret scan over the full history. CI does not prove anything about a deployed environment.
 
@@ -1023,7 +1031,7 @@ Launch checklist, in order:
 | [GLOSSARY.md](../GLOSSARY.md) | The domain language. |
 | [README.md](../README.md) | Setup, first Admin, workers and repository layout. |
 | [AGENTS.md](../AGENTS.md) | Backend contributor and agent rules. |
-| [docs/adr/](adr/) | The nine architecture decisions. |
+| [docs/adr/](adr/) | The architecture decisions. |
 
 Terms a reader will meet repeatedly:
 

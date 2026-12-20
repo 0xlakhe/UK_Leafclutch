@@ -1,13 +1,4 @@
-"""Collection registry and adapter seam for admin content.
-
-One adapter binds a collection name to its identity/version tables and to the
-rules the generic workflow needs: identity and version serialization, payload
-validation, fixed/ordered behaviour and the list order. Each collection adds an
-adapter without changing the router or the publish workflow.
-
-The adapter is the only place that knows a collection's payload shape or its
-identity columns. The content workflow works through this seam.
-"""
+"""Proof items: figures, testimonials and logos with approval-gated publication."""
 
 from __future__ import annotations
 
@@ -20,50 +11,56 @@ from sqlalchemy import cast as sql_cast
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import APIError
-from app.db.models import (
-    ProofItem,
-    ProofItemVersion,
-)
-from app.features.approvals.service import require_active_approval
+from app.db.models import ProofItem, ProofItemVersion
 from app.features.content.collections.base import (
     BaseAdapter,
+    CollectionRules,
+    MediaReference,
+    PayloadIdentityRule,
+    ReviewQueueSpec,
     _as_uuid_or_none,
     _needle,
-    _require_data,
-    _require_live_public_media,
 )
-from app.features.content.payloads import (
-    proof_payload_adapter,
-)
-from app.features.content.schemas import (
-    Collection,
-    ProofItemData,
-)
+from app.features.content.payloads import proof_payload_adapter
+from app.features.content.schemas import Collection, ProofItemData
 
 
 class ProofItemAdapter(BaseAdapter):
     name: Collection = "proof-items"
     entity_type = "proof_items"
+    fixed = False
     ordered = True
     identity_model = ProofItem
     version_model = ProofItemVersion
     version_identity_attr = "proof_item_id"
     subject_attr: str | None = "proof_item_version_id"
-
-    def prepare_payload(
-        self, identity: ProofItem | None, data: Any
-    ) -> dict[str, Any]:
-        _require_data(data, ProofItemData, self.name)
-        assert isinstance(data, ProofItemData)
-        if identity is not None and data.payload.kind != identity.kind:
-            raise APIError(
-                422,
-                "validation_error",
-                fields={
-                    "data.payload.kind": "The proof payload kind must match the item kind."
-                },
-            )
-        return data.model_dump(mode="json")
+    payload_model = ProofItemData
+    rules = CollectionRules(
+        media_references=(
+            MediaReference(
+                name="proof_item_version",
+                payload_path=("media_id",),
+                live_public_on_draft=True,
+                version_attr="media_id",
+                guard_table="proof_item_versions",
+                reference_query=lambda media_id: select(
+                    ProofItemVersion.id
+                ).where(ProofItemVersion.media_id == media_id),
+            ),
+        ),
+        payload_identity=(
+            PayloadIdentityRule(
+                identity_attr="kind",
+                payload_path=("payload", "kind"),
+                stored_payload_path=("kind",),
+                field="data.payload.kind",
+                draft_message="The proof payload kind must match the item kind.",
+                stored_message="The stored proof payload does not match the item kind.",
+            ),
+        ),
+        publication_gate="client_approval",
+    )
+    review_queue = ReviewQueueSpec(title_kind="proof_kind")
 
     def build_identity(
         self, slug: str | None, actor_id: Any, kind: str | None = None
@@ -75,31 +72,6 @@ class ProofItemAdapter(BaseAdapter):
                 fields={"kind": "Choose figure, testimonial or logo."},
             )
         return ProofItem(kind=kind, created_by_user_id=actor_id)
-
-    async def validate_draft(
-        self,
-        session: AsyncSession,
-        identity: ProofItem | None,
-        payload: dict[str, Any],
-    ) -> None:
-        if (
-            identity is not None
-            and payload["payload"]["kind"] != identity.kind
-        ):
-            raise APIError(
-                422,
-                "validation_error",
-                fields={
-                    "data.payload.kind": "The proof payload kind must match the item kind."
-                },
-            )
-        media_id = payload.get("media_id")
-        if media_id is not None:
-            await _require_live_public_media(
-                session,
-                [{"media_id": media_id}],
-                field="data.media_id",
-            )
 
     def build_version(
         self,
@@ -127,12 +99,6 @@ class ProofItemAdapter(BaseAdapter):
                 "invalid_state",
                 message="The stored proof payload is invalid and cannot be published.",
             ) from exc
-        if payload.kind != identity.kind:
-            raise APIError(
-                409,
-                "invalid_state",
-                message="The stored proof payload does not match the item kind.",
-            )
         return ProofItemData(
             collection="proof-items",
             media_id=version.media_id,
@@ -154,14 +120,4 @@ class ProofItemAdapter(BaseAdapter):
                 ProofItem.draft_version_id.in_(matching),
                 ProofItem.published_version_id.in_(matching),
             )
-        )
-
-    async def validate_publish(
-        self,
-        session: AsyncSession,
-        identity: ProofItem,
-        version: ProofItemVersion,
-    ) -> None:
-        await require_active_approval(
-            session, "proof_item_version_id", version.id
         )

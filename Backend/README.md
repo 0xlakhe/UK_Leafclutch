@@ -82,7 +82,7 @@ The API, email worker and retention job use `DATABASE_URL` (the `leafclutch_api`
 - `docs/research/supabase-auth.md`: the researched Supabase Auth behaviour behind ADR 0007.
 - `app/features/`: feature packages. Each package owns its router, Pydantic schemas, use cases and focused query/adapter modules; `content/collections/` holds one adapter per collection.
 - `app/adapters/`: external provider adapters shared across features (Supabase Admin).
-- `app/core/`, `app/db/`: cross-cutting configuration, errors, security, pagination, time, sessions and public-read SQL.
+- `app/core/`, `app/db/`: cross-cutting configuration, errors, security, pagination, time, shared response contracts, sessions and public-read SQL.
 - `app/db/models/`: all 27 SQLAlchemy tables; `app/db/models/supabase_auth.py` is a metadata-only stub for Supabase's `auth.users`.
 - `migrations/versions/`: schema/guards, structural identity seeds and the Supabase Auth profile rewrite.
 - `tests/`: health, payload validation, auth (JWKS verifier, session, audit, invites), the Admin audit read, retention, Sentry redaction and real-Postgres invariant proofs.

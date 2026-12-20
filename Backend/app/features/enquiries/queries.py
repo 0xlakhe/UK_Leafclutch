@@ -9,6 +9,7 @@ from uuid import UUID
 from sqlalchemy import Select, func, or_, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.contracts import UserSummary
 from app.core.errors import APIError
 from app.core.pagination import decode_cursor, encode_cursor
 from app.db.models import Enquiry, EnquiryNote, User
@@ -19,7 +20,6 @@ from app.features.enquiries.schemas import (
 from app.features.enquiries.schemas import (
     EnquiryNote as EnquiryNoteSchema,
 )
-from app.features.users.schemas import UserSummary
 
 
 def _escape_like(value: str) -> str:
@@ -68,10 +68,6 @@ def _filtered_query(
     return query
 
 
-def _status(value: str) -> EnquiryStatus:
-    return cast(EnquiryStatus, value)
-
-
 def _base_detail(enquiry: Enquiry) -> EnquiryDetail:
     return EnquiryDetail(
         id=enquiry.id,
@@ -83,7 +79,7 @@ def _base_detail(enquiry: Enquiry) -> EnquiryDetail:
         message=enquiry.message,
         source_page=enquiry.source_page,
         consent_notice_version_label=enquiry.consent_notice_version_label,
-        status=_status(enquiry.status),
+        status=cast(EnquiryStatus, enquiry.status),
         first_replied_at=enquiry.first_replied_at,
         created_at=enquiry.created_at,
         notes=[],

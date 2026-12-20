@@ -1,7 +1,10 @@
 from sqlalchemy import text
 
 from app.db.ids import uuid7
-from app.db.public_reads import PUBLIC_PROJECTS_SQL, PUBLIC_PROOF_ITEMS_SQL
+from app.features.public_site.published import (
+    published_projects_query,
+    published_proof_items_query,
+)
 from migrations.guards import APP_TABLES
 from tests.conftest import (
     create_auth_user,
@@ -77,7 +80,7 @@ async def test_project_publish_requires_approval_then_succeeds(db) -> None:
         text("UPDATE projects SET published_version_id = :version WHERE id = :id"),
         {"version": version_id, "id": project_id},
     )
-    assert len((await db.execute(text(PUBLIC_PROJECTS_SQL))).all()) == 1
+    assert len((await db.execute(published_projects_query())).all()) == 1
 
 
 async def test_proof_item_publish_requires_approval_then_succeeds(db) -> None:
@@ -89,7 +92,7 @@ async def test_proof_item_publish_requires_approval_then_succeeds(db) -> None:
             text("UPDATE proof_items SET published_version_id = :version WHERE id = :id"),
             {"version": version_id, "id": item_id},
         )
-    assert len((await db.execute(text(PUBLIC_PROOF_ITEMS_SQL))).all()) == 0
+    assert len((await db.execute(published_proof_items_query())).all()) == 0
 
     evidence_id = await create_private_media(db)
     await db.execute(
@@ -103,7 +106,7 @@ async def test_proof_item_publish_requires_approval_then_succeeds(db) -> None:
         text("UPDATE proof_items SET published_version_id = :version WHERE id = :id"),
         {"version": version_id, "id": item_id},
     )
-    rows = (await db.execute(text(PUBLIC_PROOF_ITEMS_SQL))).all()
+    rows = (await db.execute(published_proof_items_query())).all()
     assert [row[0] for row in rows] == [item_id]
 
 
@@ -142,13 +145,13 @@ async def test_expired_approval_is_hidden_from_public_project_and_proof_reads(db
         text("UPDATE proof_items SET published_version_id = :version WHERE id = :id"),
         {"version": proof_version_id, "id": proof_id},
     )
-    assert len((await db.execute(text(PUBLIC_PROJECTS_SQL))).all()) == 1
-    assert len((await db.execute(text(PUBLIC_PROOF_ITEMS_SQL))).all()) == 1
+    assert len((await db.execute(published_projects_query())).all()) == 1
+    assert len((await db.execute(published_proof_items_query())).all()) == 1
     await db.execute(
         text("UPDATE approvals SET expires_on = CURRENT_DATE - 1")
     )
-    assert len((await db.execute(text(PUBLIC_PROJECTS_SQL))).all()) == 0
-    assert len((await db.execute(text(PUBLIC_PROOF_ITEMS_SQL))).all()) == 0
+    assert len((await db.execute(published_projects_query())).all()) == 0
+    assert len((await db.execute(published_proof_items_query())).all()) == 0
 
 
 async def test_legal_approver_must_differ_and_publish_requires_approval(db) -> None:

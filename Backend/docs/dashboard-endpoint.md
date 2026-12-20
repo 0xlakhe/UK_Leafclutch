@@ -78,66 +78,23 @@ The following shows every top-level field and every nested field in schema order
       "published": 1,
       "total": 4
     },
-    "by_section": [
-      {
-        "id": "sections",
-        "label": "Page sections",
-        "section": "Page section",
-        "href": "/sections",
-        "total": 1,
-        "to_review": 1
-      },
-      {
-        "id": "services",
-        "label": "Services",
-        "section": "Service",
-        "href": "/services",
-        "total": 1,
-        "to_review": 1
-      },
-      {
-        "id": "projects",
-        "label": "Projects",
-        "section": "Project",
-        "href": "/projects",
-        "total": 1,
-        "to_review": 1
-      },
-      {
-        "id": "proof-items",
-        "label": "Proof items",
-        "section": "Proof item",
-        "href": "/proof-items",
-        "total": 0,
-        "to_review": 0
-      },
-      {
-        "id": "faqs",
-        "label": "FAQs",
-        "section": "FAQ",
-        "href": "/faqs",
-        "total": 1,
-        "to_review": 0
-      },
-      {
-        "id": "legal-pages",
-        "label": "Legal pages",
-        "section": "Legal page",
-        "href": "/legal-pages",
-        "total": 0,
-        "to_review": 0
-      }
+    "by_collection": [
+      {"collection": "page-sections", "total": 1, "to_review": 1},
+      {"collection": "services", "total": 1, "to_review": 1},
+      {"collection": "service-categories", "total": 0, "to_review": 0},
+      {"collection": "projects", "total": 1, "to_review": 1},
+      {"collection": "proof-items", "total": 0, "to_review": 0},
+      {"collection": "faqs", "total": 1, "to_review": 0},
+      {"collection": "legal-pages", "total": 0, "to_review": 0}
     ],
     "review_queue": {
       "total": 3,
       "items": [
         {
           "id": "00000000-0000-7000-8000-000000000011",
-          "title": "Hero",
+          "title": "hero",
           "collection": "page-sections",
-          "href": "/sections",
           "status": "draft",
-          "section": "Page section",
           "owner": "Example Owner",
           "updated_at": "2026-12-15T11:00:00Z"
         },
@@ -145,9 +102,7 @@ The following shows every top-level field and every nested field in schema order
           "id": "00000000-0000-7000-8000-000000000012",
           "title": "Example service category",
           "collection": "service-categories",
-          "href": "/services",
           "status": "in_review",
-          "section": "Service",
           "owner": null,
           "updated_at": "2026-12-15T10:30:00Z"
         },
@@ -155,9 +110,7 @@ The following shows every top-level field and every nested field in schema order
           "id": "00000000-0000-7000-8000-000000000013",
           "title": "Example project",
           "collection": "projects",
-          "href": "/projects",
           "status": "draft",
-          "section": "Project",
           "owner": "Example Owner",
           "updated_at": "2026-12-15T09:15:00Z"
         }
@@ -170,13 +123,14 @@ The following shows every top-level field and every nested field in schema order
     "expiring": [
       {
         "id": "00000000-0000-7000-8000-000000000021",
+        "record_id": "00000000-0000-7000-8000-000000000031",
         "record_title": "Example project",
         "record_kind": "Project approval",
-        "href": "/projects/00000000-0000-7000-8000-000000000031",
         "expires_on": "2026-12-20",
         "days_left": 5
       }
-    ]
+    ],
+    "expiring_window_days": 14
   },
   "media": {
     "total": 8,
@@ -225,7 +179,7 @@ The following shows every top-level field and every nested field in schema order
 }
 ```
 
-In this illustrative example `approvals.active` is 2 while `approvals.expiring` has one item: the other active approval has no expiry date (or expires beyond the 14-day window), so it counts in `active` and can affect `next_expiry` without appearing in `expiring`.
+In this illustrative example `approvals.active` is 2 while `approvals.expiring` has one item: the other active approval has no expiry date (or expires beyond `expiring_window_days`), so it counts in `active` and can affect `next_expiry` without appearing in `expiring`.
 
 ### Editor (illustrative zero-state data)
 
@@ -243,13 +197,14 @@ An Editor receives the same top-level keys and the same `content`, `approvals` a
       "published": 0,
       "total": 0
     },
-    "by_section": [
-      {"id": "sections", "label": "Page sections", "section": "Page section", "href": "/sections", "total": 0, "to_review": 0},
-      {"id": "services", "label": "Services", "section": "Service", "href": "/services", "total": 0, "to_review": 0},
-      {"id": "projects", "label": "Projects", "section": "Project", "href": "/projects", "total": 0, "to_review": 0},
-      {"id": "proof-items", "label": "Proof items", "section": "Proof item", "href": "/proof-items", "total": 0, "to_review": 0},
-      {"id": "faqs", "label": "FAQs", "section": "FAQ", "href": "/faqs", "total": 0, "to_review": 0},
-      {"id": "legal-pages", "label": "Legal pages", "section": "Legal page", "href": "/legal-pages", "total": 0, "to_review": 0}
+    "by_collection": [
+      {"collection": "page-sections", "total": 0, "to_review": 0},
+      {"collection": "services", "total": 0, "to_review": 0},
+      {"collection": "service-categories", "total": 0, "to_review": 0},
+      {"collection": "projects", "total": 0, "to_review": 0},
+      {"collection": "proof-items", "total": 0, "to_review": 0},
+      {"collection": "faqs", "total": 0, "to_review": 0},
+      {"collection": "legal-pages", "total": 0, "to_review": 0}
     ],
     "review_queue": {
       "total": 0,
@@ -259,7 +214,8 @@ An Editor receives the same top-level keys and the same `content`, `approvals` a
   "approvals": {
     "active": 0,
     "next_expiry": null,
-    "expiring": []
+    "expiring": [],
+    "expiring_window_days": 14
   },
   "media": {
     "total": 0,
@@ -278,8 +234,8 @@ An Editor receives the same top-level keys and the same `content`, `approvals` a
 | ----------------- | --------------------------------- | -------------------------------------------------------------------------------------------------------- |
 | `generated_at`    | string, date-time                 | UTC instant the summary was generated, in ISO-8601 `Z` form. It is also the UTC instant used by the Admin-only time calculations (`enquiries`, `staff`, `activity` and `recent_activity`). |
 | `window_days`     | integer, 1–365                    | Echoes the validated query value (default `30`). Applies only to `activity`.                             |
-| `content`         | `DashboardContent`                | Pipeline, six section rows and review queue.                                                             |
-| `approvals`       | `DashboardApprovals`              | Active approval count, earliest expiry and approvals expiring within 14 days.                            |
+| `content`         | `DashboardContent`                | Pipeline, seven collection counts and review queue.                                                      |
+| `approvals`       | `DashboardApprovals`              | Active approval count, earliest expiry, expiring approvals and `expiring_window_days`.                    |
 | `media`           | `DashboardMedia`                  | Total and private non-deleted media counts.                                                              |
 | `enquiries`       | `DashboardEnquiries` or `null`    | Admin only; JSON `null` for Editors.                                                                     |
 | `staff`           | `DashboardStaff` or `null`        | Admin only; JSON `null` for Editors.                                                                     |
@@ -292,7 +248,7 @@ All Dashboard models use `snake_case` fields and Pydantic `extra="forbid"`; time
 
 ### Content
 
-Content counts cover the seven reviewed collections: `page-sections`, `services`, `service-categories`, `projects`, `proof-items`, `faqs` and `legal-pages`. `products` and `site-settings` are excluded from all content, section and queue counts. Every count excludes rows with `deleted_at IS NOT NULL`.
+Content counts cover the seven reviewed collections: `page-sections`, `services`, `service-categories`, `projects`, `proof-items`, `faqs` and `legal-pages`. `products` and `site-settings` are excluded from all content and queue counts. Every count excludes rows with `deleted_at IS NOT NULL`.
 
 `pipeline` has four exclusive buckets and their total:
 
@@ -306,35 +262,34 @@ Content counts cover the seven reviewed collections: `page-sections`, `services`
 
 Non-published is `draft + in_review + unpublished_changes`; the `published` bucket is not part of non-published.
 
-`by_section` always has six rows in this exact order, zero-filled when a group has no records. Each row is `{id, label, section, href, total, to_review}`. `total` is the non-deleted record count in the group's collections; `to_review` is the non-published count in those collections. The `services` row sums `services` and `service-categories`.
+`by_collection` always has seven rows in this exact order, zero-filled when a collection has no records. Each row is `{collection, total, to_review}`. `total` is the non-deleted record count in that collection; `to_review` is the non-published count in that collection.
 
-| Order | `id`           | `label`        | `section`     | `href`           | Collections included                 |
-| ----- | -------------- | -------------- | ------------- | ---------------- | ------------------------------------ |
-| 1     | `sections`     | `Page sections` | `Page section` | `/sections`      | `page-sections`                      |
-| 2     | `services`     | `Services`     | `Service`     | `/services`      | `services`, `service-categories`     |
-| 3     | `projects`     | `Projects`     | `Project`     | `/projects`      | `projects`                           |
-| 4     | `proof-items`  | `Proof items`  | `Proof item`  | `/proof-items`   | `proof-items`                        |
-| 5     | `faqs`         | `FAQs`         | `FAQ`         | `/faqs`          | `faqs`                               |
-| 6     | `legal-pages`  | `Legal pages`  | `Legal page`  | `/legal-pages`   | `legal-pages`                        |
+| Order | `collection`        |
+| ----- | ------------------- |
+| 1     | `page-sections`     |
+| 2     | `services`          |
+| 3     | `service-categories`|
+| 4     | `projects`          |
+| 5     | `proof-items`       |
+| 6     | `faqs`              |
+| 7     | `legal-pages`       |
 
 `review_queue` is `{total, items}`:
 
-- `total` is the full non-published count across the seven reviewed collections. It equals `pipeline.draft + pipeline.in_review + pipeline.unpublished_changes` and the sum of `by_section[].to_review`; it is never capped.
+- `total` is the full non-published count across the seven reviewed collections. It equals `pipeline.draft + pipeline.in_review + pipeline.unpublished_changes` and the sum of `by_collection[].to_review`; it is never capped.
 - `items` holds at most the newest 50 non-published records, ordered by identity `updated_at DESC, id DESC`. Live records with unpublished changes are included; published-clean records (`draft_version_id IS NOT DISTINCT FROM published_version_id`) and soft-deleted records are excluded. Each reviewed collection is queried with a joined `LIMIT 50` and the candidates are merged to the newest 50 across all collections.
-- Each item is `{id, title, collection, href, status, section, owner, updated_at}`:
+- Each item is `{id, title, collection, status, owner, updated_at}`:
   - `id`: content identity UUID.
   - `title`: resolved from the draft version, falling back to the published version, then to an identity fallback where one exists:
-    - `page-sections`: fixed map on `section_key` (`hero` → `Hero`, `proof_figures` → `Proof figures`, `services` → `Services`, `not_sure` → `Not sure`, `featured_work` → `Featured work`, `how_we_work` → `How we work`, `about` → `About`, `testimonials` → `Testimonials`, `faqs` → `FAQs`, `contact` → `Contact`); no version needed.
+    - `page-sections`: the raw `section_key` (for example `hero`); the UI owns the human label.
     - `services`: `service_versions.title`, fallback `services.slug`.
     - `service-categories`: `service_category_versions.name`, fallback `service_categories.slug`.
     - `projects`: `project_versions.title`, fallback `projects.slug`.
-    - `proof-items`: humanised `proof_items.kind` (`Figure`, `Testimonial`, `Logo`); no version needed.
+    - `proof-items`: the raw `proof_items.kind` (`figure`, `testimonial`, `logo`); the UI owns the human label.
     - `faqs`: `faq_versions.question`; there is no non-version identifier, so a versionless FAQ returns an empty string `""` (the application always creates a draft FAQ version at creation).
     - `legal-pages`: `legal_page_versions.title`, fallback `legal_pages.page_key`; seeded legal-page identities with both pointers null still appear as non-published records titled by `page_key`.
   - `collection`: one of the seven reviewed collection keys.
-  - `href`: collection listing path: `page-sections` → `/sections`, `services` → `/services`, `service-categories` → `/services`, `projects` → `/projects`, `proof-items` → `/proof-items`, `faqs` → `/faqs`, `legal-pages` → `/legal-pages`.
   - `status`: identity `draft_state`: `draft` or `in_review`.
-  - `section`: singular screen label: `Page section`, `Service` (`services` and `service-categories`), `Project`, `Proof item`, `FAQ`, `Legal page`.
   - `owner`: `users.name` resolved from identity `updated_by_user_id`, or `null` when absent. Never an email address.
   - `updated_at`: identity `updated_at` in ISO-8601 UTC.
 
@@ -344,17 +299,18 @@ Approvals use the Europe/London civil date (`london_today`, the same rule as the
 
 - `active` counts approvals where `revoked_at IS NULL`, `approved_on <= today`, and `expires_on IS NULL OR expires_on >= today`. Revoked, future-dated and expired approvals are excluded.
 - `next_expiry` is the minimum non-null `expires_on` across active approvals, or `null` when active approvals have no expiry date or there are no active approvals.
-- `expiring` is active approvals whose `expires_on` is from today through today + 14 days inclusive (0–14 days left). It is uncapped and has no cursor, and is ordered by `days_left ASC, id ASC`.
-- Each `expiring` item is `{id, record_title, record_kind, href, expires_on, days_left}`:
+- `expiring_window_days` is `14`; it is the inclusive window used by `expiring`.
+- `expiring` is active approvals whose `expires_on` is from today through today + `expiring_window_days` days inclusive. It is uncapped and has no cursor, and is ordered by `days_left ASC, id ASC`.
+- Each `expiring` item is `{id, record_id, record_title, record_kind, expires_on, days_left}`:
 
 | Field          | Meaning                                                                                                                                                       |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `id`           | Approval UUID.                                                                                                                                                |
-| `record_title` | `project_versions.title` for an approved project version, or the humanised proof kind (`Figure`, `Testimonial`, `Logo`) for a proof-item version.             |
+| `record_id`    | `project_versions.project_id` for a project approval, or `proof_item_versions.proof_item_id` for a proof approval.                                            |
+| `record_title` | `project_versions.title` for an approved project version, or the raw proof kind (`figure`, `testimonial`, `logo`) for a proof-item version.                  |
 | `record_kind`  | `Project approval` or `Proof approval` only. There is no `Client approval` kind.                                                                              |
-| `href`         | `/projects/{project_id}` resolved through `project_versions.project_id`, or `/proof-items/{proof_item_id}` resolved through `proof_item_versions.proof_item_id`. |
 | `expires_on`   | Civil date `YYYY-MM-DD` in Europe/London terms.                                                                                                               |
-| `days_left`    | `(expires_on - london_today()).days`, from 0 to 14 for `expiring` items.                                                                                      |
+| `days_left`    | `(expires_on - london_today()).days`, from 0 to `expiring_window_days` for `expiring` items.                                                                  |
 
 ### Media
 
