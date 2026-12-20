@@ -22,6 +22,7 @@ Legend: `[x]` done and proven; `[ ]` not done. A ticket marked **in progress** h
 - **Decisions:** rate limiting is Cloudflare edge plus one API worker; the database gets a dedicated `BYPASSRLS` role; storage move consistency and the `media_in_use` race are fixed.
 - **In progress:** none; the backend code and security work are complete.
 - **Next:** the remaining launch items. `P6.4`/`P6.5` are blocked on production; `P7.2`–`P7.4` need human content, legal, frontend and production work.
+- **Backend follow-ups:** the 10 December 2026 feedback assessment and implementation plan is in [feedback/backend-followups.md](feedback/backend-followups.md).
 - **Resolved:** D-3 (PRD p.26) is closed as placeholder-only — the capability stays because SV-2 is a Must, but nothing is published without management approval and approved content.
 - **Open decisions:** brand and content inputs; production Supabase project in London; BFF implementation and frontend handoff.
 
