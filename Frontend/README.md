@@ -56,7 +56,7 @@ pnpm test:e2e
 | `/admin/content/[collection]` | Signed admin session + `aal2` | Status/`q` filters, cursor pagination, create and Admin ordering. |
 | `/admin/content/[collection]/[id]` | Signed admin session + `aal2` | Draft/published tabs, JSON editor, version history and lifecycle actions. |
 | `/admin/preview/[collection]/[id]` | Signed admin session + `aal2` | Authenticated staff preview of the stored draft, `no-store` and `noindex`. |
-| `/admin/media`, `/admin/media/[id]` | Signed admin session + `aal2` | Upload, metadata, alt text, visibility and signed previews; delete is Admin-only. |
+| `/admin/media`, `/admin/media/[id]` | Signed admin session + `aal2` | Upload, metadata, alt text, visibility and signed previews; delete is allowed for Admin or the uploader Editor when unreferenced. |
 | `/admin/approvals` | Signed admin session + `aal2`, Admin | Record and revoke project/proof approvals with private evidence. |
 | `/admin/enquiries`, `/admin/enquiries/[id]` | Signed admin session + `aal2`, Admin | Enquiry list, filters, notes, status, first reply and hard delete. |
 | `/admin/enquiries/export` | Signed admin session + `aal2`, Admin | CSV download proxied through the Next.js route handler. |

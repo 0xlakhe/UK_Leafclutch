@@ -221,7 +221,6 @@ def test_admin_operations_declare_required_roles(spec: dict) -> None:
         ("/api/v1/admin/products/{id}/approve", "post"),
         ("/api/v1/admin/approvals", "post"),
         ("/api/v1/admin/approvals/{id}/revoke", "post"),
-        ("/api/v1/admin/media/{id}", "delete"),
         ("/api/v1/admin/enquiries/{id}", "delete"),
         ("/api/v1/admin/enquiries/{id}", "patch"),
         ("/api/v1/admin/users", "get"),
@@ -244,6 +243,7 @@ def test_admin_operations_declare_required_roles(spec: dict) -> None:
         ("/api/v1/admin/content/{collection}/{id}", "delete"),
         ("/api/v1/admin/content/{collection}/{id}/draft", "put"),
         ("/api/v1/admin/content/{collection}/{id}/submit", "post"),
+        ("/api/v1/admin/media/{id}", "delete"),
         ("/api/v1/admin/media/uploads", "post"),
         ("/api/v1/admin/preview/{collection}/{id}", "get"),
     ]
@@ -273,6 +273,23 @@ def test_content_delete_contract(spec: dict) -> None:
         {"type": "null"},
     ]
     assert "created_by" not in summary["required"]
+
+
+def test_media_delete_contract(spec: dict) -> None:
+    operation = spec["paths"]["/api/v1/admin/media/{id}"]["delete"]
+    assert operation["x-required-role"] == "Editor/Admin"
+    assert operation["x-requires-mfa"] is True
+    assert set(operation["responses"]) >= {"204", "401", "403", "404", "409"}
+    description = operation["description"]
+    for phrase in (
+        "Editor",
+        "Admin",
+        "uploader_user_id",
+        "403 forbidden",
+        "media_in_use",
+        "FOR SHARE",
+    ):
+        assert phrase in description, phrase
 
 
 def test_public_and_auth_operations_are_explicitly_anonymous(spec: dict) -> None:
@@ -846,7 +863,7 @@ def test_media_contract_covers_upload_visibility_and_signed_urls(spec: dict) -> 
     delete = spec["paths"]["/api/v1/admin/media/{id}"]["delete"]
     assert listed["x-required-role"] == "Editor/Admin"
     assert detail["x-required-role"] == "Editor/Admin"
-    assert delete["x-required-role"] == "Admin"
+    assert delete["x-required-role"] == "Editor/Admin"
     assert delete["x-requires-mfa"] is True
     assert "409" in delete["responses"]
     query_names = {

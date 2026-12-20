@@ -61,22 +61,29 @@ describe("media library view", () => {
     );
   });
 
-  it("offers upload and edit but not delete to an Editor", () => {
+  it("tells an Editor they can upload, edit and delete their own unreferenced uploads", () => {
     renderLibrary("Editor");
 
     expect(
       screen.getByRole("heading", { name: "Upload media" }),
     ).toBeInTheDocument();
+    expect(screen.getByText("Upload, edit, delete own")).toBeInTheDocument();
     expect(
-      screen.getByText(/Deleting media requires an Admin/),
+      screen.getByText(/delete their own unreferenced uploads/),
     ).toBeInTheDocument();
-    expect(screen.queryByText(/Delete allowed/)).toBeNull();
+    expect(screen.getByText(/403 forbidden/)).toBeInTheDocument();
+    expect(screen.getByText(/media_in_use/)).toBeInTheDocument();
+    expect(screen.queryByText(/Admin-only/)).toBeNull();
+    expect(screen.queryByText(/requires an Admin/)).toBeNull();
   });
 
-  it("tells an Admin that deletion is available and guarded", () => {
+  it("tells an Admin that deletion is available for any unreferenced upload and guarded", () => {
     renderLibrary("Admin");
 
-    expect(screen.getByText("Delete allowed")).toBeInTheDocument();
+    expect(screen.getByText("Delete any upload")).toBeInTheDocument();
+    expect(
+      screen.getByText(/Admins can delete any live unreferenced upload/),
+    ).toBeInTheDocument();
     expect(screen.getByText(/409 media_in_use|media_in_use/)).toBeInTheDocument();
   });
 

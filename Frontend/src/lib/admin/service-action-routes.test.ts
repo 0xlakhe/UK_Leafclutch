@@ -323,8 +323,20 @@ describe("media route actions", () => {
   });
 
   it("requires delete confirmation and calls deleteMedia only when confirmed", async () => {
-    services.deleteMedia.mockResolvedValue(ok(null));
+    services.deleteMedia.mockResolvedValueOnce(
+      fail(apiError("media_in_use", 409)),
+    );
+    const referenced = await deleteMediaAction(
+      MEDIA_ID,
+      IDLE_ACTION_STATE,
+      form({ confirm: "yes" }),
+    );
+    expect(referenced).toMatchObject({
+      status: "error",
+      issue: { kind: "state", code: "media_in_use" },
+    });
 
+    services.deleteMedia.mockResolvedValueOnce(ok(null));
     const unconfirmed = await deleteMediaAction(
       MEDIA_ID,
       IDLE_ACTION_STATE,
@@ -334,7 +346,7 @@ describe("media route actions", () => {
       status: "error",
       issue: { kind: "validation" },
     });
-    expect(services.deleteMedia).not.toHaveBeenCalled();
+    expect(services.deleteMedia).toHaveBeenCalledTimes(1);
 
     const deleted = await deleteMediaAction(
       MEDIA_ID,
@@ -345,6 +357,7 @@ describe("media route actions", () => {
       status: "success",
       message: "Media soft-deleted.",
     });
+    expect(services.deleteMedia).toHaveBeenCalledTimes(2);
     expect(services.deleteMedia).toHaveBeenCalledWith(client, {
       path: { id: MEDIA_ID },
     });

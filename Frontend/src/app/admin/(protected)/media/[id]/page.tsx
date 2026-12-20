@@ -102,6 +102,7 @@ export default async function MediaDetailPage({
     <MediaDetailView
       media={media.data}
       role={access.profile.role}
+      profileId={access.profile.id}
       previewUrl={previewUrl}
       previewExpiresAt={previewExpiresAt}
       previewError={previewError}

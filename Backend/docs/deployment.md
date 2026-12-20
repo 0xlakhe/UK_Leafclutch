@@ -744,11 +744,11 @@ curl -s -o /dev/null -w '%{http_code}\n' "$API/api/v1/admin/users"   # 401
 Functional checks:
 
 - [ ] **[HUMAN]** BFF sign-in with TOTP reaches `aal2`; `GET /auth/me` returns the profile and a 12-hour idle boundary.
-- [ ] **[HUMAN]** Admin can list users, invites, enquiries, audit and media; Editor cannot publish, unpublish, roll back, reorder, change roles, or delete another user's, published or in-review content. Editor can delete their own unreviewed draft.
+- [ ] **[HUMAN]** Admin can list users, invites, enquiries, audit and media; Editor cannot publish, unpublish, roll back, reorder, change roles, delete another user's, published or in-review content, or delete another or unrecorded uploader's media. Editor can delete their own unreviewed draft and own unreferenced media upload.
 - [ ] **[HUMAN]** An `aal1` token calling an admin route returns `403 mfa_required`; an Editor calling an Admin-only route returns `403 forbidden`; a disabled user is rejected.
 - [ ] **[HUMAN]** Enquiry: submit through the real form with a test mailbox; confirm one `enquiries` row, one confirmation and one internal outbox row, both emails delivered, no message body in the internal alert or logs. Hard-delete the test enquiry and confirm notes/outbox cascade and the audit row.
 - [ ] **[HUMAN]** Enquiry rate limit: four submissions from one IP in 10 minutes; the fourth returns `429 rate_limited` with `Retry-After` (staging only; do not spam production).
-- [ ] **[HUMAN]** Media: presign, upload, complete, public URL 200, private signed URL 200 and expiry, PATCH visibility, DELETE an unreferenced object; `media_in_use` for referenced evidence.
+- [ ] **[HUMAN]** Media: presign, upload, complete, public URL 200, private signed URL 200 and expiry, PATCH visibility, DELETE an unreferenced object as Admin or owning Editor, 403 for another/unrecorded uploader, `media_in_use` for referenced evidence.
 - [ ] **[HUMAN]** Invite: unknown token `404`, expired/revoked token `410`, accepted token returns `200` with `accepted_at`; no token in logs, email body dumps or Sentry.
 - [ ] **[HUMAN]** Publish one page section, confirm the public payload changes within 60 seconds and the revalidation hook fired; unpublish and confirm it disappears.
 - [ ] **[HUMAN]** Stop the database on staging and confirm `/health/ready` returns `503 dependency_unavailable`; restore and confirm recovery. Do not stop the production database.

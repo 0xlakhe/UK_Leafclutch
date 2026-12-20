@@ -40,6 +40,7 @@ We configure Supabase `password_min_length=12`; Supabase enforces the configured
 | Create/edit drafts, submit review, upload/replace media  | No     | Yes    | Yes   |
 | Publish, unpublish, rollback content                     | No     | No     | Yes   |
 | Delete content                                           | No     | Own unreviewed drafts | Yes |
+| Delete media                                             | No     | Own unreferenced uploads | Yes |
 | Record or revoke approvals, edit legal/product approvals | No     | No     | Yes   |
 | View/manage enquiries, notes, export, delete             | No     | No     | Yes   |
 | Invite/change/disable users                              | No     | No     | Yes   |
@@ -79,7 +80,7 @@ All errors use one shape:
 | 401  | `invalid_token`          | Missing, malformed, wrongly issued or expired Supabase access token.                                           |
 | 401  | `session_idle`           | The profile's `last_seen_at` is absent or older than 12 hours.                                                 |
 | 401  | `unauthorized`           | Bad BFF shared secret or another authentication failure without a more specific code.                          |
-| 403  | `forbidden`              | Wrong role, a disabled user, or a resource the caller does not own where ownership is required.                |
+| 403  | `forbidden`              | Wrong role, a disabled user, or a resource the caller does not own where ownership is required (content draft creator or media uploader). |
 | 403  | `mfa_required`           | The caller has `aal1` but the admin operation requires `aal2`.                                                 |
 | 404  | `not_found`              | Unknown id, unpublished public content, unknown invite token, or a resource the caller may not know exists.     |
 | 409  | `version_conflict`       | Stale draft write.                                                                                             |
@@ -90,7 +91,7 @@ All errors use one shape:
 | 409  | `privacy_notice_changed` | The submitted privacy version is no longer current; the form must reload it.                                    |
 | 409  | `category_in_use`        | Category unpublish or delete blocked by a service or project.                                                  |
 | 409  | `last_admin`             | Disabling or demoting the last active Admin.                                                                   |
-| 409  | `media_in_use`           | Deleting or exposing media that is still referenced.                                                           |
+| 409  | `media_in_use`           | Deleting or exposing media that is still referenced; the media row stays live.                                  |
 | 409  | `email_conflict`         | The verified JWT email already belongs to another staff profile.                                               |
 | 410  | `not_found`              | The invite has expired or was revoked.                                                                         |
 | 422  | `validation_error`       | Field validation failed.                                                                                       |
@@ -345,7 +346,7 @@ One version has at most one unrevoked approval. Recording a replacement for the 
 | GET    | `/api/v1/admin/media`                 | Editor/Admin | `200 {items, next_cursor}`                                          | Filters `q`, `visibility`.                                      |
 | GET    | `/api/v1/admin/media/{id}`            | Editor/Admin | `200 Media`                                                         | Live media only; soft-deleted media returns `404`.                  |
 | PATCH  | `/api/v1/admin/media/{id}`            | Editor/Admin | `200 Media`                                                         | Alt text and visibility; private evidence cannot become public.     |
-| DELETE | `/api/v1/admin/media/{id}`            | Admin        | `204`                                                               | Soft delete; `409 media_in_use` when referenced.                  |
+| DELETE | `/api/v1/admin/media/{id}`            | Editor/Admin | `204`                                                               | Soft delete; Admin any live unreferenced media, Editor own upload only. Another/null uploader `403 forbidden`; referenced `409 media_in_use`; missing/deleted `404 not_found`. |
 | GET    | `/api/v1/admin/media/{id}/signed-url` | Editor/Admin | `200 {url, expires_at}`                                             | Private media gets a short-lived signed URL; public media gets its public URL. |
 
 Upload request: `{filename, mime_type, byte_size, visibility, alt_text?}`. `alt_text` is required when `visibility` is `public`; private evidence may omit it. The server chooses the bucket from the visibility (`site-media` for public, `proof-evidence` for private), generates the object key, and returns only a Storage-issued upload URL and the headers the browser must send. The Supabase secret key is never returned. The upload URL expires in two hours, which is Supabase's fixed signed-upload window.
@@ -354,7 +355,7 @@ Completion repeats the type, size and alt-text checks, then requires the bucket 
 
 PATCH changes `alt_text`, `visibility` and the technical metadata `original_filename`, `width` and `height`; `width` and `height` accept `null` to clear them. A visibility change copies the object to the matching bucket, commits the row, and removes the old copy. Private-to-public copies, commits, then deletes the private source; public-to-private copies, deletes the public source, then commits, so no public object stays readable behind a private row. A Storage failure returns `503 dependency_unavailable` and the service compensates; a failed commit is compensated too, and a retry is idempotent. A crash in the residual window is repaired by `uv run python -m scripts.reconcile_media_storage`, which treats the row as authoritative (see `docs/schema.md`). Private media referenced by an approval is never made public: the request returns `409 media_in_use`, and the database trigger remains the final guard. A non-image private object returns `409 invalid_state` if public visibility is requested; a public image must keep non-blank alt text. Signed URLs accept `expires_in` from 30 to 300 seconds (default 300); `expires_at` is `null` for public media because its URL does not expire.
 
-`GET /admin/media` lists live media newest first with an opaque `next_cursor`; `q` matches the original filename or alt text, and `visibility` filters `public` or `private`. Soft-deleted media is never listed and `GET /admin/media/{id}` returns `404 not_found` for it. `DELETE /admin/media/{id}` is Admin-only and soft-deletes the row; media referenced by an approval, a project version, a proof item, a service icon, a product cover, a page-section payload or the site SEO social image returns `409 media_in_use` and stays live. The delete locks the media row `FOR UPDATE`; every reference insert takes `FOR SHARE` in a database trigger and rejects a deleted row, so a concurrent version create cannot slip in after the check. Audit rows for media carry the id and visibility only, never the object key, filename or alt text.
+`GET /admin/media` lists live media newest first with an opaque `next_cursor`; `q` matches the original filename or alt text, and `visibility` filters `public` or `private`. Soft-deleted media is never listed and `GET /admin/media/{id}` returns `404 not_found` for it. `DELETE /admin/media/{id}` accepts Editor/Admin and soft-deletes a live unreferenced row. An Admin may delete any live unreferenced media, including a row with a null or different uploader; an Editor may delete only a row whose `uploader_user_id` matches the caller. Another uploader or a null uploader returns `403 forbidden`, and missing or already soft-deleted rows return `404 not_found`. Media referenced by an approval, a project version, a proof item, a service icon, a product cover, a page-section payload or the site SEO social image returns `409 media_in_use` and stays live. The delete locks the media row `FOR UPDATE` and leaves the Storage object untouched; every reference insert takes `FOR SHARE` in a database trigger and rejects a deleted row, so a concurrent version create cannot slip in after the check. Audit rows for media carry the id and visibility only, never the object key, filename or alt text.
 
 Upload limits (initial, configurable):
 

@@ -1,9 +1,11 @@
-"""Admin media routes: presign, complete, patch and signed URL.
+"""Admin media routes: presign, complete, patch, delete and signed URL.
 
-Editors and Admins use the slice, always with ``aal2``. The upload and signed
-URL responses carry Storage-issued URLs only; the Supabase secret key never
-leaves FastAPI. Every response is covered by the admin ``no-store`` and
-``noindex`` headers in the middleware.
+Editors and Admins use the slice, always with ``aal2``. The lifecycle owns the
+soft-delete ownership and reference rule: Admins may delete any live
+unreferenced media, while Editors may delete only their own unreferenced upload.
+The upload and signed URL responses carry Storage-issued URLs only; the
+Supabase secret key never leaves FastAPI. Every response is covered by the
+admin ``no-store`` and ``noindex`` headers in the middleware.
 """
 
 from __future__ import annotations
@@ -17,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import Settings, get_settings
 from app.db.models import User
 from app.db.session import get_session
-from app.features.auth.dependencies import require_admin, require_staff
+from app.features.auth.dependencies import require_staff
 from app.features.media import lifecycle, queries
 from app.features.media.dependencies import get_storage_adapter
 from app.features.media.schemas import (
@@ -65,7 +67,7 @@ async def read_media(
 @router.delete("/{media_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_media(
     media_id: Annotated[UUID, Path()],
-    actor: User = Depends(require_admin),
+    actor: User = Depends(require_staff),
     session: AsyncSession = Depends(get_session),
 ) -> None:
     await lifecycle.delete_media(session, actor, media_id)

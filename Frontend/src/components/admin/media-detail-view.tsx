@@ -9,7 +9,7 @@ import {
 } from "@/components/admin/admin-ui";
 import type { components } from "@/lib/api/schema";
 import type { AdminFormAction } from "@/lib/admin/action-state";
-import { canRole, type UserRole } from "@/lib/admin/collections";
+import type { UserRole } from "@/lib/admin/collections";
 import {
   formatBytes,
   formatDateTime,
@@ -26,6 +26,7 @@ const LABEL_CLASS = "block text-sm font-medium";
 export function MediaDetailView({
   media,
   role,
+  profileId,
   previewUrl,
   previewExpiresAt,
   previewError,
@@ -35,6 +36,7 @@ export function MediaDetailView({
 }: {
   media: Media;
   role: UserRole;
+  profileId: string;
   previewUrl: string | null;
   previewExpiresAt: string | null;
   previewError: string | null;
@@ -43,7 +45,9 @@ export function MediaDetailView({
   deleteAction: AdminFormAction;
 }) {
   const isImage = media.mime_type.startsWith("image/");
-  const canDelete = canRole(role, "delete");
+  const canDelete =
+    role === "Admin" ||
+    (role === "Editor" && media.uploader?.id === profileId);
 
   return (
     <main className="space-y-8">
@@ -289,9 +293,11 @@ export function MediaDetailView({
         {canDelete ? (
           <>
             <p className="mt-1 text-sm text-muted">
-              A soft delete hides the media everywhere. Content, a page section,
-              a product cover, a service icon or an approval that references it
-              returns <span className="font-mono text-xs">409 media_in_use</span>.
+              A soft delete hides the media everywhere and leaves the stored
+              object untouched. Content, a page section, a product cover, a
+              service icon or an approval that references it returns{" "}
+              <span className="font-mono text-xs">409 media_in_use</span>.
+              FastAPI checks the role, uploader and references on every request.
             </p>
             <AdminActionForm
               action={deleteAction}
@@ -316,8 +322,12 @@ export function MediaDetailView({
           </>
         ) : (
           <p className="mt-1 text-sm text-muted">
-            Deleting media requires an Admin. Ask an Admin if this file is no
-            longer needed; a 409 media_in_use means content still references it.
+            {media.uploader
+              ? "Only the uploader or an Admin can delete this media."
+              : "This media has no recorded uploader, so only an Admin can delete it."}{" "}
+            Ask an Admin if this file is no longer needed; a 409 media_in_use
+            means content still references it. FastAPI checks the role, uploader
+            and references on every request.
           </p>
         )}
       </section>

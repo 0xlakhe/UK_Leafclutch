@@ -10,10 +10,11 @@ vi.mock("next/link", () => ({
 }));
 
 import { MediaDetailView } from "@/components/admin/media-detail-view";
-import { mediaItem } from "@/test/admin";
+import { TEST_ADMIN, TEST_EDITOR, mediaItem } from "@/test/admin";
 import { render, screen } from "@/test/react";
 
 const action = async () => ({ status: "idle" as const });
+const editorSummary = { id: TEST_EDITOR.id, name: TEST_EDITOR.name };
 
 function renderDetail(
   overrides: Partial<Parameters<typeof MediaDetailView>[0]> = {},
@@ -22,6 +23,7 @@ function renderDetail(
     <MediaDetailView
       media={mediaItem()}
       role="Admin"
+      profileId={TEST_ADMIN.id}
       previewUrl="https://storage.example.org/public/team.png"
       previewExpiresAt={null}
       previewError={null}
@@ -93,12 +95,57 @@ describe("media detail view", () => {
     ).toBeInTheDocument();
   });
 
-  it("refuses delete to an Editor and explains the media_in_use guard", () => {
-    renderDetail({ role: "Editor" });
+  it("lets an Editor delete their own upload and still requires confirmation", () => {
+    renderDetail({
+      role: "Editor",
+      profileId: TEST_EDITOR.id,
+      media: mediaItem({ uploader: editorSummary }),
+    });
+
+    expect(
+      screen.getByRole("button", { name: "Delete media" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("checkbox")).toBeRequired();
+    expect(screen.getByText(/media_in_use/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/FastAPI checks the role, uploader and references/),
+    ).toBeInTheDocument();
+  });
+
+  it("refuses an Editor delete for another uploader and explains ownership", () => {
+    renderDetail({ role: "Editor", profileId: TEST_EDITOR.id });
 
     expect(screen.queryByRole("button", { name: "Delete media" })).toBeNull();
     expect(
-      screen.getByText(/Deleting media requires an Admin/),
+      screen.getByText(/Only the uploader or an Admin can delete this media/),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/media_in_use/)).toBeInTheDocument();
+  });
+
+  it("refuses an Editor delete when the uploader is not recorded", () => {
+    renderDetail({
+      role: "Editor",
+      profileId: TEST_EDITOR.id,
+      media: mediaItem({ uploader: null }),
+    });
+
+    expect(screen.queryByRole("button", { name: "Delete media" })).toBeNull();
+    expect(screen.getByText(/no recorded uploader/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/only an Admin can delete it/),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/media_in_use/)).toBeInTheDocument();
+  });
+
+  it("lets an Admin delete media with no recorded uploader", () => {
+    renderDetail({
+      role: "Admin",
+      profileId: TEST_ADMIN.id,
+      media: mediaItem({ uploader: null }),
+    });
+
+    expect(
+      screen.getByRole("button", { name: "Delete media" }),
     ).toBeInTheDocument();
   });
 

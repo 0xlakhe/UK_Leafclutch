@@ -161,6 +161,7 @@ Roles live only in `public.users.role`. Hiding a button in the UI is not a permi
 | Create or edit drafts, submit review, upload or replace media | No | Yes | Yes |
 | Publish, unpublish, rollback content or reorder a collection | No | No | Yes |
 | Delete content | No | Own unreviewed drafts | Yes |
+| Delete media | No | Own unreferenced uploads | Yes |
 | Record or revoke client approvals, approve legal pages or products | No | No | Yes |
 | View or manage enquiries, notes, export, delete | No | No | Yes |
 | Invite, change, disable or re-enable users | No | No | Yes |
@@ -271,7 +272,7 @@ Legal and product approval never mutates an existing version. The approve action
 
 ### Soft delete, ordering and retention
 
-- **Soft delete.** Editorial identities and media use `deleted_at`; public reads and admin lists exclude soft-deleted rows. Versions are retained. Fixed, legal and singleton collections cannot be deleted through the API. An Editor may delete only an item they created while its `draft_state` is `draft` and `published_version_id` is null; another owner or a null creator returns `403 forbidden`, while fixed, published or `in_review` items return `409 invalid_state`. Admin may delete any unpublished non-fixed item. Referenced categories keep returning `409 category_in_use`. Enquiries are the exception: Admin deletion is a hard delete.
+- **Soft delete.** Editorial identities and media use `deleted_at`; public reads and admin lists exclude soft-deleted rows. Versions are retained. Fixed, legal and singleton collections cannot be deleted through the API. An Editor may delete only an item they created while its `draft_state` is `draft` and `published_version_id` is null; another owner or a null creator returns `403 forbidden`, while fixed, published or `in_review` items return `409 invalid_state`. Admin may delete any unpublished non-fixed item. For media, Admin may delete any live unreferenced row, including one with a null or different uploader; Editor may delete only their own live unreferenced upload, with another or null uploader returning `403 forbidden` and referenced media staying live with `409 media_in_use`. Referenced categories keep returning `409 category_in_use`. Enquiries are the exception: Admin deletion is a hard delete.
 - **Ordering.** Ordered collections have `draft_sort_order` and `published_sort_order`. Reordering is an Admin action and updates the published order in one transaction; it is not a content version. Page sections use fixed `position` and cannot be reordered.
 - **Retention.** Retention is enforced by the daily job, not by a request.
 
@@ -381,7 +382,7 @@ All paths and methods below exist in [`docs/openapi.yaml`](openapi.yaml). The ta
 | GET | `/api/v1/admin/media` | Editor/Admin | List live media with `q` and `visibility` filters. |
 | GET | `/api/v1/admin/media/{id}` | Editor/Admin | Read one live media record; soft-deleted media is `404`. |
 | PATCH | `/api/v1/admin/media/{id}` | Editor/Admin | Change alt text, visibility and technical metadata; private evidence cannot become public. |
-| DELETE | `/api/v1/admin/media/{id}` | Admin | Soft-delete media; `409 media_in_use` when referenced. |
+| DELETE | `/api/v1/admin/media/{id}` | Editor/Admin | Admin soft-deletes any live unreferenced media; Editor only their own live unreferenced upload. Another or null uploader returns `403 forbidden`; referenced media returns `409 media_in_use`; missing or soft-deleted media returns `404 not_found`. |
 | GET | `/api/v1/admin/media/{id}/signed-url` | Editor/Admin | Return a short-lived signed URL for private media, or the public URL for public media. |
 
 #### Enquiries
@@ -499,7 +500,7 @@ The verifier in `app/core/security.py` accepts only `ES256`. It checks the signa
 
 ### Profile, role and second factor
 
-After verification, FastAPI loads the profile by `sub`. The role comes only from `public.users.role`; it is never copied from `user_metadata` or any user-editable claim. A missing or disabled profile is `403 forbidden`. Every admin operation requires `aal2`; an `aal1` token gets `403 mfa_required`. Editors can create and edit drafts, submit review, preview, and soft-delete their own unreviewed drafts. They cannot publish, unpublish, roll back, delete another owner's item or a published/in-review item, reorder, approve, manage users or enquiries, or read audit.
+After verification, FastAPI loads the profile by `sub`. The role comes only from `public.users.role`; it is never copied from `user_metadata` or any user-editable claim. A missing or disabled profile is `403 forbidden`. Every admin operation requires `aal2`; an `aal1` token gets `403 mfa_required`. Editors can create and edit drafts, submit review, preview, soft-delete their own unreviewed drafts, and soft-delete their own unreferenced uploads. They cannot publish, unpublish, roll back, delete another owner's content, published/in-review content, another or null-uploader media, reorder, approve, manage users or enquiries, or read audit.
 
 ### The 12-hour idle boundary
 
@@ -654,7 +655,7 @@ Hard delete removes the enquiry and cascades to notes and outbox rows. It audits
 
 Media is stored in Supabase Storage and recorded in one `media` row per object. Public site images live in `site-media`; private proof evidence lives in `proof-evidence`. The buckets are operator setup: set `file_size_limit`, `allowed_mime_types`, private-bucket policies and CORS before launch. The bucket limits are the backstop; the service checks them again on presign and completion.
 
-`app/features/media/lifecycle.py` owns the complete operations: presign, verified completion, visibility moves with compensation, soft delete, reconciliation and repair. `policy.py` owns the live public/private predicates, the live public Media check reused by content and public reads, the private-evidence check used by approvals, and database-guard error translation. `references.py` is the single service-side map of references to a Media row. Callers do not sequence bucket moves, compensation or repeated visibility rules themselves.
+`app/features/media/lifecycle.py` owns the complete operations: presign, verified completion, visibility moves with compensation, soft delete (Admin any live unreferenced media; Editor own unreferenced upload) with the ownership check before the reference map, reconciliation and repair. `policy.py` owns the live public/private predicates, the live public Media check reused by content and public reads, the private-evidence check used by approvals, and database-guard error translation. `references.py` is the single service-side map of references to a Media row. Callers do not sequence bucket moves, compensation or repeated visibility rules themselves.
 
 ### Upload flow
 
@@ -693,7 +694,7 @@ Every editorial reference to media is guarded in the database. The `guard_media_
 
 Each collection declares its Media references once (`name`, payload/stored path, version column or child reference, guard table, reference query and whether live-public validation applies at draft time). `media/references.py` derives the service-side map from those declarations plus approval evidence; `content/invariants.py` consumes the same declarations for draft validation, `public_site/published.py` consumes them for hydration, and the contract test checks the declared guard tables against the migration triggers. Existing validation scope is explicit: Projects media, Proof item media and Product covers require live public Media at draft time; Services icons, Page-section media and Site settings social images stay referential/public-read-only.
 
-A media row referenced by an approval, a project version, a proof item, a service icon, a product cover, a page-section payload or the site SEO social image returns `409 media_in_use` and stays live. Private evidence referenced by an approval can never become public. Audit rows for media carry the id and visibility only, not the object key, filename or alt text.
+A media row referenced by an approval, a project version, a proof item, a service icon, a product cover, a page-section payload or the site SEO social image returns `409 media_in_use` and stays live. An Admin may delete any live unreferenced row, including one with a null or different uploader; an Editor may delete only their own live unreferenced upload, with another or null uploader returning `403 forbidden`. Soft delete leaves the Storage object untouched. Private evidence referenced by an approval can never become public. Audit rows for media carry the id and visibility only, not the object key, filename or alt text.
 
 ## 10. Admin content and publishing
 
@@ -948,7 +949,7 @@ This is a code and database review, not a penetration test. The BFF is a placeho
 | 401 | `invalid_token` | Missing, malformed, wrongly issued or expired Supabase access token. |
 | 401 | `session_idle` | `last_seen_at` is absent or older than 12 hours. |
 | 401 | `unauthorized` | Bad BFF shared secret or another authentication failure without a more specific code. |
-| 403 | `forbidden` | Wrong role, a disabled user, or a resource the caller does not own where ownership is required. |
+| 403 | `forbidden` | Wrong role, a disabled user, or a resource the caller does not own where ownership is required (content draft creator or media uploader). |
 | 403 | `mfa_required` | The caller has `aal1` but the operation requires `aal2`. |
 | 404 | `not_found` | Unknown id, unpublished public content, unknown invite token, or a resource the caller may not know exists. |
 | 409 | `version_conflict` | Stale draft write. |
@@ -959,7 +960,7 @@ This is a code and database review, not a penetration test. The BFF is a placeho
 | 409 | `privacy_notice_changed` | The submitted privacy version is no longer current; reload it. |
 | 409 | `category_in_use` | Category unpublish or delete blocked by a service or project. |
 | 409 | `last_admin` | Disabling or demoting the last active Admin. |
-| 409 | `media_in_use` | Deleting or exposing media that is still referenced. |
+| 409 | `media_in_use` | Deleting or exposing media that is still referenced; the media row stays live. |
 | 409 | `email_conflict` | The verified JWT email already belongs to another staff profile. |
 | 410 | `not_found` | The invite has expired or was revoked. |
 | 422 | `validation_error` | Field validation failed; `fields` lists every error. |

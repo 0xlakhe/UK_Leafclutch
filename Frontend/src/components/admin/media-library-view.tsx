@@ -58,7 +58,9 @@ export function MediaLibraryView({
         description="Public site images and private approval evidence. Public images require alt text; private evidence is served through short-lived signed URLs."
         actions={
           <Badge tone={role === "Admin" ? "info" : "neutral"}>
-            {role === "Admin" ? "Delete allowed" : "Upload and edit only"}
+            {role === "Admin"
+              ? "Delete any upload"
+              : "Upload, edit, delete own"}
           </Badge>
         }
       />
@@ -249,8 +251,8 @@ export function MediaLibraryView({
 
       <p className="text-sm text-muted">
         {role === "Admin"
-          ? "Deleting media is Admin-only and refuses with media_in_use while content or an approval references it."
-          : "Editors can upload and edit metadata. Deleting media requires an Admin."}
+          ? "Admins can delete any live unreferenced upload. Deleting media returns 409 media_in_use while content or an approval references it; the row stays live."
+          : "Editors can upload, edit metadata and delete their own unreferenced uploads. Another user's or an unrecorded upload returns 403 forbidden; media_in_use means content or an approval still references it. FastAPI checks the role, uploader and references on every request."}
       </p>
     </main>
   );

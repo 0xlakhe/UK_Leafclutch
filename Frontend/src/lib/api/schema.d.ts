@@ -1536,13 +1536,19 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * Soft-delete media
-         * @description Soft-deletes an unreferenced media record. Media referenced by an
-         *     approval, a project version, a proof item, a service icon, a product
-         *     cover, a page-section payload or the site SEO social image returns
-         *     `409 media_in_use`; approval evidence also cannot be deleted by the
-         *     database trigger. Every reference insert takes a `FOR SHARE` lock on
-         *     the media row, so a concurrent version create cannot bypass the check.
+         * Soft-delete an own upload or any unreferenced media
+         * @description Soft-deletes a live unreferenced media record and leaves the Storage
+         *     object untouched. An Admin may delete any live unreferenced row,
+         *     including one with a null or different uploader. An Editor may delete
+         *     only a row whose `uploader_user_id` matches the caller; another uploader
+         *     or a null uploader returns `403 forbidden`. Missing or soft-deleted rows
+         *     return `404 not_found`. Media referenced by an approval, a project
+         *     version, a proof item, a service icon, a product cover, a page-section
+         *     payload or the site SEO social image returns `409 media_in_use` and
+         *     stays live; approval evidence also cannot be deleted by the database
+         *     trigger. Deletion locks the media row `FOR UPDATE` and every reference
+         *     insert takes a `FOR SHARE` lock on the media row, so a concurrent
+         *     version create cannot bypass the check.
          */
         delete: {
             parameters: {
