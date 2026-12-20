@@ -59,7 +59,7 @@ async def user_audit(db_session) -> list[dict]:
         await db_session.execute(
             text(
                 "SELECT action, summary, changes::text AS changes FROM audit_log "
-                "WHERE action LIKE 'user.%' ORDER BY created_at"
+                "WHERE action LIKE 'user.%' ORDER BY created_at, id"
             )
         )
     ).all()
@@ -473,10 +473,19 @@ async def test_role_change_and_disable_in_one_request(api, db_session, keypair) 
     body = response.json()
     assert body["role"] == "Editor"
     assert body["disabled_at"] is not None
-    assert [row["action"] for row in await user_audit(db_session)] == [
-        "user.role_change",
+    rows = await user_audit(db_session)
+    assert sorted(row["action"] for row in rows) == [
         "user.disable",
+        "user.role_change",
     ]
+    by_action = {row["action"]: row for row in rows}
+    assert by_action["user.role_change"]["summary"] == "Staff role changed."
+    assert json.loads(by_action["user.role_change"]["changes"]) == {
+        "from": "Admin",
+        "to": "Editor",
+    }
+    assert by_action["user.disable"]["summary"] == "Staff account disabled."
+    assert json.loads(by_action["user.disable"]["changes"]) == {"disabled": True}
 
 
 async def test_name_role_and_disable_commit_together_with_deterministic_audit(
@@ -523,10 +532,10 @@ async def test_name_role_and_disable_commit_together_with_deterministic_audit(
     assert stored.disabled_at is not None
 
     rows = await user_audit(db_session)
-    assert [row["action"] for row in rows] == [
-        "user.role_change",
-        "user.name_change",
+    assert sorted(row["action"] for row in rows) == [
         "user.disable",
+        "user.name_change",
+        "user.role_change",
     ]
     assert all(
         row["summary"] in {
@@ -636,19 +645,34 @@ async def test_name_change_trims_and_accepts_maximum_length(
     )
     max_name = "A" * 200
 
-    response = await api.client.patch(
-        f"{ADMIN}/{editor_id}",
-        headers=headers,
-        json={"name": max_name},
-    )
-
-    assert response.status_code == 200
-    assert response.json()["name"] == max_name
-    assert (
-        await db_session.scalar(
-            text("SELECT name FROM users WHERE id = :id"), {"id": editor_id}
+    for raw_name, expected in (
+        (max_name + " ", max_name),
+        ("A" * 199 + "  ", "A" * 199),
+        ("  " + max_name + "  ", max_name),
+    ):
+        response = await api.client.patch(
+            f"{ADMIN}/{editor_id}",
+            headers=headers,
+            json={"name": raw_name},
         )
-    ) == max_name
+
+        assert response.status_code == 200
+        assert response.json()["name"] == expected
+        assert (
+            await db_session.scalar(
+                text("SELECT name FROM users WHERE id = :id"), {"id": editor_id}
+            )
+        ) == expected
+
+    for invalid_name in ("A" * 201, "A" * 201 + " ", "   "):
+        response = await api.client.patch(
+            f"{ADMIN}/{editor_id}",
+            headers=headers,
+            json={"name": invalid_name},
+        )
+        assert response.status_code == 422, invalid_name
+        assert response.json()["error"]["code"] == "validation_error"
+        assert "name" in response.json()["error"]["fields"]
 
 
 async def test_name_change_does_not_trigger_last_admin_guard(

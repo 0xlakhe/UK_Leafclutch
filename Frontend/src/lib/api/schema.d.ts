@@ -3698,7 +3698,7 @@ export interface components {
                 "application/json": components["schemas"]["ErrorResponse"];
             };
         };
-        /** @description Wrong role, disabled user or missing aal2 for an admin operation. */
+        /** @description Wrong role, disabled user, missing aal2 for an admin operation, or an ownership refusal (content draft creator or media uploader). */
         Forbidden: {
             headers: {
                 [name: string]: unknown;

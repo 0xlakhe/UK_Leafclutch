@@ -34,10 +34,7 @@ def _legal_rank(page_key: str) -> int:
 
 def _legal_order_expression():
     return case(
-        (LegalPage.page_key == "privacy", 0),
-        (LegalPage.page_key == "cookies", 1),
-        (LegalPage.page_key == "terms", 2),
-        (LegalPage.page_key == "accessibility", 3),
+        *((LegalPage.page_key == key, rank) for key, rank in LEGAL_PAGE_RANKS.items()),
         else_=4,
     )
 

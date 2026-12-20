@@ -285,6 +285,18 @@ def test_cursor_parameter_describes_keyset_pagination(spec: dict) -> None:
         assert phrase in description, phrase
 
 
+def test_forbidden_response_describes_ownership_refusals(spec: dict) -> None:
+    description = spec["components"]["responses"]["Forbidden"]["description"]
+    for phrase in (
+        "Wrong role",
+        "disabled user",
+        "missing aal2",
+        "content draft creator",
+        "media uploader",
+    ):
+        assert phrase in description, phrase
+
+
 def test_media_delete_contract(spec: dict) -> None:
     operation = spec["paths"]["/api/v1/admin/media/{id}"]["delete"]
     assert operation["x-required-role"] == "Editor/Admin"

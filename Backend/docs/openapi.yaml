@@ -1939,7 +1939,7 @@ components:
           schema:
             $ref: '#/components/schemas/ErrorResponse'
     Forbidden:
-      description: Wrong role, disabled user or missing aal2 for an admin operation.
+      description: Wrong role, disabled user, missing aal2 for an admin operation, or an ownership refusal (content draft creator or media uploader).
       content:
         application/json:
           schema:
