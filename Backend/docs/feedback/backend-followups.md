@@ -261,8 +261,10 @@ the only new migration is the follow-up index revision. Dropped index candidates
 remain dropped; feedback section 3 (dashboard) required no code work and
 `docs/dashboard-endpoint.md` is unchanged. The final docs consistency pass
 refreshed suite counts, status, migration head references and old-path drift.
-Verification after the follow-up workstreams: 530 Backend tests, 398 Frontend
-tests across 69 files, schema head `f849fbbed994`.
+A review-fix commit `39d8a9e` (`Address review findings on backend follow-ups`)
+added two regression tests. Verification after the follow-up workstreams and
+review fixes: 532 Backend tests, 398 Frontend tests across 69 files, schema head
+`f849fbbed994`.
 
 ## B. Implementation plan
 
@@ -774,6 +776,7 @@ force-push:
 4. **P1/P3/P4 — one index migration:** `014b18f` — `Add follow-up indexes for admin list reads`, revision `f849fbbed994` with `down_revision = "b4e7c2a9d1f5"` (models, migration, schema docs and index test; no OpenAPI change).
 5. **P5 — content keyset pagination:** `3bda722` — `Use keyset pagination for admin content lists` (adapter order descriptor, pagination codec, queries/workflow, tests, OpenAPI and docs).
 6. **Docs consistency pass:** this docs-only refresh of suite counts/status, migration head references, old-path drift and the `plan.md` dashboard checkbox; no code, OpenAPI or schema changes.
+7. **Review fixes:** `39d8a9e` — `Address review findings on backend follow-ups` (shared 403 description, display-name trim before bounds with two regression tests, legal rank CASE reuse, published-delete refusal helper, stale module path and audit-ordering test flake; generated types refreshed).
 
 Each workstream kept its OpenAPI, `api.md` and affected narrative docs in the
 same commit as its code; `schema.md` + revision + `alembic check` stayed in the

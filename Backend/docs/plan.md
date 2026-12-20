@@ -172,4 +172,4 @@ Public reads return published content only. These slices can use seeded publishe
 | 28 Nov 2026 | P7.1d | Commit `eef2340`, 422 tests, migration `5f1c8a2d7b64`, 69 mypy files clean, Ruff clean, Alembic clean, OpenAPI OK |
 | 28 Nov 2026 | P7.1b, P7.1c | Commit `26fdd4a`, 422 tests, contract 429 scope corrected, runtime-role script locally verified |
 | 28 Nov 2026 | P7.1c2 | Commit `11b2129`, 428 tests, head `b4e7c2a9d1f5`, hosted session revocation verified locally |
-| 20 Dec 2026 | Follow-ups B2, B1, B4, P1/P3/P4, P5 | Commits `6e59ea7`, `7e247c4`, `78915e1`, `014b18f` (revision `f849fbbed994`), `3bda722`; 530 backend tests, 398 frontend tests across 69 files; final docs consistency refresh |
+| 20 Dec 2026 | Follow-ups B2, B1, B4, P1/P3/P4, P5; review fixes | Commits `6e59ea7`, `7e247c4`, `78915e1`, `014b18f` (revision `f849fbbed994`), `3bda722`; review fixes `39d8a9e`; 532 backend tests, 398 frontend tests across 69 files; final docs consistency refresh |
