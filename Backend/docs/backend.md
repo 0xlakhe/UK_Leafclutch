@@ -796,7 +796,7 @@ The stub is never applied to Supabase. The `9b7d2e4a6c1f` migration fails closed
 
 ### Migrations
 
-There are five revisions, in order:
+There are six revisions, in order:
 
 | Revision | Purpose |
 |---|---|
@@ -804,7 +804,8 @@ There are five revisions, in order:
 | `7231f6607c71` | Structural seeds: page sections, legal keys and the site-settings singleton. |
 | `9b7d2e4a6c1f` | Supabase Auth profile rewrite and the `auth.users` foreign key. |
 | `5f1c8a2d7b64` | Media-reference guard. |
-| `b4e7c2a9d1f5` | `public.revoke_user_sessions(uuid)` and the session-revocation path. Current head. |
+| `b4e7c2a9d1f5` | `public.revoke_user_sessions(uuid)` and the session-revocation path. |
+| `f849fbbed994` | Follow-up admin list indexes: media live created order, enquiry created order and six ordered live-order indexes. Current head. |
 
 Never edit an applied migration; add a new revision. Check reversibility and drift only against the local Docker database:
 
@@ -814,7 +815,7 @@ uv run alembic upgrade head
 uv run alembic check
 ```
 
-The repository `.env` may point at the development Supabase project. Keep local Alembic commands on the Docker database URL; the security review records why. The development Supabase project is at head `b4e7c2a9d1f5`; never run the development seed against staging or production.
+The repository `.env` may point at the development Supabase project. Keep local Alembic commands on the Docker database URL; the security review records why. The development Supabase project is at `b4e7c2a9d1f5`; the local-only `f849fbbed994` index revision has not been applied there. Never run the development seed against staging or production.
 
 ### Development demo seed
 
@@ -995,7 +996,7 @@ The backend is complete, but the launch is not. The following are open and are n
 | Gap | Current state | What closes it |
 |---|---|---|
 | Production and staging environments | Not provisioned | Create the London projects, host, DNS, TLS, secrets and worker; run `docs/deployment.md` §10 and fill the evidence log. |
-| Development Supabase revision | At `5f1c8a2d7b64`; code head is `b4e7c2a9d1f5` | Apply `b4e7c2a9d1f5` to development before exercising the session-revocation/disable flow there. |
+| Development Supabase revision | At `5f1c8a2d7b64`; code head is `f849fbbed994` | Apply pending revisions through `f849fbbed994` to development before exercising the session-revocation/disable flow and index checks there. |
 | Production backups and restore | Not configured or tested | Enable daily backups or PITR, copy both Storage buckets, restore to staging and record the evidence. |
 | BFF and frontend | Placeholder | Build the Next.js BFF, public site and admin UI; complete the end-to-end auth, invite, reset, preview and publishing flows. |
 | Content and legal sign-off | Not supplied | Approve the landing copy, company details, four legal pages and consent wording; no placeholder claims. |

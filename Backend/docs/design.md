@@ -25,7 +25,7 @@ The build starts only when each gate has an approved artifact. No feature implem
 
 | Gate | Artifact | Done when |
 |---|---|---|
-| 0. Data | `Backend/docs/schema.md`, `Backend/docs/adr/` | 27 tables, RLS 27, five migrations at head `b4e7c2a9d1f5`. Complete. |
+| 0. Data | `Backend/docs/schema.md`, `Backend/docs/adr/` | 27 tables, RLS 27, six migrations at head `f849fbbed994`. Complete. |
 | 1. Backend application design | this document | Architecture, API style, security and build order approved. |
 | 2. API contract | `Backend/docs/api.md` plus OpenAPI 3.1 | Every endpoint has request, response, errors, auth and role rules; examples cover the critical success and failure flows in the guide and key OpenAPI operations; the OpenAPI validator and `tests/test_openapi_contract.py` pass. |
 | 3. Operations | `Backend/docs/deployment.md` plus an ADR | Self-hosted FastAPI host, environments, domains, secrets, CI, backups, restore test and monitoring approved. |

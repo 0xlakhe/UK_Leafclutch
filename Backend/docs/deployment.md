@@ -375,7 +375,7 @@ Preferred path (Supabase-managed restore to a new project):
 3. Name it `leafclutch-staging-restore-YYYYMMDD`, confirm the cost and wait for completion. The source project stays available; the new project is independent.
 4. Treat the restored project as staging: restrict dashboard access, do not publish its URL, do not send real email from it and never copy it to development.
 5. Reconfigure what the restore does not carry: Auth Site URL and redirects, SMTP, session/JWT settings, signing keys, API keys, Storage buckets, limits and CORS, Data API off, project settings and integrations. Use the staging values from §10.2–§10.5.
-6. Point the staging FastAPI at the restored project. Run `uv run alembic current` (expect `b4e7c2a9d1f5`) and `uv run alembic check`; both must be clean.
+6. Point the staging FastAPI at the restored project. Run `uv run alembic current` (expect `f849fbbed994`) and `uv run alembic check`; both must be clean.
 7. Copy the Storage objects from the production second copy, then compare object counts and spot-check one public URL and one private signed URL.
 8. Run the §10.10 smoke checks against staging.
 9. Record the result in §8.3, then delete the restored project or keep it as staging with a documented owner and retention. Do not leave production PII in an unowned project.
@@ -402,7 +402,7 @@ The logical path does not dump `auth` users or Storage objects by default and do
 Verification queries (read-only; run on the restored project):
 
 ```sql
-SELECT version_num FROM alembic_version;                     -- b4e7c2a9d1f5
+SELECT version_num FROM alembic_version;                     -- f849fbbed994
 SELECT count(*) AS app_tables,
        count(*) FILTER (WHERE c.relrowsecurity) AS rls_enabled
 FROM pg_class c
@@ -509,7 +509,7 @@ Legend: **[CODE]**, **[HUMAN]**, **[INFRA]**, **[VERIFY]**.
 - [ ] **[HUMAN]** Copy the **session pooler** admin URI and prefix the scheme with `postgresql+asyncpg://` as `MIGRATION_DATABASE_URL`. Use the direct connection for Alembic DDL if the pooler refuses DDL. If using the transaction pooler on 6543, append `?prepared_statement_cache_size=0`.
 - [ ] **[HUMAN]** Set `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `SUPABASE_JWKS_URL`, `SUPABASE_JWT_ISSUER`, `SUPABASE_JWT_AUDIENCE=authenticated` and `MIGRATION_DATABASE_URL` in the production secret store (§10.6). Do not put the `postgres` URI in `DATABASE_URL`.
 - [ ] **[CODE]** Apply migrations from the release commit with `MIGRATION_DATABASE_URL`: `uv sync --frozen && uv run alembic upgrade head`. On a fresh project this creates the 27 tables, guards, RLS and seeds, the session-revocation function and the `auth.users` foreign key.
-- [ ] **[CODE]** Run `uv run alembic current` (expect `b4e7c2a9d1f5`) and `uv run alembic check` (expect no new operations).
+- [ ] **[CODE]** Run `uv run alembic current` (expect `f849fbbed994`) and `uv run alembic check` (expect no new operations).
 - [ ] **[CODE]** Create the runtime role with `scripts/create_runtime_role.sql` as the migration role, using a password from the secret manager (§4.1 step 5). Copy the `leafclutch_api` session-pooler URI (username `leafclutch_api.<project-ref>`) into `DATABASE_URL`. Never commit or log the password.
 - [ ] **[VERIFY]** Verify the runtime role with the queries in §10.2.1. Expect 28/28 `public` tables with DML, sequence use, `EXECUTE` on `public.revoke_user_sessions(uuid)`, and permission denied for persistent DDL, direct `auth.sessions` access and row reads of `auth.users`/`auth.sessions`. Record the output in §10.12.
 - [ ] **[HUMAN]** Disable the Data API for the application tables: **Integrations → Data API → Enable Data API off**. Auth and Storage keep working. Verify the publishable key cannot query a table.

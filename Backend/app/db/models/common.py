@@ -90,6 +90,12 @@ def ordered_identity_args(table: str, versions: str, version_identity_column: st
             "published_sort_order",
             postgresql_where=text("published_version_id IS NOT NULL AND deleted_at IS NULL"),
         ),
+        Index(
+            f"ix_{table}_live_order",
+            "published_sort_order",
+            "id",
+            postgresql_where=text("deleted_at IS NULL"),
+        ),
     )
 
 

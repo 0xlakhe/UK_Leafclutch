@@ -178,6 +178,7 @@ erDiagram
 - PRIMARY KEY (id).
 - CHECK `ck_enquiries_status`: `status IN ('New', 'In progress', 'Closed')`.
 - INDEX `ix_enquiries_consent_version_id` (enquiries.consent_notice_version_id).
+- INDEX `ix_enquiries_created_at` (enquiries.created_at DESC, enquiries.id DESC).
 - INDEX `ix_enquiries_email` (enquiries.email).
 - INDEX `ix_enquiries_service_id` (enquiries.service_id).
 - INDEX `ix_enquiries_status_created_at` (enquiries.status, created_at DESC).
@@ -240,6 +241,7 @@ erDiagram
 - FK `fk_faqs_draft_version_identity` (id, draft_version_id) → (faq_versions.faq_id, faq_versions.id), ON DELETE RESTRICT.
 - FK `fk_faqs_published_version_identity` (id, published_version_id) → (faq_versions.faq_id, faq_versions.id), ON DELETE RESTRICT.
 - INDEX `ix_faqs_draft_version_id` (faqs.draft_version_id).
+- INDEX `ix_faqs_live_order` (faqs.published_sort_order, faqs.id); WHERE `deleted_at IS NULL`.
 - INDEX `ix_faqs_published_order` (faqs.published_sort_order); WHERE `published_version_id IS NOT NULL AND deleted_at IS NULL`.
 - INDEX `ix_faqs_published_version_id` (faqs.published_version_id).
 
@@ -350,6 +352,7 @@ erDiagram
 - PRIMARY KEY (id).
 - CHECK `ck_media_visibility`: `visibility IN ('public', 'private')`.
 - UNIQUE `uq_media_bucket_key` (bucket, object_key).
+- INDEX `ix_media_live_created_at` (media.created_at DESC, media.id DESC); WHERE `deleted_at IS NULL`.
 - INDEX `ix_media_uploader_user_id` (media.uploader_user_id).
 
 #### `page_section_versions`
@@ -452,6 +455,7 @@ erDiagram
 - FK `auto-named` (created_by_user_id) → (users.id), ON DELETE RESTRICT.
 - PRIMARY KEY (id).
 - INDEX `ix_products_draft_version_id` (products.draft_version_id).
+- INDEX `ix_products_live_order` (products.published_sort_order, products.id); WHERE `deleted_at IS NULL`.
 - INDEX `ix_products_published_order` (products.published_sort_order); WHERE `published_version_id IS NOT NULL AND deleted_at IS NULL`.
 - INDEX `ix_products_published_version_id` (products.published_version_id).
 - INDEX `uq_products_live_slug` (products.slug); UNIQUE; WHERE `deleted_at IS NULL`.
@@ -524,6 +528,7 @@ erDiagram
 - FK `fk_projects_published_version_identity` (id, published_version_id) → (project_versions.project_id, project_versions.id), ON DELETE RESTRICT.
 - CHECK `ck_projects_draft_state`: `draft_state IN ('draft', 'in_review')`.
 - INDEX `ix_projects_draft_version_id` (projects.draft_version_id).
+- INDEX `ix_projects_live_order` (projects.published_sort_order, projects.id); WHERE `deleted_at IS NULL`.
 - INDEX `ix_projects_published_order` (projects.published_sort_order); WHERE `published_version_id IS NOT NULL AND deleted_at IS NULL`.
 - INDEX `ix_projects_published_version_id` (projects.published_version_id).
 - INDEX `uq_projects_live_slug` (projects.slug); UNIQUE; WHERE `deleted_at IS NULL`.
@@ -575,6 +580,7 @@ erDiagram
 - CHECK `ck_proof_items_sort_orders`: `draft_sort_order >= 0 AND published_sort_order >= 0`.
 - CHECK `ck_proof_items_kind`: `kind IN ('figure', 'testimonial', 'logo')`.
 - INDEX `ix_proof_items_draft_version_id` (proof_items.draft_version_id).
+- INDEX `ix_proof_items_live_order` (proof_items.published_sort_order, proof_items.id); WHERE `deleted_at IS NULL`.
 - INDEX `ix_proof_items_published_order` (proof_items.published_sort_order); WHERE `published_version_id IS NOT NULL AND deleted_at IS NULL`.
 - INDEX `ix_proof_items_published_version_id` (proof_items.published_version_id).
 
@@ -603,6 +609,7 @@ erDiagram
 - FK `auto-named` (updated_by_user_id) → (users.id), ON DELETE RESTRICT.
 - FK `auto-named` (created_by_user_id) → (users.id), ON DELETE RESTRICT.
 - INDEX `ix_service_categories_draft_version_id` (service_categories.draft_version_id).
+- INDEX `ix_service_categories_live_order` (service_categories.published_sort_order, service_categories.id); WHERE `deleted_at IS NULL`.
 - INDEX `ix_service_categories_published_order` (service_categories.published_sort_order); WHERE `published_version_id IS NOT NULL AND deleted_at IS NULL`.
 - INDEX `ix_service_categories_published_version_id` (service_categories.published_version_id).
 - INDEX `uq_service_categories_live_slug` (service_categories.slug); UNIQUE; WHERE `deleted_at IS NULL`.
@@ -676,6 +683,7 @@ erDiagram
 - CHECK `ck_services_sort_orders`: `draft_sort_order >= 0 AND published_sort_order >= 0`.
 - FK `auto-named` (updated_by_user_id) → (users.id), ON DELETE RESTRICT.
 - INDEX `ix_services_draft_version_id` (services.draft_version_id).
+- INDEX `ix_services_live_order` (services.published_sort_order, services.id); WHERE `deleted_at IS NULL`.
 - INDEX `ix_services_published_order` (services.published_sort_order); WHERE `published_version_id IS NOT NULL AND deleted_at IS NULL`.
 - INDEX `ix_services_published_version_id` (services.published_version_id).
 - INDEX `uq_services_live_slug` (services.slug); UNIQUE; WHERE `deleted_at IS NULL`.
@@ -904,7 +912,7 @@ There are no seed versions or public copy, service categories, services, project
 
 Use a Supabase project in London (`eu-west-2`) with Storage in the same region. Keep the Supabase Data API disabled for these tables and do not expose the secret key to a browser. Run Alembic with the Supabase `postgres`/migration role through `MIGRATION_DATABASE_URL`; the running API, email worker and retention job use the dedicated `leafclutch_api` login role through `DATABASE_URL`. The migration conditionally creates local `anon` and `authenticated` NOLOGIN roles only when absent, enables RLS on all 27 application tables and creates no policies for them.
 
-There are five revisions: `0e53351bd321` (schema and guards), `7231f6607c71` (structural seeds), `9b7d2e4a6c1f` (Supabase Auth profiles), `5f1c8a2d7b64` (media-reference guard) and `b4e7c2a9d1f5` (session revocation function), currently at head. Supabase owns the `auth` schema. Revision `9b7d2e4a6c1f` drops `users.password_hash`, `users.totp_secret` and `users.totp_enabled_at`; adds `users.mfa_enrolled_at` and `users.last_seen_at`; adds `invites.name`; drops `sessions`, `password_reset_tokens`, `recovery_codes` and `login_attempts`; and adds `users.id → auth.users.id` with `ON DELETE RESTRICT`. It never creates or alters `auth.users`. Alembic autogenerate skips every object in the `auth` schema. Local Docker Postgres receives a documented `auth.users` stub from `docker/init/01-supabase-auth-stub.sql` (or `scripts/bootstrap_local_auth_stub.sh` on an existing volume); this stub is never applied to Supabase. The migration fails closed if a `public.users` row has no matching `auth.users` row, so existing custom-auth identities must be recreated in Supabase before upgrading.
+There are six revisions: `0e53351bd321` (schema and guards), `7231f6607c71` (structural seeds), `9b7d2e4a6c1f` (Supabase Auth profiles), `5f1c8a2d7b64` (media-reference guard), `b4e7c2a9d1f5` (session revocation function) and `f849fbbed994` (follow-up admin list indexes), currently at head. Supabase owns the `auth` schema. Revision `9b7d2e4a6c1f` drops `users.password_hash`, `users.totp_secret` and `users.totp_enabled_at`; adds `users.mfa_enrolled_at` and `users.last_seen_at`; adds `invites.name`; drops `sessions`, `password_reset_tokens`, `recovery_codes` and `login_attempts`; and adds `users.id → auth.users.id` with `ON DELETE RESTRICT`. It never creates or alters `auth.users`. Alembic autogenerate skips every object in the `auth` schema. Local Docker Postgres receives a documented `auth.users` stub from `docker/init/01-supabase-auth-stub.sql` (or `scripts/bootstrap_local_auth_stub.sh` on an existing volume); this stub is never applied to Supabase. The migration fails closed if a `public.users` row has no matching `auth.users` row, so existing custom-auth identities must be recreated in Supabase before upgrading.
 
 FastAPI needs DML for profile, content and enquiry writes, sequence use, and `EXECUTE` on `public.revoke_user_sessions(uuid)` when disabling a user. It has no `auth` schema or table grants and does not read `auth.users` or any other `auth` table; the function owns the `auth.sessions` delete as the migration role. The foreign-key check from `public.users` to `auth.users` runs in the database's internal RI triggers and needs no `SELECT` grant on `auth.users`.
 
