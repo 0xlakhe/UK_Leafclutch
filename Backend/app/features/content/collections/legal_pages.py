@@ -12,12 +12,34 @@ from app.db.models import LegalPage, LegalPageVersion
 from app.features.content.collections.base import (
     BaseAdapter,
     CollectionRules,
+    ListOrder,
     ReviewQueueSpec,
     _as_date,
     _invalid_stored,
     _needle,
 )
 from app.features.content.schemas import Collection, LegalPageData
+
+LEGAL_PAGE_RANKS = {
+    "privacy": 0,
+    "cookies": 1,
+    "terms": 2,
+    "accessibility": 3,
+}
+
+
+def _legal_rank(page_key: str) -> int:
+    return LEGAL_PAGE_RANKS.get(page_key, 4)
+
+
+def _legal_order_expression():
+    return case(
+        (LegalPage.page_key == "privacy", 0),
+        (LegalPage.page_key == "cookies", 1),
+        (LegalPage.page_key == "terms", 2),
+        (LegalPage.page_key == "accessibility", 3),
+        else_=4,
+    )
 
 
 class LegalPageAdapter(BaseAdapter):
@@ -40,15 +62,15 @@ class LegalPageAdapter(BaseAdapter):
     def identity_key(self, identity: LegalPage) -> str:
         return identity.page_key
 
-    def list_order(self) -> tuple[Any, ...]:
-        order = case(
-            (LegalPage.page_key == "privacy", 0),
-            (LegalPage.page_key == "cookies", 1),
-            (LegalPage.page_key == "terms", 2),
-            (LegalPage.page_key == "accessibility", 3),
-            else_=4,
+    @property
+    def list_order(self) -> ListOrder:
+        return ListOrder(
+            name=self.name,
+            expressions=(_legal_order_expression(),),
+            value_types=(int,),
+            id_column=LegalPage.id,
+            key_from_row=lambda row: (_legal_rank(row.page_key),),
         )
-        return (order, LegalPage.id)
 
     def apply_search(self, query: Select, q: str) -> Select:
         needle = _needle(q)

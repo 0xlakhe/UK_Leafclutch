@@ -13,6 +13,7 @@ from app.db.models import PageSection, PageSectionVersion
 from app.features.content.collections.base import (
     BaseAdapter,
     CollectionRules,
+    ListOrder,
     MediaReference,
     PayloadIdentityRule,
     ReviewQueueSpec,
@@ -63,8 +64,15 @@ class PageSectionAdapter(BaseAdapter):
     def identity_key(self, identity: PageSection) -> str:
         return identity.section_key
 
-    def list_order(self) -> tuple[Any, ...]:
-        return (PageSection.position, PageSection.id)
+    @property
+    def list_order(self) -> ListOrder:
+        return ListOrder(
+            name=self.name,
+            expressions=(PageSection.position,),
+            value_types=(int,),
+            id_column=PageSection.id,
+            key_from_row=lambda row: (row.position,),
+        )
 
     def apply_search(self, query: Select, q: str) -> Select:
         return query.where(

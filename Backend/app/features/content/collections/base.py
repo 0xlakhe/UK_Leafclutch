@@ -16,7 +16,7 @@ from typing import Any, Literal, Protocol
 from uuid import UUID
 
 from pydantic import BaseModel
-from sqlalchemy import Select
+from sqlalchemy import Select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import APIError
@@ -106,6 +106,45 @@ class ReviewQueueSpec:
     fallback_column: str | None = None
 
 
+@dataclass(frozen=True)
+class ListOrder:
+    """Declared admin list order and its keyset cursor key.
+
+    ``expressions`` are the non-id ORDER BY expressions, ``value_types`` the
+    matching cursor scalar types and ``id_column`` the final tie-breaker.
+    ``key_from_row`` reads those non-id values from an identity row.
+    """
+
+    name: str
+    expressions: tuple[Any, ...]
+    value_types: tuple[type[Any], ...]
+    id_column: Any
+    key_from_row: Callable[[Any], tuple[Any, ...]]
+
+    def __post_init__(self) -> None:
+        if len(self.expressions) != len(self.value_types):
+            raise ValueError(
+                "List order expressions and cursor value types must align."
+            )
+
+    @property
+    def order_by(self) -> tuple[Any, ...]:
+        return (*self.expressions, self.id_column)
+
+    def row_values(self, row: Any) -> tuple[Any, ...]:
+        values = self.key_from_row(row)
+        if len(values) != len(self.expressions):
+            raise ValueError("List order key reader returned the wrong arity.")
+        return values
+
+    def after(self, values: tuple[Any, ...], item_id: UUID) -> Any:
+        if len(values) != len(self.expressions):
+            raise ValueError("List order cursor key has the wrong arity.")
+        if self.expressions:
+            return tuple_(*self.order_by) > (*values, item_id)
+        return self.id_column > item_id
+
+
 class CollectionAdapter(Protocol):
     """The collection-specific facts and mapping hooks behind content workflow."""
 
@@ -129,7 +168,8 @@ class CollectionAdapter(Protocol):
 
     def identity_key(self, identity: Any) -> str | None: ...
 
-    def list_order(self) -> tuple[Any, ...]: ...
+    @property
+    def list_order(self) -> ListOrder: ...
 
     def apply_status(self, query: Select, status: ContentStatus | str) -> Select: ...
 
@@ -239,11 +279,24 @@ class BaseAdapter:
     def identity_key(self, identity: Any) -> str | None:
         return None
 
-    def list_order(self) -> tuple[Any, ...]:
+    @property
+    def list_order(self) -> ListOrder:
         model = self.identity_model
         if self.ordered:
-            return (model.published_sort_order, model.id)
-        return (model.id,)
+            return ListOrder(
+                name=self.name,
+                expressions=(model.published_sort_order,),
+                value_types=(int,),
+                id_column=model.id,
+                key_from_row=lambda row: (row.published_sort_order,),
+            )
+        return ListOrder(
+            name=self.name,
+            expressions=(),
+            value_types=(),
+            id_column=model.id,
+            key_from_row=lambda row: (),
+        )
 
     def apply_status(self, query: Select, status: ContentStatus | str) -> Select:
         model = self.identity_model

@@ -208,7 +208,7 @@ All admin content routes require a session. Editors may read, create/edit drafts
 
 | Method | Path                                                      | Role         | Success                      | Notes                                                         |
 | ------ | --------------------------------------------------------- | ------------ | ---------------------------- | ------------------------------------------------------------- |
-| GET    | `/api/v1/admin/content/{collection}`                            | Editor/Admin | `200 {items, next_cursor}` | Filters: `status`, `q`, `category_id`, `kind`.        |
+| GET    | `/api/v1/admin/content/{collection}`                            | Editor/Admin | `200 {items, next_cursor}` | Filters: `status`, `q`, `category_id`, `kind`; keyset pagination in declared order. |
 | POST   | `/api/v1/admin/content/{collection}`                            | Editor/Admin | `201 ContentItemDetail`    | Not for fixed collections. Creates identity + draft.          |
 | GET    | `/api/v1/admin/content/{collection}/{id}`                       | Editor/Admin | `200 ContentItemDetail`    | Includes draft, published and version summary.                |
 | PUT    | `/api/v1/admin/content/{collection}/{id}/draft`                 | Editor/Admin | `200 ContentVersion`       | New immutable version; `If-Match` or `expected_version_id` must match an existing draft, and both are omitted for a first draft. |
@@ -220,6 +220,8 @@ All admin content routes require a session. Editors may read, create/edit drafts
 | GET    | `/api/v1/admin/content/{collection}/{id}/versions/{version_id}` | Editor/Admin | `200 ContentVersion`       | Full immutable version.                                       |
 | DELETE | `/api/v1/admin/content/{collection}/{id}`                       | Editor/Admin | `204`                      | Admin: any unpublished non-fixed item. Editor: own unreviewed draft only. Fixed, published or in-review items return `409 invalid_state`; another owner or null creator returns `403 forbidden`; referenced categories return `409 category_in_use`. |
 | POST   | `/api/v1/admin/content/{collection}/order`                      | Admin        | `200 {items}`              | Collection-level published order; fixed collections refuse.   |
+
+`GET /admin/content/{collection}` uses keyset paging in the collection's declared admin order and returns an opaque `next_cursor`; the final page has `next_cursor: null`. Ordered collections (`services`, `service-categories`, `projects`, `proof-items`, `faqs`, `products`) order by `(published_sort_order, id)` ascending; `page-sections` by `(position, id)`; `legal-pages` by the fixed rank `privacy=0, cookies=1, terms=2, accessibility=3, else=4` then `id`; `site-settings` by `(settings_key, id)`. Pass `next_cursor` back unchanged as `cursor` for the same endpoint, filters and order; it is not an offset. Invalid, tampered or wrong-order cursors return `422 validation_error` with `fields.cursor`. `limit` remains 1–100 with a default of 20.
 
 Generic item shape:
 

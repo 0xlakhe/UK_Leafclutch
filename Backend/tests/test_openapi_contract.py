@@ -275,6 +275,16 @@ def test_content_delete_contract(spec: dict) -> None:
     assert "created_by" not in summary["required"]
 
 
+def test_cursor_parameter_describes_keyset_pagination(spec: dict) -> None:
+    cursor = spec["components"]["parameters"]["Cursor"]
+    assert cursor["name"] == "cursor"
+    assert cursor["in"] == "query"
+    assert cursor["schema"] == {"type": "string"}
+    description = cursor["description"]
+    for phrase in ("Opaque", "keyset cursor", "next_cursor", "not an offset"):
+        assert phrase in description, phrase
+
+
 def test_media_delete_contract(spec: dict) -> None:
     operation = spec["paths"]["/api/v1/admin/media/{id}"]["delete"]
     assert operation["x-required-role"] == "Editor/Admin"

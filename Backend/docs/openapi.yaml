@@ -1898,6 +1898,9 @@ components:
     Cursor:
       name: cursor
       in: query
+      description: >-
+        Opaque keyset cursor returned as `next_cursor`; pass it back unchanged
+        for the same endpoint, filters and order. It is not an offset.
       schema:
         type: string
     Limit:

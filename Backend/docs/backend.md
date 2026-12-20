@@ -304,7 +304,7 @@ The schema doc lists every table and rule. Read it before changing a query, a li
 - **Base path.** Business routes use `/api/v1`. `GET /health` and `GET /health/ready` sit outside the version prefix. The OpenAPI server URL is `/`.
 - **Format.** JSON only, UTF-8, `snake_case` fields. IDs are UUID strings. Timestamps are RFC 3339 UTC; dates are `YYYY-MM-DD`. Slugs are lowercase and hyphenated.
 - **Versioning.** Additive changes are preferred. Removing or renaming a field, changing a type or changing an auth requirement is breaking and needs a new version.
-- **Pagination.** Admin lists return `{ "items": [...], "next_cursor": "..." }`. The cursor is opaque, is passed back as `cursor`, and the default page size is 20 with a maximum of 100. Public arrays are bounded; featured projects are capped at six.
+- **Pagination.** Admin lists return `{ "items": [...], "next_cursor": "..." }`. The cursor is opaque, is passed back as `cursor`, and the default page size is 20 with a maximum of 100. Admin content lists use keyset paging in each collection's declared admin order: ordered collections by `(published_sort_order, id)`, `page-sections` by `(position, id)`, `legal-pages` by fixed rank (`privacy=0, cookies=1, terms=2, accessibility=3, else=4`) then `id`, and `site-settings` by `(settings_key, id)`. Invalid, tampered or wrong-order cursors return `422 validation_error` with `fields.cursor`. Other admin lists and content versions keep the newest-first `(created_at DESC, id DESC)` cursor. Public arrays are bounded; featured projects are capped at six.
 - **Concurrency.** A draft save sends `If-Match: "<draft_version_id>"` or `expected_version_id` in the body. The two must agree if both are present. A stale or missing match returns `409 version_conflict`. The header is the recommended form.
 - **Idempotency.** Phase 1 has no general `Idempotency-Key` store. Publish and approval are guarded by state and unique constraints. The enquiry form disables double-submit and the rate limiter is the backstop. Add an idempotency table only if duplicate enquiries become a real problem.
 - **Errors.** The shared envelope in section 3 applies to every route. `422 validation_error` includes all field errors together.
@@ -350,7 +350,7 @@ All paths and methods below exist in [`docs/openapi.yaml`](openapi.yaml). The ta
 
 | Method | Path | Auth or role | Purpose |
 |---|---|---|---|
-| GET | `/api/v1/admin/content/{collection}` | Editor/Admin | List content items with `status`, `q`, `category_id` and `kind` filters where the collection supports them. |
+| GET | `/api/v1/admin/content/{collection}` | Editor/Admin | List content items with `status`, `q`, `category_id` and `kind` filters where the collection supports them, using keyset pagination in the collection's declared admin order; invalid cursors return `422 validation_error` on `cursor`. |
 | POST | `/api/v1/admin/content/{collection}` | Editor/Admin | Create an identity and its first draft; rejected for fixed collections. |
 | POST | `/api/v1/admin/content/{collection}/order` | Admin | Set the published order for an ordered collection in one transaction. |
 | GET | `/api/v1/admin/content/{collection}/{id}` | Editor/Admin | Read an item with its draft, published version and version summary. |
@@ -698,7 +698,7 @@ A media row referenced by an approval, a project version, a proof item, a servic
 
 ## 10. Admin content and publishing
 
-The admin API is a generic content workflow over a collection registry. The router and invariant module do not know each collection's payload shape; each adapter declares its payload model, identity/version mapping, list ordering, category and Media references, publication gate, guard metadata and review metadata. `content/workflow.py` owns the complete mutation transaction sequence, `content/queries.py` is the read interface, and `content/records.py` holds shared record helpers; no sibling module imports private helpers. `content/invariants.py` owns payload discriminator checks, category dependencies, live public Media checks, approval gates and reference blockers, so a new collection cannot inherit silent no-op validation rules. This is why one set of routes serves nine collections.
+The admin API is a generic content workflow over a collection registry. The router and invariant module do not know each collection's payload shape; each adapter declares its payload model, identity/version mapping, list order and keyset cursor key, category and Media references, publication gate, guard metadata and review metadata. `content/workflow.py` owns the complete mutation transaction sequence and uses the same declared order for order responses, `content/queries.py` is the read interface and builds list ORDER BY and keyset predicates from that declaration, and `content/records.py` holds shared record helpers; no sibling module imports private helpers. `content/invariants.py` owns payload discriminator checks, category dependencies, live public Media checks, approval gates and reference blockers, so a new collection cannot inherit silent no-op validation rules. This is why one set of routes serves nine collections.
 
 ### Lifecycle actions
 

@@ -16,9 +16,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.pagination import (
     decode_cursor,
-    decode_offset_cursor,
+    decode_keyset_cursor,
     encode_cursor,
-    encode_offset_cursor,
+    encode_keyset_cursor,
 )
 from app.features.content.collections.base import CollectionAdapter
 from app.features.content.records import (
@@ -60,16 +60,25 @@ async def list_content(
         query = adapter.apply_category(query, category_id)
     if kind is not None:
         query = adapter.apply_kind(query, kind)
-    query = query.order_by(*adapter.list_order())
+    order = adapter.list_order
+    if cursor is not None:
+        cursor_values, cursor_id = decode_keyset_cursor(
+            cursor,
+            order_name=order.name,
+            value_types=order.value_types,
+        )
+        query = query.where(order.after(cursor_values, cursor_id))
+    query = query.order_by(*order.order_by)
 
-    offset = decode_offset_cursor(cursor) if cursor is not None else 0
-    rows = list(
-        await session.scalars(query.offset(offset).limit(limit + 1))
-    )
+    rows = list(await session.scalars(query.limit(limit + 1)))
     has_more = len(rows) > limit
     rows = rows[:limit]
     next_cursor = (
-        encode_offset_cursor(offset + len(rows))
+        encode_keyset_cursor(
+            order.name,
+            order.row_values(rows[-1]),
+            rows[-1].id,
+        )
         if has_more and rows
         else None
     )

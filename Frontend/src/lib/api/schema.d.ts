@@ -565,6 +565,7 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
+                    /** @description Opaque keyset cursor returned as `next_cursor`; pass it back unchanged for the same endpoint, filters and order. It is not an offset. */
                     cursor?: components["parameters"]["Cursor"];
                     limit?: components["parameters"]["Limit"];
                     status?: "draft" | "in_review" | "published" | "unpublished";
@@ -1059,6 +1060,7 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
+                    /** @description Opaque keyset cursor returned as `next_cursor`; pass it back unchanged for the same endpoint, filters and order. It is not an offset. */
                     cursor?: components["parameters"]["Cursor"];
                     limit?: components["parameters"]["Limit"];
                 };
@@ -1267,6 +1269,7 @@ export interface paths {
                     project_version_id?: string;
                     proof_item_version_id?: string;
                     status?: "active" | "expired" | "revoked";
+                    /** @description Opaque keyset cursor returned as `next_cursor`; pass it back unchanged for the same endpoint, filters and order. It is not an offset. */
                     cursor?: components["parameters"]["Cursor"];
                     limit?: components["parameters"]["Limit"];
                 };
@@ -1431,6 +1434,7 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
+                    /** @description Opaque keyset cursor returned as `next_cursor`; pass it back unchanged for the same endpoint, filters and order. It is not an offset. */
                     cursor?: components["parameters"]["Cursor"];
                     limit?: components["parameters"]["Limit"];
                     q?: string;
@@ -1683,6 +1687,7 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
+                    /** @description Opaque keyset cursor returned as `next_cursor`; pass it back unchanged for the same endpoint, filters and order. It is not an offset. */
                     cursor?: components["parameters"]["Cursor"];
                     limit?: components["parameters"]["Limit"];
                     status?: "New" | "In progress" | "Closed";
@@ -1922,6 +1927,7 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
+                    /** @description Opaque keyset cursor returned as `next_cursor`; pass it back unchanged for the same endpoint, filters and order. It is not an offset. */
                     cursor?: components["parameters"]["Cursor"];
                     limit?: components["parameters"]["Limit"];
                 };
@@ -1964,6 +1970,7 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
+                    /** @description Opaque keyset cursor returned as `next_cursor`; pass it back unchanged for the same endpoint, filters and order. It is not an offset. */
                     cursor?: components["parameters"]["Cursor"];
                     limit?: components["parameters"]["Limit"];
                     /**
@@ -2327,6 +2334,7 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
+                    /** @description Opaque keyset cursor returned as `next_cursor`; pass it back unchanged for the same endpoint, filters and order. It is not an offset. */
                     cursor?: components["parameters"]["Cursor"];
                     limit?: components["parameters"]["Limit"];
                     /** @description Filter by the staff actor id. */
@@ -3773,6 +3781,7 @@ export interface components {
         Id: string;
         VersionId: string;
         LegalPageKey: "privacy" | "cookies" | "terms" | "accessibility";
+        /** @description Opaque keyset cursor returned as `next_cursor`; pass it back unchanged for the same endpoint, filters and order. It is not an offset. */
         Cursor: string;
         Limit: number;
         /** @description The draft version id the client last read. A stale value returns 409. */

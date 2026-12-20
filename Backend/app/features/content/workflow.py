@@ -474,7 +474,7 @@ async def order_content(
         await session.scalars(
             select(model)
             .where(model.deleted_at.is_(None))
-            .order_by(*adapter.list_order())
+            .order_by(*adapter.list_order.order_by)
         )
     )
     return ContentItemList(

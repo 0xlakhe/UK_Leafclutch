@@ -12,6 +12,7 @@ from app.db.models import SiteSettings, SiteSettingVersion
 from app.features.content.collections.base import (
     BaseAdapter,
     CollectionRules,
+    ListOrder,
     MediaReference,
     _invalid_stored,
     _needle,
@@ -57,8 +58,15 @@ class SiteSettingsAdapter(BaseAdapter):
     def identity_key(self, identity: SiteSettings) -> str:
         return identity.settings_key
 
-    def list_order(self) -> tuple[Any, ...]:
-        return (SiteSettings.settings_key, SiteSettings.id)
+    @property
+    def list_order(self) -> ListOrder:
+        return ListOrder(
+            name=self.name,
+            expressions=(SiteSettings.settings_key,),
+            value_types=(str,),
+            id_column=SiteSettings.id,
+            key_from_row=lambda row: (row.settings_key,),
+        )
 
     def apply_search(self, query: Select, q: str) -> Select:
         return query.where(
