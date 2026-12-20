@@ -35,6 +35,27 @@ export async function createInviteAction(
   });
 }
 
+export async function updateNameAction(
+  _previous: AdminActionState,
+  formData: FormData,
+): Promise<AdminActionState> {
+  return runAdminAction({
+    formData,
+    decode: (form) =>
+      accept({
+        id: form.text("user_id"),
+        name: form.text("name"),
+      }),
+    execute: (client, input) =>
+      updateUser(client, { path: { id: input.id } }, { name: input.name }),
+    success: () => ({
+      message: "Staff display name updated.",
+      redirectTo: "/admin/users?notice=name-updated",
+      revalidate: STAFF_PATHS,
+    }),
+  });
+}
+
 export async function updateRoleAction(
   _previous: AdminActionState,
   formData: FormData,

@@ -60,7 +60,7 @@ pnpm test:e2e
 | `/admin/approvals` | Signed admin session + `aal2`, Admin | Record and revoke project/proof approvals with private evidence. |
 | `/admin/enquiries`, `/admin/enquiries/[id]` | Signed admin session + `aal2`, Admin | Enquiry list, filters, notes, status, first reply and hard delete. |
 | `/admin/enquiries/export` | Signed admin session + `aal2`, Admin | CSV download proxied through the Next.js route handler. |
-| `/admin/users` | Signed admin session + `aal2`, Admin | Invites, roles, disable/enable, password and MFA resets. |
+| `/admin/users` | Signed admin session + `aal2`, Admin | Invites, display names, roles, disable/enable, password and MFA resets. |
 | `/admin/audit` | Signed admin session + `aal2`, Admin | Append-only audit list with filters and redacted summaries. |
 
 ## Environment

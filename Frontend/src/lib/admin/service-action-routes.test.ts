@@ -68,6 +68,7 @@ import {
   resendInviteAction,
   revokeInviteAction,
   setUserDisabledAction,
+  updateNameAction,
   updateRoleAction,
 } from "@/app/admin/(protected)/users/actions";
 import { IDLE_PRESIGN_STATE } from "@/lib/admin/media-upload";
@@ -701,6 +702,53 @@ describe("user route actions", () => {
     expect(state).toMatchObject({
       status: "error",
       issue: { kind: "state", code: "last_admin" },
+    });
+  });
+
+  it("updates a staff display name and maps backend name validation errors", async () => {
+    services.updateUser.mockResolvedValue(
+      ok(staffUser({ name: "Renamed Staff" })),
+    );
+    services.updateUser.mockResolvedValueOnce(
+      fail(
+        apiError("validation_error", 422, {
+          message: "Check the highlighted fields.",
+          fields: { name: "Remove control characters from the name." },
+        }),
+      ),
+    );
+
+    const invalid = await updateNameAction(
+      IDLE_ACTION_STATE,
+      form({ user_id: STAFF_ID, name: "Bad\tName" }),
+    );
+    expect(services.updateUser).toHaveBeenCalledWith(
+      client,
+      { path: { id: STAFF_ID } },
+      { name: "Bad\tName" },
+    );
+    expect(invalid).toMatchObject({
+      status: "error",
+      issue: {
+        kind: "validation",
+        code: "validation_error",
+        fields: { name: "Remove control characters from the name." },
+      },
+    });
+
+    const saved = await updateNameAction(
+      IDLE_ACTION_STATE,
+      form({ user_id: STAFF_ID, name: "  Renamed Staff  " }),
+    );
+    expect(services.updateUser).toHaveBeenLastCalledWith(
+      client,
+      { path: { id: STAFF_ID } },
+      { name: "Renamed Staff" },
+    );
+    expect(saved).toMatchObject({
+      status: "success",
+      message: "Staff display name updated.",
+      redirectTo: "/admin/users?notice=name-updated",
     });
   });
 });

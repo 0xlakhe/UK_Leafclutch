@@ -2,7 +2,8 @@
 
 Every route requires a Bearer token, ``aal2`` and the Admin role through
 ``require_admin``. Responses stay ``Cache-Control: no-store`` from the request
-middleware. Audit rows carry metadata only, never emails, tokens or secrets.
+middleware. Audit rows carry metadata only, never display names, emails, tokens
+or secrets.
 
 The invite routes are declared before ``/{user_id}`` so ``invites`` is not
 captured as a staff id.
@@ -172,6 +173,7 @@ async def update_staff_user(
         admin,
         actor,
         user_id,
+        name=payload.name,
         role=payload.role,
         disabled=payload.disabled,
     )

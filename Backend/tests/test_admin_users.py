@@ -479,17 +479,307 @@ async def test_role_change_and_disable_in_one_request(api, db_session, keypair) 
     ]
 
 
+async def test_name_role_and_disable_commit_together_with_deterministic_audit(
+    api, db_session, keypair
+) -> None:
+    private_key, _ = keypair
+    admin_id, headers = await staff_headers(db_session, private_key)
+    other_admin_id = await create_profile(
+        db_session,
+        role="Admin",
+        name="Old Admin Name",
+        email="other.admin@example.org",
+    )
+    await add_sessions(db_session, other_admin_id, 1)
+
+    response = await api.client.patch(
+        f"{ADMIN}/{other_admin_id}",
+        headers=headers,
+        json={
+            "name": "New Admin Name",
+            "role": "Editor",
+            "disabled": True,
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["name"] == "New Admin Name"
+    assert body["role"] == "Editor"
+    assert body["disabled_at"] is not None
+    assert api.admin.banned == [other_admin_id]
+    assert await session_count(db_session, other_admin_id) == 0
+
+    stored = (
+        await db_session.execute(
+            text(
+                "SELECT name, role, disabled_at FROM users WHERE id = :id"
+            ),
+            {"id": other_admin_id},
+        )
+    ).one()
+    assert stored.name == "New Admin Name"
+    assert stored.role == "Editor"
+    assert stored.disabled_at is not None
+
+    rows = await user_audit(db_session)
+    assert [row["action"] for row in rows] == [
+        "user.role_change",
+        "user.name_change",
+        "user.disable",
+    ]
+    assert all(
+        row["summary"] in {
+            "Staff role changed.",
+            "Staff display name changed.",
+            "Staff account disabled.",
+        }
+        for row in rows
+    )
+    by_action = {row["action"]: json.loads(row["changes"]) for row in rows}
+    assert by_action["user.role_change"] == {"from": "Admin", "to": "Editor"}
+    assert by_action["user.name_change"] == {}
+    assert by_action["user.disable"] == {"disabled": True}
+    serialised = " ".join(
+        row["summary"] + row["changes"] for row in rows
+    )
+    for private_value in (
+        "Old Admin Name",
+        "New Admin Name",
+        "other.admin@example.org",
+    ):
+        assert private_value not in serialised
+    assert admin_id != other_admin_id
+
+
+async def test_admin_renames_a_staff_profile_with_metadata_only_audit(
+    api, db_session, keypair
+) -> None:
+    private_key, _ = keypair
+    admin_id, headers = await staff_headers(db_session, private_key)
+    editor_id = await create_profile(
+        db_session,
+        role="Editor",
+        name="Old Editor Name",
+        email="old.editor@example.org",
+    )
+    await db_session.execute(
+        text(
+            "UPDATE users SET updated_at = now() - INTERVAL '1 hour' WHERE id = :id"
+        ),
+        {"id": editor_id},
+    )
+    old_updated = await db_session.scalar(
+        text("SELECT updated_at FROM users WHERE id = :id"), {"id": editor_id}
+    )
+    assert old_updated is not None
+
+    response = await api.client.patch(
+        f"{ADMIN}/{editor_id}", headers=headers, json={"name": "  José 🙂  "}
+    )
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["name"] == "José 🙂"
+    assert body["email"] == "old.editor@example.org"
+    assert body["role"] == "Editor"
+    new_updated = datetime.fromisoformat(
+        body["updated_at"].replace("Z", "+00:00")
+    )
+    assert new_updated > old_updated
+    stored = await db_session.scalar(
+        text("SELECT name FROM users WHERE id = :id"), {"id": editor_id}
+    )
+    assert stored == "José 🙂"
+
+    row = (
+        await db_session.execute(
+            text(
+                "SELECT action, entity_id, actor_user_id, summary, changes::text AS changes "
+                "FROM audit_log WHERE action = 'user.name_change'"
+            )
+        )
+    ).one()
+    assert row.entity_id == editor_id
+    assert row.actor_user_id == admin_id
+    assert row.summary == "Staff display name changed."
+    assert json.loads(row.changes) == {}
+    serialised = " ".join(
+        str(value) for value in (row.summary, row.changes, row.entity_id)
+    )
+    for private_value in ("Old Editor Name", "José 🙂", "old.editor@example.org"):
+        assert private_value not in serialised
+
+    audit_response = await api.client.get(
+        "/api/v1/admin/audit",
+        headers=headers,
+        params={"entity_type": "user", "entity_id": str(editor_id)},
+    )
+    assert audit_response.status_code == 200
+    entries = audit_response.json()["items"]
+    name_entry = next(
+        entry for entry in entries if entry["action"] == "user.name_change"
+    )
+    assert name_entry["changes"] == {}
+    assert "Old Editor Name" not in audit_response.text
+    assert "José 🙂" not in audit_response.text
+    assert "old.editor@example.org" not in audit_response.text
+
+
+async def test_name_change_trims_and_accepts_maximum_length(
+    api, db_session, keypair
+) -> None:
+    private_key, _ = keypair
+    _, headers = await staff_headers(db_session, private_key)
+    editor_id = await create_profile(
+        db_session, role="Editor", name="Length Editor"
+    )
+    max_name = "A" * 200
+
+    response = await api.client.patch(
+        f"{ADMIN}/{editor_id}",
+        headers=headers,
+        json={"name": max_name},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["name"] == max_name
+    assert (
+        await db_session.scalar(
+            text("SELECT name FROM users WHERE id = :id"), {"id": editor_id}
+        )
+    ) == max_name
+
+
+async def test_name_change_does_not_trigger_last_admin_guard(
+    api, db_session, keypair
+) -> None:
+    private_key, _ = keypair
+    admin_id, headers = await staff_headers(db_session, private_key)
+
+    response = await api.client.patch(
+        f"{ADMIN}/{admin_id}",
+        headers=headers,
+        json={"name": "Renamed Sole Admin"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["name"] == "Renamed Sole Admin"
+    assert response.json()["role"] == "Admin"
+    rows = await user_audit(db_session)
+    assert [(row["action"], row["summary"]) for row in rows] == [
+        ("user.name_change", "Staff display name changed.")
+    ]
+    assert json.loads(rows[0]["changes"]) == {}
+
+
+async def test_name_noop_and_repeated_rename_write_no_extra_audit(
+    api, db_session, keypair
+) -> None:
+    private_key, _ = keypair
+    _, headers = await staff_headers(db_session, private_key)
+    editor_id = await create_profile(
+        db_session, role="Editor", name="Same Name"
+    )
+
+    noop = await api.client.patch(
+        f"{ADMIN}/{editor_id}",
+        headers=headers,
+        json={"name": "  Same Name  "},
+    )
+    first = await api.client.patch(
+        f"{ADMIN}/{editor_id}",
+        headers=headers,
+        json={"name": "New Name"},
+    )
+    repeated = await api.client.patch(
+        f"{ADMIN}/{editor_id}",
+        headers=headers,
+        json={"name": "New Name"},
+    )
+
+    assert noop.status_code == 200
+    assert first.status_code == 200
+    assert repeated.status_code == 200
+    assert first.json()["name"] == "New Name"
+    assert repeated.json()["name"] == "New Name"
+    rows = await user_audit(db_session)
+    assert [row["action"] for row in rows] == ["user.name_change"]
+    assert json.loads(rows[0]["changes"]) == {}
+
+
+async def test_editor_and_aal1_cannot_change_a_display_name(
+    api, db_session, keypair
+) -> None:
+    private_key, _ = keypair
+    editor_id, editor_headers = await staff_headers(
+        db_session, private_key, role="Editor"
+    )
+    target_id = await create_profile(
+        db_session, role="Editor", name="Protected Name"
+    )
+    _, aal1_headers = await staff_headers(
+        db_session, private_key, aal="aal1"
+    )
+
+    for headers in (editor_headers, aal1_headers):
+        response = await api.client.patch(
+            f"{ADMIN}/{target_id}", headers=headers, json={"name": "Changed"}
+        )
+        assert response.status_code == 403
+        assert response.json()["error"]["code"] == (
+            "mfa_required" if headers is aal1_headers else "forbidden"
+        )
+
+    assert editor_id != target_id
+    assert (
+        await db_session.scalar(
+            text("SELECT name FROM users WHERE id = :id"), {"id": target_id}
+        )
+    ) == "Protected Name"
+    assert await user_audit(db_session) == []
+
+
 async def test_patch_validates_the_body(api, db_session, keypair) -> None:
     private_key, _ = keypair
     _, headers = await staff_headers(db_session, private_key)
     editor_id = await create_profile(db_session, role="Editor")
 
-    for payload in ({}, {"role": "Owner"}, {"disabled": "yes"}, {"name": "x"}):
+    for payload in ({}, {"role": "Owner"}, {"disabled": "yes"}):
         response = await api.client.patch(
             f"{ADMIN}/{editor_id}", headers=headers, json=payload
         )
         assert response.status_code == 422, payload
         assert response.json()["error"]["code"] == "validation_error"
+        assert response.json()["error"]["fields"]
+
+    invalid_names = (
+        "",
+        "   ",
+        "Nul\x00Name",
+        "Line\nBreak",
+        "Tab\tName",
+        "Del\x7fName",
+        "x" * 201,
+        123,
+        None,
+    )
+    for name in invalid_names:
+        response = await api.client.patch(
+            f"{ADMIN}/{editor_id}", headers=headers, json={"name": name}
+        )
+        assert response.status_code == 422, name
+        assert response.json()["error"]["code"] == "validation_error"
+        assert "name" in response.json()["error"]["fields"], name
+
+    extra = await api.client.patch(
+        f"{ADMIN}/{editor_id}",
+        headers=headers,
+        json={"name": "Valid", "email": "extra@example.org"},
+    )
+    assert extra.status_code == 422
+    assert extra.json()["error"]["code"] == "validation_error"
+    assert "email" in extra.json()["error"]["fields"]
 
     assert await user_audit(db_session) == []
 
@@ -551,10 +841,10 @@ async def test_patch_unknown_profile_is_not_found(api, db_session, keypair) -> N
     private_key, _ = keypair
     _, headers = await staff_headers(db_session, private_key)
 
-    response = await api.client.patch(
-        f"{ADMIN}/{uuid4()}", headers=headers, json={"disabled": True}
-    )
-
-    assert response.status_code == 404
-    assert response.json()["error"]["code"] == "not_found"
+    for payload in ({"disabled": True}, {"name": "Ghost Name"}):
+        response = await api.client.patch(
+            f"{ADMIN}/{uuid4()}", headers=headers, json=payload
+        )
+        assert response.status_code == 404
+        assert response.json()["error"]["code"] == "not_found"
     assert api.admin.banned == []

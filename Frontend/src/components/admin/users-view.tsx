@@ -43,6 +43,7 @@ export function UsersView({
   notice,
   createInviteAction,
   updateRoleAction,
+  updateNameAction,
   setDisabledAction,
   passwordResetAction,
   mfaResetAction,
@@ -58,6 +59,7 @@ export function UsersView({
   notice?: string | null;
   createInviteAction: AdminFormAction;
   updateRoleAction: AdminFormAction;
+  updateNameAction: AdminFormAction;
   setDisabledAction: AdminFormAction;
   passwordResetAction: AdminFormAction;
   mfaResetAction: AdminFormAction;
@@ -159,6 +161,30 @@ export function UsersView({
                     </td>
                     <td className="px-4 py-3">
                       <div className="space-y-3">
+                        <AdminActionForm
+                          action={updateNameAction}
+                          submitLabel="Change name"
+                          pendingLabel="Saving name…"
+                          className="flex flex-wrap items-end gap-2 space-y-0"
+                          buttonClassName="min-h-9 px-3 py-1"
+                        >
+                          <input type="hidden" name="user_id" value={user.id} />
+                          <label
+                            htmlFor={`name-${user.id}`}
+                            className="text-xs font-medium"
+                          >
+                            Display name
+                          </label>
+                          <input
+                            id={`name-${user.id}`}
+                            name="name"
+                            required
+                            maxLength={200}
+                            defaultValue={user.name}
+                            className="min-h-11 w-48 max-w-full rounded-md border border-border bg-background px-2 py-1 text-sm"
+                          />
+                        </AdminActionForm>
+
                         <AdminActionForm
                           action={updateRoleAction}
                           submitLabel="Change role"

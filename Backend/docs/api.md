@@ -389,11 +389,13 @@ All routes require a Bearer token, `aal2` and the Admin role.
 | POST   | `/api/v1/admin/users/invites`             | `201 Invite`               | `{email, name, role}`; creates the 7-day app-managed invite and queues the Resend email; `409` for an active profile. |
 | POST   | `/api/v1/admin/users/invites/{id}/resend` | `202`                      | Re-sends an unexpired invite; an expired invite is revoked and replaced. |
 | DELETE | `/api/v1/admin/users/invites/{id}`        | `204`                      | Revokes an unaccepted invite.                                          |
-| PATCH  | `/api/v1/admin/users/{id}`                | `200 AdminUser`            | `role`, `disabled`; last-Admin guard. Disabling bans the Supabase user and revokes their sessions through `public.revoke_user_sessions`. Enabling reverses the ban. |
+| PATCH  | `/api/v1/admin/users/{id}`                | `200 AdminUser`            | `name`, `role`, `disabled` (any supplied combination); last-Admin guard applies to role/disabled. Disabling bans the Supabase user and revokes their sessions through `public.revoke_user_sessions`. Enabling reverses the ban. |
 | POST   | `/api/v1/admin/users/{id}/password-reset` | `202`                      | Generates a Supabase recovery link, queues it through the outbox and audits it; no link in the response. No delete endpoint. |
 | POST   | `/api/v1/admin/users/{id}/mfa/reset`      | `202`                      | Removes every TOTP factor through the Admin API and clears `mfa_enrolled_at`; the user enrols again at next sign-in. Audited. |
 
 `AdminUser` is `{id, name, email, role, mfa_enrolled_at, last_sign_in_at, last_seen_at, disabled_at, created_at, updated_at}`. Removing a factor or banning a Supabase user never deletes the `public.users` profile.
+
+`PATCH /admin/users/{id}` accepts any non-empty combination of `name`, `role` and `disabled`. `name` is trimmed, must be 1–200 characters and rejects ASCII control characters (including CR/LF and tabs); normal Unicode is accepted. A no-op value writes no audit row. A changed name writes `user.name_change` with `changes: {}` and the generic summary “Staff display name changed.”; neither the old nor the new name is written to audit `summary` or `changes`. The last-Admin guard applies only to `role` and `disabled`, so a name-only change to the last active Admin succeeds. Multiple changed fields commit in one transaction and write separate deterministic audit rows for each changed field.
 
 `InviteList` items are `{id, email, name, role, expires_at, created_at, invited_by}`; `invited_by` is `{id, name}` or null. The token hash is never returned. The server derives one status per invite: `accepted` if `accepted_at` is set; otherwise `revoked` if `revoked_at` is set; otherwise `expired` if `expires_at <= now()`; otherwise `pending`. The `status` filter selects that derived status, `q` is a case-insensitive contains match on name or email, and the default is `pending`. Results are newest first by `created_at, id`. Creating an invite trims `name`, rejects ASCII control characters and accepts normal Unicode; an invalid name returns `422 validation_error`. Creating an invite for an email that already has a profile returns `409 email_conflict`; one that already has a pending invite returns `409 invalid_state`.
 
@@ -447,6 +449,7 @@ Audit `action` vocabulary (append-only; new actions are additive):
 | `auth.sign_in`, `auth.sign_in_failed`, `auth.sign_out` | Staff sign-in outcomes and sign-out. Failed sign-ins carry only an email hash. |
 | `auth.invite`, `auth.invite_accept`, `auth.password_reset`, `auth.mfa_enrolled`, `auth.mfa_reset` | Invite lifecycle, first `aal2` registration, password reset and TOTP factor reset. |
 | `user.role_change`, `user.disable`, `user.enable` | Staff authorisation and account status. |
+| `user.name_change` | Staff display name changed; metadata only, with no old or new name in `summary` or `changes`. |
 | `content.create`, `content.draft`, `content.submit`, `content.publish`, `content.unpublish`, `content.rollback`, `content.delete`, `content.order` | Editorial lifecycle. |
 | `approval.record`, `approval.revoke` | Client proof approval changes. |
 | `legal.approve`, `product.approve` | Staff approval of legal pages and products. |
@@ -455,7 +458,7 @@ Audit `action` vocabulary (append-only; new actions are additive):
 
 The BFF writes `auth.sign_out` when it clears the Supabase session and self-service `auth.password_reset` when the user requests a reset link, both through `POST /auth/audit` with `X-BFF-Secret`. Successful sign-in is written by `POST /auth/session`; an Admin-initiated password reset is written by the admin reset endpoint.
 
-`summary` and `changes` carry metadata only. They never contain enquiry contents, note bodies, raw email addresses, password hashes, TOTP secrets, tokens or recovery codes.
+`summary` and `changes` carry metadata only. They never contain enquiry contents, note bodies, staff display names, raw email addresses, password hashes, TOTP secrets, tokens or recovery codes.
 
 ### 4.13 Preview
 

@@ -81,7 +81,7 @@ export function getUser(
   return toApiResult(client.GET("/api/v1/admin/users/{id}", { params }));
 }
 
-/** PATCH /api/v1/admin/users/{id} — change role or disable a user. */
+/** PATCH /api/v1/admin/users/{id} — change display name, role or disable a user. */
 export function updateUser(
   client: ApiClient,
   params: UserParams,

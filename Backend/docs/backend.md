@@ -404,7 +404,7 @@ All paths and methods below exist in [`docs/openapi.yaml`](openapi.yaml). The ta
 | POST | `/api/v1/admin/users/invites/{id}/resend` | Admin | Rotate the token for an unexpired invite, or replace an expired invite. |
 | DELETE | `/api/v1/admin/users/invites/{id}` | Admin | Revoke an unaccepted invite. |
 | GET | `/api/v1/admin/users/{id}` | Admin | Read one staff profile, role, disabled state, MFA enrolment and activity. |
-| PATCH | `/api/v1/admin/users/{id}` | Admin | Change `role` or `disabled`; applies the last-Admin guard and session revocation on disable. |
+| PATCH | `/api/v1/admin/users/{id}` | Admin | Change `name`, `role` or `disabled`, alone or together; applies the last-Admin guard to role/disabled and session revocation on disable. |
 | POST | `/api/v1/admin/users/{id}/password-reset` | Admin | Generate a Supabase recovery link, queue it through the outbox and audit it; the link is not returned. |
 | POST | `/api/v1/admin/users/{id}/mfa/reset` | Admin | Remove every TOTP factor and clear `mfa_enrolled_at`; the user enrols again at next sign-in. |
 
@@ -526,6 +526,12 @@ Invites are app-managed for seven days. The database stores only a SHA-256 hash 
 - The application calls the function; the runtime role has only `EXECUTE` on it and no `auth` table privileges.
 - The last active Admin cannot be disabled, demoted or deleted. The service returns `409 last_admin`; the `protect_users` trigger is the final guard.
 - Staff profiles are never deleted. `ON DELETE RESTRICT` from `public.users` to `auth.users` also blocks deleting the identity underneath.
+
+### Display names
+
+- An Admin can change a staff member's `public.users.name` through `PATCH /api/v1/admin/users/{id}` alone or together with `role` and `disabled`. The name is trimmed, non-empty, at most 200 characters and rejects ASCII control characters; normal Unicode is accepted. The rule is shared with invite names through `app/core/validation.py`.
+- A no-op name writes no audit row. A changed name writes `user.name_change` with empty `changes` and no old or new name in `summary` or `changes`. Combined changes commit once and write separate deterministic audit rows for each changed field. The last-Admin guard applies only to `role` and `disabled`.
+- `public.users.name` is the application display profile only. `POST /auth/session` still never copies `name` from `user_metadata`, and no Supabase user-metadata update is made.
 
 ### Password reset and MFA reset
 

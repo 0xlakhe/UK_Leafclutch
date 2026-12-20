@@ -537,10 +537,19 @@ def test_admin_user_lifecycle_contract(spec: dict) -> None:
 
     patch = spec["components"]["schemas"]["UserPatch"]
     assert patch["minProperties"] == 1
-    assert set(patch["properties"]) == {"role", "disabled"}
-    assert spec["paths"]["/api/v1/admin/users/{id}"]["patch"]["requestBody"][
-        "content"
-    ]["application/json"]["schema"]["$ref"] == "#/components/schemas/UserPatch"
+    assert set(patch["properties"]) == {"name", "role", "disabled"}
+    name_property = patch["properties"]["name"]
+    assert name_property["type"] == "string"
+    assert name_property["minLength"] == 1
+    assert name_property["maxLength"] == 200
+    assert "control characters" in name_property["description"].lower()
+    patch_operation = spec["paths"]["/api/v1/admin/users/{id}"]["patch"]
+    assert "name" in patch_operation["summary"].lower()
+    assert "user.name_change" in patch_operation["description"]
+    assert "metadata" in patch_operation["description"].lower()
+    assert patch_operation["requestBody"]["content"]["application/json"]["schema"][
+        "$ref"
+    ] == "#/components/schemas/UserPatch"
 
     invite_create = spec["paths"]["/api/v1/admin/users/invites"]["post"]
     assert invite_create["responses"]["201"]["content"]["application/json"][

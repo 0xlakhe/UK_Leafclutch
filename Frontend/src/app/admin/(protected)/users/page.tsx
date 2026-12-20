@@ -21,6 +21,7 @@ import {
   resendInviteAction,
   revokeInviteAction,
   setUserDisabledAction,
+  updateNameAction,
   updateRoleAction,
 } from "./actions";
 
@@ -116,6 +117,7 @@ export default async function UsersPage({ searchParams }: PageProps) {
       notice={notice}
       createInviteAction={createInviteAction}
       updateRoleAction={updateRoleAction}
+      updateNameAction={updateNameAction}
       setDisabledAction={setUserDisabledAction}
       passwordResetAction={passwordResetAction}
       mfaResetAction={mfaResetAction}

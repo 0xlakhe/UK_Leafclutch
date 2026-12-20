@@ -71,6 +71,7 @@ const NOTICES: Readonly<Record<string, string>> = {
   "invite-resent": "Invite queued for delivery again.",
   "invite-revoked": "Invite revoked.",
   "user-updated": "Staff account updated.",
+  "name-updated": "Staff display name updated.",
   "password-reset": "Password-reset email queued for delivery.",
   "mfa-reset":
     "TOTP factors removed; the user must enrol again at next sign-in.",

@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import re
+from typing import Annotated
+
+from pydantic import AfterValidator, Field
 
 # C0 controls (NUL through US) and DEL are unsafe in an email subject or text
 # body. Normal Unicode letters, marks, punctuation and emoji stay valid.
@@ -19,3 +22,10 @@ def validate_display_name(
     if _ASCII_CONTROL_CHARACTERS.search(value):
         raise ValueError("Remove control characters from the name.")
     return value
+
+
+DisplayName = Annotated[
+    str,
+    Field(min_length=1, max_length=200),
+    AfterValidator(validate_display_name),
+]

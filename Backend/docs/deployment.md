@@ -159,6 +159,7 @@ Auth audit:
 - On a successful sign-in, the BFF calls `POST /api/v1/auth/session` with the Bearer token. FastAPI updates `last_sign_in_at`, initialises or updates `last_seen_at`, records `mfa_enrolled_at` on the first `aal2` request, and writes `auth.sign_in`.
 - Sign-out and self-service password reset are BFF-only. The BFF records `auth.sign_out` and `auth.password_reset` through `POST /api/v1/auth/audit` with `X-BFF-Secret`; Admin password resets and factor resets are audited by FastAPI.
 - Disabling a user sets `public.users.disabled_at`, bans the Supabase user and calls `public.revoke_user_sessions(uuid)` to delete their `auth.sessions` rows. Enabling removes the ban and clears `disabled_at`. There is no admin sign-out-all API.
+- An Admin can change a staff display name through `PATCH /api/v1/admin/users/{id}`. The name is trimmed, 1–200 characters and rejects ASCII control characters; the change is audited as `user.name_change` with metadata only, never the old or new name.
 
 ### 4.4 BFF handoff
 

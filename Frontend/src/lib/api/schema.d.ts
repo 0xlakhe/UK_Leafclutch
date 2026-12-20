@@ -2151,7 +2151,15 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Change role or disable a user */
+        /**
+         * Change role, display name or disable a user
+         * @description Updates any supplied combination of `name`, `role` and `disabled`.
+         *     `name` is trimmed, must be 1–200 characters and rejects ASCII control
+         *     characters; normal Unicode names are accepted. A no-op name change
+         *     writes no audit row. A name change is audited as `user.name_change`
+         *     with metadata only; no old or new name is written to audit `summary`
+         *     or `changes`. The last-Admin guard applies to `role` and `disabled`.
+         */
         patch: {
             parameters: {
                 query?: never;
@@ -3218,6 +3226,12 @@ export interface components {
             role: components["schemas"]["UserRole"];
         };
         UserPatch: {
+            /**
+             * @description Trimmed display name. ASCII control characters, including CR/LF
+             *     and tabs, are rejected; normal Unicode names are accepted. A
+             *     no-op name change writes no audit row.
+             */
+            name?: string;
             role?: components["schemas"]["UserRole"];
             disabled?: boolean;
         };

@@ -112,7 +112,7 @@ Revision `b4e7c2a9d1f5` adds `public.revoke_user_sessions(target_user uuid) RETU
 
 ### L-5 Visitor name in email subject
 
-**Fixed in P7.1a:** `EnquiryCreate.name` and `InviteCreate.name` trim, reject C0 control characters and DEL, and accept normal Unicode names. Endpoint tests cover NUL, CR/LF, tab and Unicode names and check the stored row, internal subject and greeting. HTML escaping is unchanged.
+**Fixed in P7.1a:** `EnquiryCreate.name` and `InviteCreate.name` trim, reject C0 control characters and DEL, and accept normal Unicode names. Endpoint tests cover NUL, CR/LF, tab and Unicode names and check the stored row, internal subject and greeting. HTML escaping is unchanged. The same shared display-name rule now applies to `UserPatch.name` for staff display-name changes; `user.name_change` audit rows contain no old or new name.
 
 ### L-6 API security headers and host validation
 

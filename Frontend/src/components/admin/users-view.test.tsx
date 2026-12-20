@@ -48,6 +48,7 @@ function renderUsers(
       notice="Invite created and queued for delivery."
       createInviteAction={action}
       updateRoleAction={action}
+      updateNameAction={action}
       setDisabledAction={action}
       passwordResetAction={action}
       mfaResetAction={action}
@@ -72,6 +73,13 @@ describe("users view", () => {
     expect(staffTable.getByText("Active")).toBeInTheDocument();
     expect(staffTable.getAllByText("Enrolled")).toHaveLength(2);
     expect(screen.getAllByRole("button", { name: "Change role" })).toHaveLength(2);
+    expect(screen.getAllByRole("button", { name: "Change name" })).toHaveLength(2);
+    expect(screen.getAllByLabelText("Display name")).toHaveLength(2);
+    expect(screen.getAllByLabelText("Display name")[0]).toHaveValue("Sam Staff");
+    expect(screen.getAllByLabelText("Display name")[0]).toHaveAttribute(
+      "maxlength",
+      "200",
+    );
     expect(
       screen.getAllByRole("button", { name: "Send password reset" }),
     ).toHaveLength(2);
