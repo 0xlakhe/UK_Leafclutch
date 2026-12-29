@@ -818,19 +818,19 @@ paths:
       x-requires-mfa: true
       summary: Record UK approval for a product version
       description: |
-        Clones the current draft, records `approved_for_uk`,
-        `approved_by_user_id` and `approved_at` on the clone, and points the
-        draft at it. Only the current draft can be approved; an unknown version
-        returns `404 not_found` and a stale version returns `409 invalid_state`.
-        Publish then requires that approved clone and returns
-        `409 approval_required` without it. The returned `ContentItemDetail`
-        reports the approved clone in `staff_approval`; because ProductVersion
-        has no preserved author_id, an approved product clone reports
-        `draft_author: null` rather than naming the approver from the clone's
-        `created_by_user_id`. `staff_approval.approved_by` and
-        `draft.created_by` still identify the approver, and a later draft save
-        reports that draft's creator. No public product route or payload
-        exists, so an unapproved product cannot reach the site.
+        Clones the current draft, preserves the draft author in `author_id`,
+        records `approved_for_uk`, `approved_by_user_id` and `approved_at` on
+        the clone, and points the draft at it. Only the current draft can be
+        approved; an unknown version returns `404 not_found` and a stale
+        version returns `409 invalid_state`. Publish then requires that
+        approved clone and returns `409 approval_required` without it. The
+        returned `ContentItemDetail` reports the approved clone in
+        `staff_approval` and the original draft author in `draft_author`;
+        `staff_approval.approved_by` and `draft.created_by` identify the
+        approver, and a later draft save reports that draft's creator. A legacy
+        approved row without a preserved author reports `draft_author: null`
+        rather than the approver. No public product route or payload exists,
+        so an unapproved product cannot reach the site.
       security:
         - bearerAuth: []
       requestBody:
@@ -2974,15 +2974,16 @@ components:
           default: null
           description: >-
             Author of the current draft version resolved to a staff summary,
-            or null when no current draft exists or the author is not
-            preserved. `legal-pages` uses the version's preserved `author_id`,
-            which survives the approval clone; collections without an approval
-            clone use the draft version's `created_by_user_id`. For `products`,
-            an unapproved draft reports its draft creator, while an approved
-            product clone reports null because ProductVersion has no preserved
-            author_id; the clone's `created_by_user_id` is the approver, which
-            remains reported in `staff_approval.approved_by` and
-            `draft.created_by`.
+            or null when no current draft exists or a legacy version has no
+            preserved author. `legal-pages` and `products` use the version's
+            preserved `author_id`, which survives the approval clone;
+            collections without an approval clone use the draft version's
+            `created_by_user_id`. A new product draft or unpublish clone
+            records the acting user in `author_id`; an approval clone preserves
+            the source draft author while `created_by_user_id` and
+            `staff_approval.approved_by` identify the approver. Legacy approved
+            product rows without `author_id` report null rather than the
+            approver.
           oneOf:
             - $ref: '#/components/schemas/UserSummary'
             - type: 'null'

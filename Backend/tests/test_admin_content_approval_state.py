@@ -73,6 +73,19 @@ async def approve_product(
     )
 
 
+async def product_version_row(db_session, version_id: str):
+    return (
+        await db_session.execute(
+            text(
+                "SELECT author_id, created_by_user_id, approved_by_user_id, "
+                "approved_for_uk, approved_at FROM product_versions "
+                "WHERE id = :id"
+            ),
+            {"id": UUID(version_id)},
+        )
+    ).one()
+
+
 async def test_non_staff_collection_exposes_default_staff_and_readiness_fields(
     api, db_session, keypair
 ) -> None:
@@ -268,8 +281,12 @@ async def test_product_staff_approval_and_draft_author_clone_behavior(
     approver_id, approver_headers = await collections.staff_headers(
         db_session, private_key, name="Product Approver"
     )
+    saver_id, saver_headers = await collections.staff_headers(
+        db_session, private_key, name="Product Saver"
+    )
     author = {"id": str(author_id), "name": "Product Author"}
     approver = {"id": str(approver_id), "name": "Product Approver"}
+    saver = {"id": str(saver_id), "name": "Product Saver"}
 
     product = await create_product(
         api, author_headers, slug="approval-state-product"
@@ -281,6 +298,10 @@ async def test_product_staff_approval_and_draft_author_clone_behavior(
     assert product["can_publish"] is False
     assert product["publish_blocked_reason"] == "staff_approval_required"
     assert_ready_fields(product)
+    initial_row = await product_version_row(db_session, product["draft"]["id"])
+    assert initial_row.author_id == author_id
+    assert initial_row.created_by_user_id == author_id
+    assert initial_row.approved_by_user_id is None
 
     listed = next(
         item
@@ -304,20 +325,24 @@ async def test_product_staff_approval_and_draft_author_clone_behavior(
     assert approved["requires_staff_approval"] is True
     assert approved["staff_approval"]["approved_by"] == approver
     assert approved["staff_approval"]["approved_at"]
-    # ProductVersion has no preserved author_id. The approval clone's
-    # created_by_user_id is the approver, so it must not be reported as the
-    # draft author; authorship is unknown for the approved clone.
-    assert approved["draft_author"] is None
+    assert approved["draft_author"] == author
     assert approved["draft"]["created_by"] == approver
     assert approved["can_publish"] is True
     assert approved["publish_blocked_reason"] is None
     assert_ready_fields(approved)
+    approved_row = await product_version_row(
+        db_session, approved["draft_version_id"]
+    )
+    assert approved_row.author_id == author_id
+    assert approved_row.created_by_user_id == approver_id
+    assert approved_row.approved_by_user_id == approver_id
+    assert approved_row.approved_for_uk is True
 
     approved_detail = await read_detail(
         api, "products", product["id"], author_headers
     )
     assert approved_detail["staff_approval"] == approved["staff_approval"]
-    assert approved_detail["draft_author"] is None
+    assert approved_detail["draft_author"] == author
     assert approved_detail["draft"]["created_by"] == approver
     assert approved_detail["can_publish"] is True
     approved_listed = next(
@@ -326,7 +351,7 @@ async def test_product_staff_approval_and_draft_author_clone_behavior(
         if item["id"] == product["id"]
     )
     assert approved_listed["staff_approval"] == approved["staff_approval"]
-    assert approved_listed["draft_author"] is None
+    assert approved_listed["draft_author"] == author
     assert approved_listed["can_publish"] is True
     assert approved_listed["publish_blocked_reason"] is None
     assert_ready_fields(approved_listed)
@@ -343,7 +368,7 @@ async def test_product_staff_approval_and_draft_author_clone_behavior(
     )
     assert published_detail["requires_staff_approval"] is True
     assert published_detail["staff_approval"]["approved_by"] == approver
-    assert published_detail["draft_author"] is None
+    assert published_detail["draft_author"] == author
     assert published_detail["can_publish"] is False
     assert published_detail["publish_blocked_reason"] == "already_published"
     assert_ready_fields(published_detail)
@@ -352,15 +377,20 @@ async def test_product_staff_approval_and_draft_author_clone_behavior(
         api,
         "/api/v1/admin/content/products",
         product["id"],
-        author_headers,
+        saver_headers,
         product_data(name="Edited after approval"),
         expected_version_id=approved["draft_version_id"],
     )
     assert edited.status_code == 200, edited.text
+    edited_row = await product_version_row(db_session, edited.json()["id"])
+    assert edited_row.author_id == saver_id
+    assert edited_row.created_by_user_id == saver_id
+    assert edited_row.approved_for_uk is False
     rearmed = await read_detail(api, "products", product["id"], author_headers)
     assert rearmed["requires_staff_approval"] is True
     assert rearmed["staff_approval"] is None
-    assert rearmed["draft_author"] == author
+    assert rearmed["draft_author"] == saver
+    assert rearmed["draft"]["created_by"] == saver
     assert rearmed["can_publish"] is False
     assert rearmed["publish_blocked_reason"] == "staff_approval_required"
     assert_ready_fields(rearmed)
@@ -370,10 +400,221 @@ async def test_product_staff_approval_and_draft_author_clone_behavior(
         if item["id"] == product["id"]
     )
     assert rearmed_list["staff_approval"] is None
-    assert rearmed_list["draft_author"] == author
+    assert rearmed_list["draft_author"] == saver
     assert rearmed_list["can_publish"] is False
     assert rearmed_list["publish_blocked_reason"] == "staff_approval_required"
     assert_ready_fields(rearmed_list)
+
+
+async def test_product_approval_clone_preserves_author_across_repeated_approval(
+    api, db_session, keypair
+) -> None:
+    private_key, _ = keypair
+    author_id, author_headers = await collections.staff_headers(
+        db_session, private_key, name="Repeat Product Author"
+    )
+    approver_one_id, approver_one_headers = await collections.staff_headers(
+        db_session, private_key, name="Repeat Product Approver One"
+    )
+    approver_two_id, approver_two_headers = await collections.staff_headers(
+        db_session, private_key, name="Repeat Product Approver Two"
+    )
+    author = {"id": str(author_id), "name": "Repeat Product Author"}
+    approver_one = {
+        "id": str(approver_one_id),
+        "name": "Repeat Product Approver One",
+    }
+    approver_two = {
+        "id": str(approver_two_id),
+        "name": "Repeat Product Approver Two",
+    }
+
+    product = await create_product(
+        api, author_headers, slug="repeated-approval-product"
+    )
+    first = await approve_product(
+        api, approver_one_headers, product["id"], product["draft"]["id"]
+    )
+    assert first.status_code == 200, first.text
+    first_body = first.json()
+    assert first_body["draft_author"] == author
+    assert first_body["staff_approval"]["approved_by"] == approver_one
+    first_row = await product_version_row(
+        db_session, first_body["draft_version_id"]
+    )
+    assert first_row.author_id == author_id
+    assert first_row.created_by_user_id == approver_one_id
+    assert first_row.approved_by_user_id == approver_one_id
+
+    second = await approve_product(
+        api,
+        approver_two_headers,
+        product["id"],
+        first_body["draft_version_id"],
+    )
+    assert second.status_code == 200, second.text
+    second_body = second.json()
+    assert second_body["draft"]["version_number"] == 3
+    assert second_body["draft_author"] == author
+    assert second_body["staff_approval"]["approved_by"] == approver_two
+    assert second_body["draft"]["created_by"] == approver_two
+    second_row = await product_version_row(
+        db_session, second_body["draft_version_id"]
+    )
+    assert second_row.author_id == author_id
+    assert second_row.created_by_user_id == approver_two_id
+    assert second_row.approved_by_user_id == approver_two_id
+    assert second_row.approved_for_uk is True
+
+    detail = await read_detail(
+        api, "products", product["id"], author_headers
+    )
+    assert detail["draft_author"] == author
+    assert detail["staff_approval"]["approved_by"] == approver_two
+    listed = next(
+        item
+        for item in await list_items(api, "products", author_headers)
+        if item["id"] == product["id"]
+    )
+    assert listed["draft_author"] == author
+    assert listed["staff_approval"]["approved_by"] == approver_two
+
+
+async def test_product_unpublish_clone_author_follows_actor(
+    api, db_session, keypair
+) -> None:
+    private_key, _ = keypair
+    author_id, author_headers = await collections.staff_headers(
+        db_session, private_key, name="Unpublish Product Author"
+    )
+    _, approver_headers = await collections.staff_headers(
+        db_session, private_key, name="Unpublish Product Approver"
+    )
+    unpublisher_id, unpublisher_headers = await collections.staff_headers(
+        db_session, private_key, name="Unpublish Product Admin"
+    )
+    unpublisher = {
+        "id": str(unpublisher_id),
+        "name": "Unpublish Product Admin",
+    }
+
+    product = await create_product(
+        api, author_headers, slug="unpublished-author-product"
+    )
+    approved = await approve_product(
+        api, approver_headers, product["id"], product["draft"]["id"]
+    )
+    assert approved.status_code == 200, approved.text
+    assert (
+        await collections.publish(
+            api,
+            "/api/v1/admin/content/products",
+            product["id"],
+            approver_headers,
+        )
+    ).status_code == 200
+
+    unpublished = await api.client.post(
+        f"/api/v1/admin/content/products/{product['id']}/unpublish",
+        headers=unpublisher_headers,
+    )
+    assert unpublished.status_code == 200, unpublished.text
+    body = unpublished.json()
+    assert body["draft"]["version_number"] == 3
+    assert body["draft_author"] == unpublisher
+    assert body["draft"]["created_by"] == unpublisher
+    assert body["staff_approval"] is None
+    assert body["can_publish"] is False
+    assert body["publish_blocked_reason"] == "staff_approval_required"
+    row = await product_version_row(db_session, body["draft_version_id"])
+    assert row.author_id == unpublisher_id
+    assert row.created_by_user_id == unpublisher_id
+    assert row.approved_for_uk is False
+    assert row.approved_by_user_id is None
+    assert row.approved_at is None
+
+    detail = await read_detail(
+        api, "products", product["id"], unpublisher_headers
+    )
+    assert detail["draft_author"] == unpublisher
+    assert detail["staff_approval"] is None
+    listed = next(
+        item
+        for item in await list_items(api, "products", unpublisher_headers)
+        if item["id"] == product["id"]
+    )
+    assert listed["draft_author"] == unpublisher
+    assert listed["staff_approval"] is None
+    # The unpublish clone follows the actor and still needs fresh approval.
+    blocked = await collections.publish(
+        api,
+        "/api/v1/admin/content/products",
+        product["id"],
+        unpublisher_headers,
+    )
+    assert blocked.status_code == 409
+    assert blocked.json()["error"]["code"] == "approval_required"
+
+
+async def test_legacy_approved_product_without_author_reports_null_not_approver(
+    api, db_session, keypair
+) -> None:
+    private_key, _ = keypair
+    _, author_headers = await collections.staff_headers(
+        db_session, private_key, name="Legacy Product Viewer"
+    )
+    approver_id, _ = await collections.staff_headers(
+        db_session, private_key, name="Legacy Product Approver"
+    )
+    approver = {"id": str(approver_id), "name": "Legacy Product Approver"}
+    product_id = uuid7()
+    version_id = uuid7()
+    await db_session.execute(
+        text(
+            "INSERT INTO products (id, slug, created_by_user_id) "
+            "VALUES (:id, :slug, :approver)"
+        ),
+        {
+            "id": product_id,
+            "slug": f"legacy-product-{product_id.hex}",
+            "approver": approver_id,
+        },
+    )
+    await db_session.execute(
+        text(
+            "INSERT INTO product_versions "
+            "(id, product_id, version_number, name, summary, "
+            "approved_for_uk, approved_by_user_id, approved_at, "
+            "created_by_user_id, author_id) "
+            "VALUES (:id, :product, 1, 'Legacy product', 'Legacy summary', "
+            "true, :approver, now(), :approver, NULL)"
+        ),
+        {"id": version_id, "product": product_id, "approver": approver_id},
+    )
+    await db_session.execute(
+        text("UPDATE products SET draft_version_id = :version WHERE id = :id"),
+        {"version": version_id, "id": product_id},
+    )
+    db_session.expire_all()
+
+    detail = await read_detail(api, "products", str(product_id), author_headers)
+    assert detail["draft_author"] is None
+    assert detail["staff_approval"]["approved_by"] == approver
+    assert detail["staff_approval"]["approved_at"]
+    assert detail["draft"]["created_by"] == approver
+    assert detail["can_publish"] is True
+    assert detail["publish_blocked_reason"] is None
+    assert_ready_fields(detail)
+
+    listed = next(
+        item
+        for item in await list_items(api, "products", author_headers)
+        if item["id"] == str(product_id)
+    )
+    assert listed["draft_author"] is None
+    assert listed["staff_approval"]["approved_by"] == approver
+    assert listed["can_publish"] is True
+    assert_ready_fields(listed)
 
 
 async def test_client_approval_publish_readiness_required_expired_active_and_future(

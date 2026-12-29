@@ -2002,6 +2002,7 @@ async def apply_seed(
                 "summary": product.summary,
                 "description": product.description,
                 "cover_media_id": product.cover_media_id,
+                "author_id": actor,
             },
             actor_id=actor,
         )

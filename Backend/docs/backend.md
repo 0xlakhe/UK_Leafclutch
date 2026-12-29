@@ -700,7 +700,7 @@ A media row referenced by an approval, a project version, a proof item, a servic
 
 The admin API is a generic content workflow over a collection registry. The router and invariant module do not know each collection's payload shape; each adapter declares its payload model, identity/version mapping, list order and keyset cursor key, category and Media references, publication gate, guard metadata and review metadata. `content/workflow.py` owns the complete mutation transaction sequence and uses the same declared order for order responses, `content/queries.py` is the read interface and builds list ORDER BY and keyset predicates from that declaration, and `content/records.py` holds shared record helpers; no sibling module imports private helpers. `content/invariants.py` owns payload discriminator checks, category dependencies, live public Media checks, approval gates and reference blockers, so a new collection cannot inherit silent no-op validation rules. This is why one set of routes serves nine collections.
 
-Content summaries expose derived staff approval state and a default-publish readiness snapshot shared with publish (`can_publish`, `publish_blocked_reason`, including `invalid_stored_version`). List reads validate current draft stored versions in one adapter batch per collection, with project media loaded in one query; detail reads hydrate and validate draft and published versions and return `409 invalid_state` if either is invalid. Legal approval clones preserve `author_id` for `draft_author`; approved product clones report `draft_author: null` because `ProductVersion` has no preserved author field, while `staff_approval` and `draft.created_by` still identify the approver and a later draft save reports that draft's creator.
+Content summaries expose derived staff approval state and a default-publish readiness snapshot shared with publish (`can_publish`, `publish_blocked_reason`, including `invalid_stored_version`). List reads validate current draft stored versions in one adapter batch per collection, with project media loaded in one query; detail reads hydrate and validate draft and published versions and return `409 invalid_state` if either is invalid. Legal and product approval clones preserve `author_id` for `draft_author`; product drafts and unpublish clones record the acting user in `author_id`, while `staff_approval` and `draft.created_by` identify the approver after an approval clone and a later draft save reports that draft's creator. A legacy approved product row with no `author_id` reports `draft_author: null` rather than the approver.
 
 ### Lifecycle actions
 
@@ -722,7 +722,7 @@ Content summaries expose derived staff approval state and a default-publish read
 - `services`, `service-categories` and `faqs` are created with `POST`; the response contains the identity and its version 1 draft. A service names one category; publishing a service returns `409 invalid_state` until that category is published. A category referenced by a published service or project cannot be unpublished, and a category referenced by any service or project version cannot be deleted; both return `409 category_in_use`.
 - `projects` and `proof-items` are created with `POST`; a proof item requires `kind`, which is fixed on the identity and must match the payload. Project versions carry cover and screenshot media references in order; every referenced media id must be live public media. Proof logos use a public `media_id`; private evidence stays on the approval record. Publishing or rolling back requires an active, unexpired approval for the exact version. Project media rows are immutable with their version, so rollback restores the original cover and screenshots.
 - `legal-pages` has four fixed keys and cannot be created or deleted. Approval clones the current draft and records the approver and timestamp; the approver must differ from the author. A later draft or unpublish clone has no approval of its own and cannot be published.
-- `products` is placeholder-only under the closed D-3 decision. It is created with `POST` and supports the same workflow, but a product version is created unapproved and unpublished. Publishing or rolling back requires `approved_for_uk`, `approved_by_user_id` and `approved_at` on the exact version. There is no public product route or public payload, so an unapproved product cannot reach the site.
+- `products` is placeholder-only under the closed D-3 decision. It is created with `POST` and supports the same workflow, but a product version is created unapproved and unpublished and records its draft author in `author_id`. An approval clone preserves the source draft author while `approved_by_user_id` and `created_by_user_id` record the approving Admin; an unpublish clone records the acting Admin as author. Publishing or rolling back requires `approved_for_uk`, `approved_by_user_id` and `approved_at` on the exact version. There is no public product route or public payload, so an unapproved product cannot reach the site.
 - `site-settings` is the singleton with key `site`; it supports draft, publish, unpublish, rollback and preview, but not create, delete or reorder. The public `/site` read reflects the published version only and returns `404` while it is unpublished.
 
 ### Audit and preview
@@ -798,7 +798,7 @@ The stub is never applied to Supabase. The `9b7d2e4a6c1f` migration fails closed
 
 ### Migrations
 
-There are six revisions, in order:
+There are seven revisions, in order:
 
 | Revision | Purpose |
 |---|---|
@@ -807,7 +807,8 @@ There are six revisions, in order:
 | `9b7d2e4a6c1f` | Supabase Auth profile rewrite and the `auth.users` foreign key. |
 | `5f1c8a2d7b64` | Media-reference guard. |
 | `b4e7c2a9d1f5` | `public.revoke_user_sessions(uuid)` and the session-revocation path. |
-| `f849fbbed994` | Follow-up admin list indexes: media live created order, enquiry created order and six ordered live-order indexes. Current head. |
+| `f849fbbed994` | Follow-up admin list indexes: media live created order, enquiry created order and six ordered live-order indexes. |
+| `334652d7d6c9` | Product version author: nullable `product_versions.author_id` user FK; backfills unapproved rows from `created_by_user_id` and leaves approved clones `NULL`. Current head. |
 
 Never edit an applied migration; add a new revision. Check reversibility and drift only against the local Docker database:
 
@@ -817,7 +818,7 @@ uv run alembic upgrade head
 uv run alembic check
 ```
 
-The repository `.env` may point at the development Supabase project. Keep local Alembic commands on the Docker database URL; the security review records why. The development Supabase project is at `b4e7c2a9d1f5`; the local-only `f849fbbed994` index revision has not been applied there. Never run the development seed against staging or production.
+The repository `.env` may point at the development Supabase project. Keep local Alembic commands on the Docker database URL; the security review records why. The development Supabase project is at `b4e7c2a9d1f5`; the local-only `f849fbbed994` index revision and `334652d7d6c9` product-author revision have not been applied there. Never run the development seed against staging or production.
 
 ### Development demo seed
 
@@ -863,7 +864,7 @@ uv run mypy app
 uv run openapi-spec-validator docs/openapi.yaml
 ```
 
-The suite covers the OpenAPI and collection contracts, pointer ownership, immutable versions, approval gates, the last Admin, Supabase profile ownership, invite expiry, category and Media references, follow-up deletion ownership, indexes and keyset pagination, enquiry cascade, audit append-only and retention, seed keys and RLS, among other invariants. It uses the real local PostgreSQL database, not SQLite, and mocks Supabase, Turnstile, Resend and Sentry. The current count is 555 passing tests.
+The suite covers the OpenAPI and collection contracts, pointer ownership, immutable versions, approval gates, the last Admin, Supabase profile ownership, invite expiry, category and Media references, follow-up deletion ownership, indexes and keyset pagination, enquiry cascade, audit append-only and retention, seed keys and RLS, among other invariants. It uses the real local PostgreSQL database, not SQLite, and mocks Supabase, Turnstile, Resend and Sentry. The current count is 559 passing tests.
 
 CI is defined at [`../../.github/workflows/backend-ci.yml`](../../.github/workflows/backend-ci.yml). It runs Ruff, mypy, the OpenAPI validator, the local auth stub, migrations, `alembic check` and pytest against a PostgreSQL 16 service, then a gitleaks secret scan over the full history. CI does not prove anything about a deployed environment.
 
@@ -1015,7 +1016,7 @@ The backend is complete, but the launch is not. The following are open and are n
 | Gap | Current state | What closes it |
 |---|---|---|
 | Production and staging environments | Not provisioned | Create the London projects, host, DNS, TLS, secrets and worker; run `docs/deployment.md` §10 and fill the evidence log. |
-| Development Supabase revision | At `b4e7c2a9d1f5`; code head is `f849fbbed994` | The session-revocation function and demo seed are applied. Apply the local-only `f849fbbed994` index revision before exercising index checks there. |
+| Development Supabase revision | At `b4e7c2a9d1f5`; code head is `334652d7d6c9` | The session-revocation function and demo seed are applied. Apply the local-only `f849fbbed994` index revision and `334652d7d6c9` product-author revision before exercising index or author checks there. |
 | Production backups and restore | Not configured or tested | Enable daily backups or PITR, copy both Storage buckets, restore to staging and record the evidence. |
 | BFF and frontend | Placeholder | Build the Next.js BFF, public site and admin UI; complete the end-to-end auth, invite, reset, preview and publishing flows. |
 | Content and legal sign-off | Not supplied | Approve the landing copy, company details, four legal pages and consent wording; no placeholder claims. |

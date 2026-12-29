@@ -25,7 +25,7 @@ The build starts only when each gate has an approved artifact. No feature implem
 
 | Gate | Artifact | Done when |
 |---|---|---|
-| 0. Data | `Backend/docs/schema.md`, `Backend/docs/adr/` | 27 tables, RLS 27, six migrations at head `f849fbbed994`. Complete. |
+| 0. Data | `Backend/docs/schema.md`, `Backend/docs/adr/` | 27 tables, RLS 27, seven migrations at head `334652d7d6c9`. Complete. |
 | 1. Backend application design | this document | Architecture, API style, security and build order approved. |
 | 2. API contract | `Backend/docs/api.md` plus OpenAPI 3.1 | Every endpoint has request, response, errors, auth and role rules; examples cover the critical success and failure flows in the guide and key OpenAPI operations; the OpenAPI validator and `tests/test_openapi_contract.py` pass. |
 | 3. Operations | `Backend/docs/deployment.md` plus an ADR | Self-hosted FastAPI host, environments, domains, secrets, CI, backups, restore test and monitoring approved. |
@@ -224,7 +224,7 @@ Next.js modules: generated API client, auth/session, admin feature modules, desi
 
 ## 8. Testing and quality
 
-- Backend: 555 pytest tests against real local PostgreSQL: database invariants and schema guards, payload/configuration/health/readiness checks, OpenAPI and collection/workflow contracts, auth/session/JWT/invites, staff lifecycle including display-name editing, public content reads, enquiries and outbox, admin content/collections/projects/proof/products, follow-up deletion ownership, indexes and keyset pagination, media references and storage adapters, audit, retention, observability, request logging and development seed including the local Docker workflow. Transactional rollback; local `auth.users` stub; no Supabase, Cloudflare, Resend or Sentry calls.
+- Backend: 559 pytest tests against real local PostgreSQL: database invariants and schema guards, payload/configuration/health/readiness checks, OpenAPI and collection/workflow contracts, auth/session/JWT/invites, staff lifecycle including display-name editing, public content reads, enquiries and outbox, admin content/collections/projects/proof/products, follow-up deletion ownership, indexes and keyset pagination, media references and storage adapters, audit, retention, observability, request logging and development seed including the local Docker workflow. Transactional rollback; local `auth.users` stub; no Supabase, Cloudflare, Resend or Sentry calls.
 - Contract: OpenAPI validates; `tests/test_openapi_contract.py` checks the collection union, envelopes, anonymous operations, bearer/BFF security, admin MFA annotations, schema shapes and tags/responses. A Postman collection can add runnable assertions without becoming a second contract. The frontend team generates the TypeScript client from the spec.
 - Frontend team: Playwright for the public enquiry and admin publish flows; axe for WCAG 2.2 AA; Lighthouse at 375px and 1366px; browser matrix from the PRD.
 - CI: GitHub Actions runs backend lint, type-check, pytest, migration/drift check, contract validation, secret scanning and dependency alerts. Frontend CI belongs to the frontend team.

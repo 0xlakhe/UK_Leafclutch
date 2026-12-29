@@ -39,7 +39,7 @@ uv run alembic upgrade head
 uv run alembic check
 ```
 
-There are six revisions: initial schema and guards, structural seeds, the Supabase Auth profile rewrite, the media-reference guard, the session-revocation function and the follow-up admin list indexes; the head is `f849fbbed994`. Never edit an applied revision.
+There are seven revisions: initial schema and guards, structural seeds, the Supabase Auth profile rewrite, the media-reference guard, the session-revocation function, the follow-up admin list indexes and the product version author; the head is `334652d7d6c9`. Never edit an applied revision.
 
 ### Local demo seed
 

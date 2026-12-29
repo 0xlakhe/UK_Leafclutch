@@ -921,6 +921,12 @@ def test_products_stay_off_the_public_surface(spec: dict) -> None:
     }
     assert "approved_for_uk" not in product["properties"]
 
+    approve_description = approve["description"].lower()
+    assert "preserves the draft author" in approve_description
+    assert "original draft author" in approve_description
+    assert "has no preserved author_id" not in approve_description
+    assert "naming the approver from the clone" not in approve_description
+
     order = spec["paths"]["/api/v1/admin/content/{collection}/order"]["post"]
     assert "products" in order["description"]
     publish = spec["paths"][
@@ -999,7 +1005,11 @@ def test_content_summary_staff_approval_and_publish_readiness_contract(
     assert "product" in draft_author_description
     assert "null" in draft_author_description
     assert "approver" in draft_author_description
-    assert "approved product clone" in draft_author_description
+    assert "preserved `author_id`" in draft_author_description
+    assert "approval clone preserves" in draft_author_description
+    assert "legacy approved product" in draft_author_description
+    assert "report null rather than the approver" in draft_author_description
+    assert "has no preserved author_id" not in draft_author_description
     assert "reports the clone's `created_by_user_id`" not in draft_author_description
     assert "legal-pages" in properties["requires_staff_approval"]["description"]
     assert "products" in properties["requires_staff_approval"]["description"]

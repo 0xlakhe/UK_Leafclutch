@@ -465,6 +465,14 @@ async def test_apply_is_idempotent_and_reset_restores_non_seed_state(
     assert first.inserted > 0
     assert first.uploads == len(plan.media)
     assert len(storage.uploads) == len(plan.media)
+    seeded_product_author = await db_session.scalar(
+        text(
+            "SELECT v.author_id FROM product_versions v "
+            "JOIN products p ON p.draft_version_id = v.id "
+            "WHERE p.slug = 'sample-product-1'"
+        )
+    )
+    assert seeded_product_author == editor_id
 
     site = await api.client.get("/api/v1/public/site")
     landing = await api.client.get("/api/v1/public/landing")
