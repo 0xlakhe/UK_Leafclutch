@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from typing import Any, Literal, Protocol
 from uuid import UUID
 
@@ -19,11 +19,17 @@ from pydantic import BaseModel
 from sqlalchemy import Select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.contracts import UserSummary
 from app.core.errors import APIError
+from app.features.content.publication import (
+    gate_requires_staff_approval,
+    staff_version_approval,
+)
 from app.features.content.schemas import (
     AdminContentModel,
     Collection,
     ContentStatus,
+    StaffApproval,
 )
 
 ReviewedCollection = Literal[
@@ -161,6 +167,19 @@ class CollectionAdapter(Protocol):
     def subject_attr(self) -> str | None: ...
 
     @property
+    def requires_staff_approval(self) -> bool: ...
+
+    def draft_author_id(self, version: Any) -> UUID | None: ...
+
+    def staff_approval_fields(
+        self, version: Any
+    ) -> tuple[UUID, datetime] | None: ...
+
+    def staff_approval(
+        self, version: Any, users: dict[UUID, UserSummary]
+    ) -> StaffApproval | None: ...
+
+    @property
     def payload_model(self) -> type[AdminContentModel]: ...
 
     @property
@@ -211,6 +230,12 @@ class CollectionAdapter(Protocol):
         self, session: AsyncSession, identity: Any, version: Any
     ) -> BaseModel: ...
 
+    async def validate_versions(
+        self,
+        session: AsyncSession,
+        entries: list[tuple[Any, Any]],
+    ) -> dict[UUID, BaseModel | APIError]: ...
+
 
 def _escape_like(value: str) -> str:
     return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
@@ -254,6 +279,7 @@ class BaseAdapter:
     payload_model: type[AdminContentModel]
     rules: CollectionRules
     review_queue: ReviewQueueSpec | None
+    draft_author_attr = "created_by_user_id"
 
     def __init_subclass__(cls) -> None:
         super().__init_subclass__()
@@ -278,6 +304,31 @@ class BaseAdapter:
 
     def identity_key(self, identity: Any) -> str | None:
         return None
+
+    @property
+    def requires_staff_approval(self) -> bool:
+        return gate_requires_staff_approval(self.rules.publication_gate)
+
+    def draft_author_id(self, version: Any) -> UUID | None:
+        value = getattr(version, self.draft_author_attr, None)
+        return value if isinstance(value, UUID) else None
+
+    def staff_approval_fields(
+        self, version: Any
+    ) -> tuple[UUID, datetime] | None:
+        return staff_version_approval(self.rules.publication_gate, version)
+
+    def staff_approval(
+        self, version: Any, users: dict[UUID, UserSummary]
+    ) -> StaffApproval | None:
+        fields = self.staff_approval_fields(version)
+        if fields is None:
+            return None
+        approver_id, approved_at = fields
+        approver = users.get(approver_id)
+        if approver is None:
+            return None
+        return StaffApproval(approved_by=approver, approved_at=approved_at)
 
     @property
     def list_order(self) -> ListOrder:
@@ -361,3 +412,20 @@ class BaseAdapter:
         self, session: AsyncSession, identity: Any, version: Any
     ) -> BaseModel:
         raise NotImplementedError
+
+    async def validate_versions(
+        self,
+        session: AsyncSession,
+        entries: list[tuple[Any, Any]],
+    ) -> dict[UUID, BaseModel | APIError]:
+        results: dict[UUID, BaseModel | APIError] = {}
+        for identity, version in entries:
+            try:
+                results[version.id] = await self.validate_version(
+                    session, identity, version
+                )
+            except APIError as exc:
+                if exc.status_code != 409 or exc.code != "invalid_state":
+                    raise
+                results[version.id] = exc
+        return results

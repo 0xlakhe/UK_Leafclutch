@@ -335,6 +335,9 @@ class ProductVersion(VersionMixin, Base):
     name: Mapped[str] = mapped_column(Text, nullable=False)
     summary: Mapped[str] = mapped_column(Text, nullable=False)
     description: Mapped[str | None] = mapped_column(Text)
+    author_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT")
+    )
     approved_for_uk: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default="false", nullable=False
     )

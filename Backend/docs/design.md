@@ -25,7 +25,7 @@ The build starts only when each gate has an approved artifact. No feature implem
 
 | Gate | Artifact | Done when |
 |---|---|---|
-| 0. Data | `Backend/docs/schema.md`, `Backend/docs/adr/` | 27 tables, RLS 27, six migrations at head `f849fbbed994`. Complete. |
+| 0. Data | `Backend/docs/schema.md`, `Backend/docs/adr/` | 27 tables, RLS 27, seven migrations at head `334652d7d6c9`. Complete. |
 | 1. Backend application design | this document | Architecture, API style, security and build order approved. |
 | 2. API contract | `Backend/docs/api.md` plus OpenAPI 3.1 | Every endpoint has request, response, errors, auth and role rules; examples cover the critical success and failure flows in the guide and key OpenAPI operations; the OpenAPI validator and `tests/test_openapi_contract.py` pass. |
 | 3. Operations | `Backend/docs/deployment.md` plus an ADR | Self-hosted FastAPI host, environments, domains, secrets, CI, backups, restore test and monitoring approved. |
@@ -123,7 +123,7 @@ The API is REST over JSON, versioned under `/api/v1`. FastAPI generates OpenAPI 
 | Auth | `GET /auth/invites/{token}`, `POST /auth/invites/accept`, `POST /auth/session`, `GET /auth/me`, `POST /auth/audit` | Invite acceptance creates the Supabase user; `POST /auth/session` registers a successful BFF sign-in and returns the profile; `POST /auth/audit` records BFF-only failures with `X-BFF-Secret`. Sign-in, TOTP, reset, logout and cookies are BFF/Supabase, not FastAPI. |
 | Public content | `GET /public/site`, `GET /public/landing`, `GET /public/legal/{key}` | Published only; the layout fetches `/public/site`, the page fetches landing or legal content. |
 | Public enquiries | `POST /public/enquiries` | Honeypot, Turnstile, rate limit, validation, commit, outbox. |
-| Admin content | `/admin/content/{collection}` and `/admin/content/{collection}/{id}` for sections, services, categories, projects, proof, FAQs, legal pages, products, settings; legal/product approve actions | List/read/create, new draft version, submit review, publish, unpublish, versions, rollback, soft delete (Admin any unpublished non-fixed item; Editor own unreviewed draft). Collection names match the schema. |
+| Admin content | `/admin/content/{collection}` and `/admin/content/{collection}/{id}` for sections, services, categories, projects, proof, FAQs, legal pages, products, settings; legal/product approve actions | List/read/create, new draft version, submit review, publish, unpublish, versions, rollback, soft delete (Admin any currently unpublished non-fixed item; Editor own draft that is not currently published). Collection names match the schema. |
 | Admin ordering | `POST /admin/content/{collection}/order` | Collection-level Publish order. |
 | Admin approvals | `GET/POST /admin/approvals`, `POST /admin/approvals/{id}/revoke` | Version-scoped client proof; private evidence. |
 | Admin media | `POST /admin/media/uploads`, `POST /admin/media`, `GET/PATCH/DELETE /admin/media/{id}`, signed URL | Presigned upload, alt text, visibility; private evidence never becomes public. Delete: Admin any live unreferenced upload, Editor only their own unreferenced upload. |
@@ -162,7 +162,7 @@ Admin: `/admin/login`, `/admin/mfa`, `/admin/accept-invite`, `/admin/reset-passw
 - Supabase sign-in, TOTP challenge/enrolment, invite acceptance, password reset, account/MFA.
 - Dashboard: recent enquiries, drafts in review, approvals expiring.
 - Content lists with status, last changed by/when, filters and reorder.
-- Content editor: draft and published tabs, section-specific forms from the Pydantic payload contract, preview, save draft, submit review, publish/unpublish, version history and rollback, delete (Admin any unpublished non-fixed item; Editor their own unreviewed draft).
+- Content editor: draft and published tabs, section-specific forms from the Pydantic payload contract, preview, save draft, submit review, publish/unpublish, version history and rollback, delete (Admin any currently unpublished non-fixed item; Editor their own draft that is not currently published).
 - Approvals: record, evidence upload, expiry and revoke.
 - Media library: upload, alt text required for public images, usage, private evidence, delete (Admin any live unreferenced upload; Editor their own unreferenced upload; `409 media_in_use` while referenced).
 - Enquiries: list, filters, status, notes, first reply, export, hard delete.
@@ -170,7 +170,7 @@ Admin: `/admin/login`, `/admin/mfa`, `/admin/accept-invite`, `/admin/reset-passw
 - Settings: company, contact, hours, footer links, SEO defaults; draft and publish.
 - Audit: read-only.
 
-Every screen defines empty, loading, error, success and permission states. Editors see no publish controls and no delete control for content they do not own or that is published/in review, or for media uploaded by someone else or an unrecorded uploader; the server rejects those actions anyway.
+Every screen defines empty, loading, error, success and permission states. Editors see no publish controls and no delete control for content they do not own or that is currently published or in review, or for media uploaded by someone else or an unrecorded uploader; the server rejects those actions anyway.
 
 ### 5.5 Design system
 
@@ -224,7 +224,7 @@ Next.js modules: generated API client, auth/session, admin feature modules, desi
 
 ## 8. Testing and quality
 
-- Backend: 532 pytest tests against real local PostgreSQL: database invariants and schema guards, payload/configuration/health/readiness checks, OpenAPI and collection/workflow contracts, auth/session/JWT/invites, staff lifecycle including display-name editing, public content reads, enquiries and outbox, admin content/collections/projects/proof/products, follow-up deletion ownership, indexes and keyset pagination, media references and storage adapters, audit, retention, observability, request logging and development seed. Transactional rollback; local `auth.users` stub; no Supabase, Cloudflare, Resend or Sentry calls.
+- Backend: 559 pytest tests against real local PostgreSQL: database invariants and schema guards, payload/configuration/health/readiness checks, OpenAPI and collection/workflow contracts, auth/session/JWT/invites, staff lifecycle including display-name editing, public content reads, enquiries and outbox, admin content/collections/projects/proof/products, follow-up deletion ownership, indexes and keyset pagination, media references and storage adapters, audit, retention, observability, request logging and development seed including the local Docker workflow. Transactional rollback; local `auth.users` stub; no Supabase, Cloudflare, Resend or Sentry calls.
 - Contract: OpenAPI validates; `tests/test_openapi_contract.py` checks the collection union, envelopes, anonymous operations, bearer/BFF security, admin MFA annotations, schema shapes and tags/responses. A Postman collection can add runnable assertions without becoming a second contract. The frontend team generates the TypeScript client from the spec.
 - Frontend team: Playwright for the public enquiry and admin publish flows; axe for WCAG 2.2 AA; Lighthouse at 375px and 1366px; browser matrix from the PRD.
 - CI: GitHub Actions runs backend lint, type-check, pytest, migration/drift check, contract validation, secret scanning and dependency alerts. Frontend CI belongs to the frontend team.

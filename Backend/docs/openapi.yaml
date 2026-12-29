@@ -359,6 +359,15 @@ paths:
       x-required-role: Editor/Admin
       x-requires-mfa: true
       summary: List content items
+      description: |
+        Returns content summaries in the collection's declared admin order.
+        Each summary includes derived read-only staff approval state
+        (`requires_staff_approval`, `staff_approval`, `draft_author`) and a
+        default-publish readiness snapshot (`can_publish`,
+        `publish_blocked_reason`) for the current draft. Readiness includes
+        stored-version validation shared with publish, and is evaluated on the
+        current draft, not the caller's role; the server remains authoritative
+        on publish.
       security:
         - bearerAuth: []
       parameters:
@@ -468,6 +477,11 @@ paths:
       x-required-role: Editor/Admin
       x-requires-mfa: true
       summary: Read an item with draft, published and version summary
+      description: |
+        Returns the item detail. It inherits the `ContentItemSummary` fields,
+        including staff approval state for the current draft and the
+        default-publish readiness snapshot, and adds the `draft` and
+        `published` version payloads when present.
       security:
         - bearerAuth: []
       responses:
@@ -487,18 +501,21 @@ paths:
       tags: [Admin content]
       x-required-role: Editor/Admin
       x-requires-mfa: true
-      summary: Soft-delete an own draft or any unpublished item
+      summary: Soft-delete an own draft or any currently unpublished item
       description: |
-        Soft-deletes an unpublished, non-fixed item. An Admin may delete any
-        unpublished item, including one in review or created by someone else.
-        An Editor may delete only an item whose identity `created_by` matches
-        the caller (`created_by_user_id`), while `draft_state` is `draft` and
-        `published_version_id` is null. Another owner or a null creator returns
-        `403 forbidden`; fixed collections, published items and items with
-        `draft_state` `in_review` return `409 invalid_state`; a category still
-        referenced by any service or project version returns `409
-        category_in_use`; missing or soft-deleted items return
-        `404 not_found`.
+        Soft-deletes a non-fixed item that is not currently published. An Admin
+        may delete any currently unpublished item, including one in review or
+        created by someone else. An Editor may delete only an item whose
+        identity `created_by` matches the caller (`created_by_user_id`), that
+        is not currently published (`published_version_id` is null) and whose
+        `draft_state` is `draft`. This is a current-pointer check only: after an
+        Admin unpublish clears `published_version_id` and creates a new draft
+        clone, the owning Editor may delete the item. Another owner or a null
+        creator returns `403 forbidden`; fixed collections, currently published
+        items and items with `draft_state` `in_review` return `409
+        invalid_state`; a category still referenced by any service or project
+        version returns `409 category_in_use`; missing or soft-deleted items
+        return `404 not_found`.
       security:
         - bearerAuth: []
       responses:
@@ -595,7 +612,15 @@ paths:
         the chosen version and returns `409 approval_required` otherwise; the
         database trigger is the backstop. A project that names a service
         category can only be published while that category has a published
-        version and returns `409 invalid_state` otherwise. Calls the private
+        version and returns `409 invalid_state` otherwise. The summary fields
+        `can_publish` and `publish_blocked_reason` describe only this default
+        publish path for the current draft as a snapshot using the same
+        stored-version payload and payload-identity validation, publication
+        gate and category predicates, including `invalid_stored_version`; they
+        are not a role or `aal2` check, and explicit-version publish and
+        rollback remain governed by the chosen version's gates. This endpoint
+        still validates the stored version and gates as the authoritative
+        check. Calls the private
         Next.js revalidation hook when `NEXT_REVALIDATE_URL` and
         `REVALIDATE_SECRET` are configured; an unconfigured hook is a logged
         no-op and a hook failure does not undo the publish.
@@ -758,7 +783,9 @@ paths:
         differ from the author (`409 invalid_state`) and the version must be the
         current draft. Approval is bound to the clone; a later draft or an
         unpublish clone needs fresh approval. There is no separate expiry or
-        revocation field for legal approval in Phase 1.
+        revocation field for legal approval in Phase 1. The returned
+        `ContentItemDetail` reports the approved clone in `staff_approval` and
+        preserves the original author in `draft_author`.
       security:
         - bearerAuth: []
       requestBody:
@@ -791,13 +818,19 @@ paths:
       x-requires-mfa: true
       summary: Record UK approval for a product version
       description: |
-        Clones the current draft, records `approved_for_uk`,
-        `approved_by_user_id` and `approved_at` on the clone, and points the
-        draft at it. Only the current draft can be approved; an unknown version
-        returns `404 not_found` and a stale version returns `409 invalid_state`.
-        Publish then requires that approved clone and returns
-        `409 approval_required` without it. No public product route or payload
-        exists, so an unapproved product cannot reach the site.
+        Clones the current draft, preserves the draft author in `author_id`,
+        records `approved_for_uk`, `approved_by_user_id` and `approved_at` on
+        the clone, and points the draft at it. Only the current draft can be
+        approved; an unknown version returns `404 not_found` and a stale
+        version returns `409 invalid_state`. Publish then requires that
+        approved clone and returns `409 approval_required` without it. The
+        returned `ContentItemDetail` reports the approved clone in
+        `staff_approval` and the original draft author in `draft_author`;
+        `staff_approval.approved_by` and `draft.created_by` identify the
+        approver, and a later draft save reports that draft's creator. A legacy
+        approved row without a preserved author reports `draft_author: null`
+        rather than the approver. No public product route or payload exists,
+        so an unapproved product cannot reach the site.
       security:
         - bearerAuth: []
       requestBody:
@@ -2831,6 +2864,40 @@ components:
     ContentStatus:
       type: string
       enum: [draft, in_review]
+    PublishBlockedReason:
+      type: string
+      description: >-
+        Machine-readable reason default publish of the current draft is
+        blocked. Blockers are evaluated in order: `no_draft`,
+        `already_published`, `invalid_stored_version` (the stored draft fails
+        payload validation or payload-identity rules, which publish reports as
+        `409 invalid_state`), a publication-gate blocker
+        (`staff_approval_required`, `client_approval_required` or
+        `client_approval_expired`, with client approval expiry using the
+        Europe/London civil date), then `category_not_published`.
+      enum:
+        - no_draft
+        - already_published
+        - invalid_stored_version
+        - staff_approval_required
+        - client_approval_required
+        - client_approval_expired
+        - category_not_published
+    StaffApproval:
+      type: object
+      description: >-
+        Staff approval recorded on the current immutable draft version. Null
+        when the current draft is unapproved or absent.
+      required: [approved_by, approved_at]
+      properties:
+        approved_by:
+          description: >-
+            Approving Admin resolved from `approver_id` (legal-pages) or
+            `approved_by_user_id` (products).
+          $ref: '#/components/schemas/UserSummary'
+        approved_at:
+          type: string
+          format: date-time
     ContentItemSummary:
       type: object
       required: [id, collection, draft_state, updated_at]
@@ -2881,6 +2948,72 @@ components:
         updated_by:
           oneOf:
             - $ref: '#/components/schemas/UserSummary'
+            - type: 'null'
+        requires_staff_approval:
+          type: boolean
+          default: false
+          description: >-
+            True for collections whose declared publication gate requires staff
+            approval (`legal-pages` and `products`); false for every other
+            collection.
+        staff_approval:
+          default: null
+          description: >-
+            Staff approval on the current draft version, or null when no draft
+            exists or the current draft is unapproved. For `legal-pages` the
+            same legality predicate as publish applies: `approver_id` and
+            `approved_at` are set and the approver differs from the author.
+            For `products`, `approved_for_uk`, `approved_by_user_id` and
+            `approved_at` must be set. A later draft edit creates a new
+            unapproved version and re-arms the gate. Always null for
+            collections that do not require staff approval.
+          oneOf:
+            - $ref: '#/components/schemas/StaffApproval'
+            - type: 'null'
+        draft_author:
+          default: null
+          description: >-
+            Author of the current draft version resolved to a staff summary,
+            or null when no current draft exists or a legacy version has no
+            preserved author. `legal-pages` and `products` use the version's
+            preserved `author_id`, which survives the approval clone;
+            collections without an approval clone use the draft version's
+            `created_by_user_id`. A new product draft or unpublish clone
+            records the acting user in `author_id`; an approval clone preserves
+            the source draft author while `created_by_user_id` and
+            `staff_approval.approved_by` identify the approver. Legacy approved
+            product rows without `author_id` report null rather than the
+            approver.
+          oneOf:
+            - $ref: '#/components/schemas/UserSummary'
+            - type: 'null'
+        can_publish:
+          type: boolean
+          default: true
+          description: >-
+            Snapshot of whether `POST .../publish` without `version_id` would
+            pass stored-version validation and the normal publish gates for
+            the current draft. For an authorised caller, it is false exactly
+            when default publish would return `409`; caller role or `aal2`
+            failures are outside this snapshot (and return `403`), as are
+            explicit-version publish and rollback, which are evaluated against
+            the chosen version. List reads validate current draft stored
+            versions in bounded batches, including payload-identity rules,
+            and report failures as `invalid_stored_version`. Detail reads
+            hydrate and validate draft and published payloads, returning
+            `409 invalid_state` when either stored version is invalid. The
+            server remains authoritative on publish. Always true exactly when
+            `publish_blocked_reason` is null.
+        publish_blocked_reason:
+          default: null
+          description: >-
+            Machine-readable reason default publish of the current draft is
+            blocked, or null when `can_publish` is true. In evaluation order:
+            `no_draft`, `already_published`, `invalid_stored_version`,
+            `staff_approval_required`, `client_approval_required`,
+            `client_approval_expired`, then `category_not_published`.
+          oneOf:
+            - $ref: '#/components/schemas/PublishBlockedReason'
             - type: 'null'
     ContentItemDetail:
       allOf:

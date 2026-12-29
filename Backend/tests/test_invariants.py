@@ -287,6 +287,90 @@ async def test_followup_indexes_and_existing_public_partial_indexes(db) -> None:
     assert actual == expected
 
 
+async def test_product_version_author_is_nullable_user_fk(db) -> None:
+    column = (
+        await db.execute(
+            text(
+                "SELECT is_nullable, udt_name FROM information_schema.columns "
+                "WHERE table_schema = 'public' "
+                "AND table_name = 'product_versions' "
+                "AND column_name = 'author_id'"
+            )
+        )
+    ).one_or_none()
+    assert column is not None
+    assert column.is_nullable == "YES"
+    assert column.udt_name == "uuid"
+
+    fk = (
+        await db.execute(
+            text(
+                "SELECT con.conname, pg_get_constraintdef(con.oid) AS definition "
+                "FROM pg_constraint con "
+                "JOIN pg_attribute att ON att.attrelid = con.conrelid "
+                "AND att.attnum = ANY(con.conkey) "
+                "WHERE con.conrelid = 'public.product_versions'::regclass "
+                "AND con.contype = 'f' AND att.attname = 'author_id'"
+            )
+        )
+    ).one_or_none()
+    assert fk is not None
+    assert fk.conname == "product_versions_author_id_fkey"
+    assert fk.definition == (
+        "FOREIGN KEY (author_id) REFERENCES users(id) ON DELETE RESTRICT"
+    )
+
+    product_id = uuid7()
+    await db.execute(
+        text("INSERT INTO products (id, slug) VALUES (:id, :slug)"),
+        {"id": product_id, "slug": f"author-fk-{product_id.hex}"},
+    )
+    legacy_version_id = uuid7()
+    await db.execute(
+        text(
+            "INSERT INTO product_versions "
+            "(id, product_id, version_number, name, summary, author_id) "
+            "VALUES (:id, :product, 1, 'Legacy', 'Summary', NULL)"
+        ),
+        {"id": legacy_version_id, "product": product_id},
+    )
+    author_id = await create_user(db)
+    authored_version_id = uuid7()
+    await db.execute(
+        text(
+            "INSERT INTO product_versions "
+            "(id, product_id, version_number, name, summary, author_id) "
+            "VALUES (:id, :product, 2, 'Authored', 'Summary', :author)"
+        ),
+        {
+            "id": authored_version_id,
+            "product": product_id,
+            "author": author_id,
+        },
+    )
+    async with expect_db_error(db, "product_versions_author_id_fkey"):
+        await db.execute(
+            text(
+                "INSERT INTO product_versions "
+                "(id, product_id, version_number, name, summary, author_id) "
+                "VALUES (:id, :product, 3, 'Unknown', 'Summary', :author)"
+            ),
+            {
+                "id": uuid7(),
+                "product": product_id,
+                "author": uuid7(),
+            },
+        )
+    async with expect_db_error(db, "append-only"):
+        await db.execute(
+            text(
+                "UPDATE product_versions SET author_id = :author "
+                "WHERE id = :id"
+            ),
+            {"author": author_id, "id": authored_version_id},
+        )
+
+
 async def test_custom_auth_tables_are_removed(db) -> None:
     tables = set(await db.scalars(
         text("SELECT tablename FROM pg_tables WHERE schemaname = 'public'")

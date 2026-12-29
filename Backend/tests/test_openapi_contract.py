@@ -921,9 +921,117 @@ def test_products_stay_off_the_public_surface(spec: dict) -> None:
     }
     assert "approved_for_uk" not in product["properties"]
 
+    approve_description = approve["description"].lower()
+    assert "preserves the draft author" in approve_description
+    assert "original draft author" in approve_description
+    assert "has no preserved author_id" not in approve_description
+    assert "naming the approver from the clone" not in approve_description
+
     order = spec["paths"]["/api/v1/admin/content/{collection}/order"]["post"]
     assert "products" in order["description"]
     publish = spec["paths"][
         "/api/v1/admin/content/{collection}/{id}/publish"
     ]["post"]
     assert "product" in publish["description"].lower()
+
+
+def test_content_summary_staff_approval_and_publish_readiness_contract(
+    spec: dict,
+) -> None:
+    schemas = spec["components"]["schemas"]
+    summary = schemas["ContentItemSummary"]
+    properties = summary["properties"]
+
+    staff = schemas["StaffApproval"]
+    assert set(staff["required"]) == {"approved_by", "approved_at"}
+    assert (
+        staff["properties"]["approved_by"]["$ref"]
+        == "#/components/schemas/UserSummary"
+    )
+    assert staff["properties"]["approved_at"]["type"] == "string"
+    assert staff["properties"]["approved_at"]["format"] == "date-time"
+
+    assert properties["requires_staff_approval"]["type"] == "boolean"
+    assert properties["requires_staff_approval"]["default"] is False
+    assert properties["staff_approval"]["oneOf"] == [
+        {"$ref": "#/components/schemas/StaffApproval"},
+        {"type": "null"},
+    ]
+    assert properties["draft_author"]["oneOf"] == [
+        {"$ref": "#/components/schemas/UserSummary"},
+        {"type": "null"},
+    ]
+    assert properties["can_publish"]["type"] == "boolean"
+    assert properties["can_publish"]["default"] is True
+    assert properties["publish_blocked_reason"]["oneOf"] == [
+        {"$ref": "#/components/schemas/PublishBlockedReason"},
+        {"type": "null"},
+    ]
+
+    reason = schemas["PublishBlockedReason"]
+    assert reason["type"] == "string"
+    assert set(reason["enum"]) == {
+        "staff_approval_required",
+        "client_approval_required",
+        "client_approval_expired",
+        "no_draft",
+        "already_published",
+        "invalid_stored_version",
+        "category_not_published",
+    }
+    reason_description = reason["description"].lower()
+    assert (
+        reason_description.index("no_draft")
+        < reason_description.index("already_published")
+        < reason_description.index("invalid_stored_version")
+        < reason_description.index("staff_approval_required")
+        < reason_description.index("client_approval_required")
+        < reason_description.index("client_approval_expired")
+        < reason_description.index("category_not_published")
+    )
+    assert "europe/london" in reason_description
+
+    detail = schemas["ContentItemDetail"]
+    assert {
+        "$ref": "#/components/schemas/ContentItemSummary"
+    } in detail["allOf"]
+
+    staff_description = properties["staff_approval"]["description"].lower()
+    assert "current draft" in staff_description
+    assert "legal" in staff_description and "product" in staff_description
+    draft_author_description = properties["draft_author"]["description"].lower()
+    assert "author" in draft_author_description
+    assert "legal-pages" in draft_author_description
+    assert "product" in draft_author_description
+    assert "null" in draft_author_description
+    assert "approver" in draft_author_description
+    assert "preserved `author_id`" in draft_author_description
+    assert "approval clone preserves" in draft_author_description
+    assert "legacy approved product" in draft_author_description
+    assert "report null rather than the approver" in draft_author_description
+    assert "has no preserved author_id" not in draft_author_description
+    assert "reports the clone's `created_by_user_id`" not in draft_author_description
+    assert "legal-pages" in properties["requires_staff_approval"]["description"]
+    assert "products" in properties["requires_staff_approval"]["description"]
+
+    readiness_description = (
+        properties["can_publish"]["description"]
+        + " "
+        + properties["publish_blocked_reason"]["description"]
+    ).lower()
+    assert "snapshot" in readiness_description
+    assert "current draft" in readiness_description
+    assert "server" in readiness_description
+    assert "stored" in readiness_description
+    assert "invalid_stored_version" in readiness_description
+    assert "not performed by list reads" not in readiness_description
+
+    publish = spec["paths"][
+        "/api/v1/admin/content/{collection}/{id}/publish"
+    ]["post"]
+    publish_description = publish["description"].lower()
+    assert "snapshot" in publish_description
+    assert "current draft" in publish_description
+    assert "stored" in publish_description
+    assert "invalid_stored_version" in publish_description
+    assert "exceptional stored-version validation" not in publish_description

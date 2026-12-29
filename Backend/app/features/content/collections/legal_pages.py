@@ -49,6 +49,7 @@ class LegalPageAdapter(BaseAdapter):
     version_identity_attr = "legal_page_id"
     subject_attr = None
     payload_model = LegalPageData
+    draft_author_attr = "author_id"
     rules = CollectionRules(publication_gate="legal_approval")
     review_queue = ReviewQueueSpec(
         title_kind="version",

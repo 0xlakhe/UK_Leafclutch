@@ -32,6 +32,7 @@ class ProductAdapter(BaseAdapter):
     version_identity_attr = "product_id"
     subject_attr = None
     payload_model = ProductData
+    draft_author_attr = "author_id"
     rules = CollectionRules(
         media_references=(
             MediaReference(
@@ -71,6 +72,7 @@ class ProductAdapter(BaseAdapter):
             name=payload["name"],
             summary=payload["summary"],
             description=payload.get("description"),
+            author_id=actor_id,
             approved_for_uk=False,
             created_by_user_id=actor_id,
         )
@@ -92,6 +94,7 @@ class ProductAdapter(BaseAdapter):
             name=payload["name"],
             summary=payload["summary"],
             description=payload.get("description"),
+            author_id=source.author_id,
             approved_for_uk=True,
             approved_by_user_id=actor_id,
             approved_at=datetime.now(UTC),
