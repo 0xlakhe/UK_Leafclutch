@@ -238,6 +238,116 @@ async def test_editor_and_admin_cannot_delete_a_published_item(
     ]
 
 
+async def test_editor_deletes_own_draft_after_admin_unpublish(
+    api, db_session, keypair
+) -> None:
+    private_key, _ = keypair
+    editor_id, editor_headers = await staff_headers(
+        db_session, private_key, role="Editor", name="Editor user"
+    )
+    admin_id, admin_headers = await staff_headers(db_session, private_key)
+    faq = await create_faq(api, editor_headers, question="UNPUBLISHED-COPY")
+    faq_id = UUID(faq["id"])
+    original_version_id = faq["draft"]["id"]
+
+    published = await publish(api, FAQS, faq["id"], admin_headers)
+    assert published.status_code == 200, published.text
+    assert published.json()["published_version_id"] == original_version_id
+    assert published.json()["draft_version_id"] == original_version_id
+
+    unpublished = await api.client.post(
+        f"{FAQS}/{faq['id']}/unpublish", headers=admin_headers
+    )
+    assert unpublished.status_code == 200, unpublished.text
+    unpublished_body = unpublished.json()
+    assert unpublished_body["published_version_id"] is None
+    assert unpublished_body["published"] is None
+    assert unpublished_body["draft_state"] == "draft"
+    clone_version_id = unpublished_body["draft_version_id"]
+    assert clone_version_id != original_version_id
+    assert unpublished_body["draft"]["version_number"] == 2
+
+    versions = await api.client.get(
+        f"{FAQS}/{faq['id']}/versions", headers=editor_headers
+    )
+    assert versions.status_code == 200
+    versions_by_id = {
+        item["id"]: item for item in versions.json()["items"]
+    }
+    assert set(versions_by_id) == {original_version_id, clone_version_id}
+    assert versions_by_id[original_version_id]["version_number"] == 1
+    assert versions_by_id[clone_version_id]["version_number"] == 2
+
+    response = await api.client.delete(
+        f"{FAQS}/{faq['id']}", headers=editor_headers
+    )
+    assert response.status_code == 204, response.text
+    assert response.content == b""
+    assert response.headers["cache-control"] == "no-store"
+
+    stored = (
+        await db_session.execute(
+            text(
+                "SELECT deleted_at, draft_state, published_version_id, "
+                "draft_version_id FROM faqs WHERE id = :id"
+            ),
+            {"id": faq_id},
+        )
+    ).one()
+    assert stored.deleted_at is not None
+    assert stored.published_version_id is None
+    assert stored.draft_state == "draft"
+    assert str(stored.draft_version_id) == clone_version_id
+
+    retained = (
+        await db_session.execute(
+            text(
+                "SELECT id, version_number FROM faq_versions "
+                "WHERE faq_id = :id ORDER BY version_number"
+            ),
+            {"id": faq_id},
+        )
+    ).all()
+    assert [(str(row.id), row.version_number) for row in retained] == [
+        (original_version_id, 1),
+        (clone_version_id, 2),
+    ]
+
+    rows = await content_audit(db_session)
+    assert [row["action"] for row in rows] == [
+        "content.create",
+        "content.publish",
+        "content.unpublish",
+        "content.delete",
+    ]
+    assert [row["actor_user_id"] for row in rows] == [
+        editor_id,
+        admin_id,
+        admin_id,
+        editor_id,
+    ]
+    publish_changes = json.loads(rows[1]["changes"])
+    assert publish_changes["version_id"] == original_version_id
+    unpublish_changes = json.loads(rows[2]["changes"])
+    assert unpublish_changes["former_version_id"] == original_version_id
+    assert unpublish_changes["draft_version_id"] == clone_version_id
+    assert json.loads(rows[3]["changes"]) == {"item_key": None}
+    assert rows[3]["summary"] == "Content item soft-deleted."
+    for row in rows:
+        audit_text = row["summary"] + row["changes"]
+        assert "UNPUBLISHED-COPY" not in audit_text
+        assert "An answer." not in audit_text
+
+    listed = await api.client.get(FAQS, headers=admin_headers)
+    assert listed.status_code == 200
+    assert listed.json()["items"] == []
+    detail = await api.client.get(
+        f"{FAQS}/{faq['id']}", headers=admin_headers
+    )
+    assert detail.status_code == 404
+    assert detail.json()["error"]["code"] == "not_found"
+
+
 async def test_fixed_collections_refuse_delete_for_both_roles(
     api, db_session, keypair
 ) -> None:

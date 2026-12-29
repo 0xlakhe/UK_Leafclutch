@@ -487,18 +487,21 @@ paths:
       tags: [Admin content]
       x-required-role: Editor/Admin
       x-requires-mfa: true
-      summary: Soft-delete an own draft or any unpublished item
+      summary: Soft-delete an own draft or any currently unpublished item
       description: |
-        Soft-deletes an unpublished, non-fixed item. An Admin may delete any
-        unpublished item, including one in review or created by someone else.
-        An Editor may delete only an item whose identity `created_by` matches
-        the caller (`created_by_user_id`), while `draft_state` is `draft` and
-        `published_version_id` is null. Another owner or a null creator returns
-        `403 forbidden`; fixed collections, published items and items with
-        `draft_state` `in_review` return `409 invalid_state`; a category still
-        referenced by any service or project version returns `409
-        category_in_use`; missing or soft-deleted items return
-        `404 not_found`.
+        Soft-deletes a non-fixed item that is not currently published. An Admin
+        may delete any currently unpublished item, including one in review or
+        created by someone else. An Editor may delete only an item whose
+        identity `created_by` matches the caller (`created_by_user_id`), that
+        is not currently published (`published_version_id` is null) and whose
+        `draft_state` is `draft`. This is a current-pointer check only: after an
+        Admin unpublish clears `published_version_id` and creates a new draft
+        clone, the owning Editor may delete the item. Another owner or a null
+        creator returns `403 forbidden`; fixed collections, currently published
+        items and items with `draft_state` `in_review` return `409
+        invalid_state`; a category still referenced by any service or project
+        version returns `409 category_in_use`; missing or soft-deleted items
+        return `404 not_found`.
       security:
         - bearerAuth: []
       responses:

@@ -39,7 +39,7 @@ We configure Supabase `password_min_length=12`; Supabase enforces the configured
 | Read admin content and preview drafts                    | No     | Yes    | Yes   |
 | Create/edit drafts, submit review, upload/replace media  | No     | Yes    | Yes   |
 | Publish, unpublish, rollback content                     | No     | No     | Yes   |
-| Delete content                                           | No     | Own unreviewed drafts | Yes |
+| Delete content                                           | No     | Own drafts not currently published | Yes   |
 | Delete media                                             | No     | Own unreferenced uploads | Yes |
 | Record or revoke approvals, edit legal/product approvals | No     | No     | Yes   |
 | View/manage enquiries, notes, export, delete             | No     | No     | Yes   |
@@ -84,7 +84,7 @@ All errors use one shape:
 | 403  | `mfa_required`           | The caller has `aal1` but the admin operation requires `aal2`.                                                 |
 | 404  | `not_found`              | Unknown id, unpublished public content, unknown invite token, or a resource the caller may not know exists.     |
 | 409  | `version_conflict`       | Stale draft write.                                                                                             |
-| 409  | `invalid_state`          | Submit/publish/delete/reorder from a state that does not allow it (including fixed, published or in-review deletion). |
+| 409  | `invalid_state`          | Submit/publish/delete/reorder from a state that does not allow it (including fixed, currently published or in-review deletion). |
 | 409  | `approval_required`      | Project, proof, legal or product publication without an active approval.                                      |
 | 409  | `approval_expired`       | The approval has expired.                                                                                      |
 | 409  | `privacy_unavailable`    | The enquiry form has no published privacy notice to record.                                                    |
@@ -204,7 +204,7 @@ Rules:
 
 ### 4.5 Admin content
 
-All admin content routes require a session. Editors may read, create/edit drafts, submit review, preview and delete their own unreviewed drafts. Admin-only actions are marked.
+All admin content routes require a session. Editors may read, create/edit drafts, submit review, preview and delete their own drafts that are not currently published. Admin-only actions are marked.
 
 | Method | Path                                                      | Role         | Success                      | Notes                                                         |
 | ------ | --------------------------------------------------------- | ------------ | ---------------------------- | ------------------------------------------------------------- |
@@ -218,7 +218,7 @@ All admin content routes require a session. Editors may read, create/edit drafts
 | POST   | `/api/v1/admin/content/{collection}/{id}/rollback`              | Admin        | `200 ContentItemDetail`    | Republish an older version; validates and revalidates.        |
 | GET    | `/api/v1/admin/content/{collection}/{id}/versions`              | Editor/Admin | `200 {items, next_cursor}` | Version metadata, newest first.                               |
 | GET    | `/api/v1/admin/content/{collection}/{id}/versions/{version_id}` | Editor/Admin | `200 ContentVersion`       | Full immutable version.                                       |
-| DELETE | `/api/v1/admin/content/{collection}/{id}`                       | Editor/Admin | `204`                      | Admin: any unpublished non-fixed item. Editor: own unreviewed draft only. Fixed, published or in-review items return `409 invalid_state`; another owner or null creator returns `403 forbidden`; referenced categories return `409 category_in_use`. |
+| DELETE | `/api/v1/admin/content/{collection}/{id}`                       | Editor/Admin | `204`                      | Admin: any currently unpublished non-fixed item. Editor: own draft only when not currently published (`published_version_id: null`, including after Admin unpublish). Fixed, currently published or in-review items return `409 invalid_state`; another owner or null creator returns `403 forbidden`; referenced categories return `409 category_in_use`. |
 | POST   | `/api/v1/admin/content/{collection}/order`                      | Admin        | `200 {items}`              | Collection-level published order; fixed collections refuse.   |
 
 `GET /admin/content/{collection}` uses keyset paging in the collection's declared admin order and returns an opaque `next_cursor`; the final page has `next_cursor: null`. Ordered collections (`services`, `service-categories`, `projects`, `proof-items`, `faqs`, `products`) order by `(published_sort_order, id)` ascending; `page-sections` by `(position, id)`; `legal-pages` by the fixed rank `privacy=0, cookies=1, terms=2, accessibility=3, else=4` then `id`; `site-settings` by `(settings_key, id)`. Pass `next_cursor` back unchanged as `cursor` for the same endpoint, filters and order; it is not an offset. Invalid, tampered or wrong-order cursors return `422 validation_error` with `fields.cursor`. `limit` remains 1–100 with a default of 20.
@@ -257,7 +257,7 @@ Generic item shape:
 }
 ```
 
-`created_by` is the identity creator resolved from `created_by_user_id`; it is `null` for seeded or legacy rows. It is distinct from the version authors on `draft.created_by` and `published.created_by`. An Editor may soft-delete only an item whose identity `created_by.id` matches the caller, with `published_version_id: null` and `draft_state: "draft"`. Another owner or a null creator returns `403 forbidden`; fixed collections, published items and items with `draft_state: "in_review"` return `409 invalid_state`; a category referenced by any service or project version returns `409 category_in_use`; missing or soft-deleted items return `404 not_found`. An Admin may delete any unpublished non-fixed item, including one in review or created by someone else. The database category and pointer guards remain the final backstop.
+`created_by` is the identity creator resolved from `created_by_user_id`; it is `null` for seeded or legacy rows. It is distinct from the version authors on `draft.created_by` and `published.created_by`. An Editor may soft-delete only an item whose identity `created_by.id` matches the caller, that is not currently published (`published_version_id: null`), and whose `draft_state` is `"draft"`. This is a current-pointer rule, not an ever-published history check: an Admin unpublish clears `published_version_id` and creates a new draft clone, so the owning Editor may then delete the item. Another owner or a null creator returns `403 forbidden`; fixed collections, currently published items and items with `draft_state: "in_review"` return `409 invalid_state`; a category referenced by any service or project version returns `409 category_in_use`; missing or soft-deleted items return `404 not_found`. An Admin may delete any currently unpublished non-fixed item, including one in review or created by someone else. The database category and pointer guards remain the final backstop.
 
 `approval` is present for project and proof items: `{id, approved_by, approved_on, expires_on, revoked_at, active}`. It summarises the current draft version, or the published version when no draft exists; `active` uses the Europe/London civil-date rule. A version can have several historical approval rows but only one unrevoked record, so the summary prefers the unrevoked record. `published_at` is not a database column; the UI reads the published version’s creation time and the audit event for the publish moment.
 

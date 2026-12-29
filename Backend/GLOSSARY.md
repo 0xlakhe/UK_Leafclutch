@@ -61,7 +61,7 @@ A staff role that can publish, unpublish, delete content, manage **Enquiries**, 
 _Avoid_: Superuser, owner
 
 **Editor**:
-A staff role that can create, edit and preview **Drafts** and mark them **In review**, but cannot publish or delete.
+A staff role that can create, edit and preview **Drafts**, mark them **In review**, and delete their own **Draft** while it is not currently published; they cannot publish.
 _Avoid_: Author, contributor
 
 **Draft**:

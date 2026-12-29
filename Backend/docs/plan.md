@@ -97,7 +97,7 @@ Public reads return published content only. These slices can use seeded publishe
 - [x] **P4.7 Versions, publish, unpublish, rollback and order** — state guards, audit rows, stale-version conflicts and the collection-level publish order. Publish validates the stored payload before switching the pointer and calls the private Next.js revalidation hook after commit. Proof: `a330619`.
   - The generic workflow is proven on page sections and the mutable collections. Order requests may omit items; unlisted items share a position and public order falls back to id. The contract does not define a completeness rule.
 - [x] **P4.8 Preview** — authenticated draft render for `/admin/preview/{collection}/{id}`, `noindex` and `no-store`. Proof: `a330619`.
-- [x] **P4.9 Roles and audit** — Editor cannot publish, unpublish, roll back, reorder, change roles, or delete another owner's content, published/in-review content, another or null-uploader media, or media still referenced; Editor may delete their own unreviewed draft and own unreferenced media upload. Admin-only operations require `aal2`; every mutation writes an audit row without PII. Proof: `a330619`; follow-ups `7e247c4` (B1), `78915e1` (B4).
+- [x] **P4.9 Roles and audit** — Editor cannot publish, unpublish, roll back, reorder, change roles, or delete another owner's content, currently published or in-review content, another or null-uploader media, or media still referenced; Editor may delete their own draft that is not currently published and own unreferenced media upload. Admin-only operations require `aal2`; every mutation writes an audit row without PII. Proof: `a330619`; follow-ups `7e247c4` (B1), `78915e1` (B4).
 
 ## P5 — Projects, proof, approvals and media
 
