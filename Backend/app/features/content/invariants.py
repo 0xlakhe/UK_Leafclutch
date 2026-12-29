@@ -144,20 +144,50 @@ async def validate_draft(
         )
 
 
+async def stored_version_payloads(
+    session: AsyncSession,
+    adapter: CollectionAdapter,
+    entries: list[tuple[Any, Any]],
+) -> dict[UUID, BaseModel | APIError]:
+    """Validate stored versions in one adapter batch and apply identity rules."""
+    if not entries:
+        return {}
+    results = await adapter.validate_versions(session, entries)
+    for identity, version in entries:
+        result = results.get(version.id)
+        if result is None:
+            raise RuntimeError(
+                f"{adapter.name} returned no validation result for a stored version"
+            )
+        if isinstance(result, APIError):
+            continue
+        for rule in adapter.rules.payload_identity:
+            expected = getattr(identity, rule.identity_attr)
+            actual = _path_value(result, rule.payload_path)
+            if actual != expected:
+                results[version.id] = APIError(
+                    409,
+                    "invalid_state",
+                    message=rule.stored_message,
+                )
+                break
+    return results
+
+
 async def version_payload(
     session: AsyncSession, adapter: CollectionAdapter, identity: Any, version: Any
 ) -> BaseModel:
-    payload = await adapter.validate_version(session, identity, version)
-    for rule in adapter.rules.payload_identity:
-        expected = getattr(identity, rule.identity_attr)
-        actual = _path_value(payload, rule.payload_path)
-        if actual != expected:
-            raise APIError(
-                409,
-                "invalid_state",
-                message=rule.stored_message,
-            )
-    return payload
+    results = await stored_version_payloads(
+        session, adapter, [(identity, version)]
+    )
+    result = results.get(version.id)
+    if result is None:
+        raise RuntimeError(
+            f"{adapter.name} returned no validation result for a stored version"
+        )
+    if isinstance(result, APIError):
+        raise result
+    return result
 
 
 async def version_data(

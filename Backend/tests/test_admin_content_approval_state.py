@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import timedelta
 from typing import Any
 from uuid import UUID
@@ -10,6 +11,7 @@ import pytest
 from pydantic import ValidationError
 from sqlalchemy import text
 
+from app.db.ids import uuid7
 from app.features.content.schemas import ContentItemSummary
 from tests import admin_collections_helpers as collections
 from tests import admin_project_helpers as projects
@@ -125,6 +127,11 @@ def test_content_summary_rejects_inconsistent_publish_readiness() -> None:
     assert ContentItemSummary(
         **values, can_publish=False, publish_blocked_reason="no_draft"
     ).publish_blocked_reason == "no_draft"
+    assert ContentItemSummary(
+        **values,
+        can_publish=False,
+        publish_blocked_reason="invalid_stored_version",
+    ).publish_blocked_reason == "invalid_stored_version"
     with pytest.raises(ValidationError):
         ContentItemSummary(**values, can_publish=False, publish_blocked_reason=None)
     with pytest.raises(ValidationError):
@@ -297,9 +304,10 @@ async def test_product_staff_approval_and_draft_author_clone_behavior(
     assert approved["requires_staff_approval"] is True
     assert approved["staff_approval"]["approved_by"] == approver
     assert approved["staff_approval"]["approved_at"]
-    # ProductVersion has no preserved author_id; the approval clone's
-    # created_by_user_id is the approver, so draft_author reports the approver.
-    assert approved["draft_author"] == approver
+    # ProductVersion has no preserved author_id. The approval clone's
+    # created_by_user_id is the approver, so it must not be reported as the
+    # draft author; authorship is unknown for the approved clone.
+    assert approved["draft_author"] is None
     assert approved["draft"]["created_by"] == approver
     assert approved["can_publish"] is True
     assert approved["publish_blocked_reason"] is None
@@ -309,7 +317,8 @@ async def test_product_staff_approval_and_draft_author_clone_behavior(
         api, "products", product["id"], author_headers
     )
     assert approved_detail["staff_approval"] == approved["staff_approval"]
-    assert approved_detail["draft_author"] == approver
+    assert approved_detail["draft_author"] is None
+    assert approved_detail["draft"]["created_by"] == approver
     assert approved_detail["can_publish"] is True
     approved_listed = next(
         item
@@ -317,7 +326,7 @@ async def test_product_staff_approval_and_draft_author_clone_behavior(
         if item["id"] == product["id"]
     )
     assert approved_listed["staff_approval"] == approved["staff_approval"]
-    assert approved_listed["draft_author"] == approver
+    assert approved_listed["draft_author"] is None
     assert approved_listed["can_publish"] is True
     assert approved_listed["publish_blocked_reason"] is None
     assert_ready_fields(approved_listed)
@@ -334,6 +343,7 @@ async def test_product_staff_approval_and_draft_author_clone_behavior(
     )
     assert published_detail["requires_staff_approval"] is True
     assert published_detail["staff_approval"]["approved_by"] == approver
+    assert published_detail["draft_author"] is None
     assert published_detail["can_publish"] is False
     assert published_detail["publish_blocked_reason"] == "already_published"
     assert_ready_fields(published_detail)
@@ -354,6 +364,16 @@ async def test_product_staff_approval_and_draft_author_clone_behavior(
     assert rearmed["can_publish"] is False
     assert rearmed["publish_blocked_reason"] == "staff_approval_required"
     assert_ready_fields(rearmed)
+    rearmed_list = next(
+        item
+        for item in await list_items(api, "products", author_headers)
+        if item["id"] == product["id"]
+    )
+    assert rearmed_list["staff_approval"] is None
+    assert rearmed_list["draft_author"] == author
+    assert rearmed_list["can_publish"] is False
+    assert rearmed_list["publish_blocked_reason"] == "staff_approval_required"
+    assert_ready_fields(rearmed_list)
 
 
 async def test_client_approval_publish_readiness_required_expired_active_and_future(
@@ -699,6 +719,328 @@ async def test_structural_and_category_publish_blockers(
             api, headers, projects.PROJECTS, uncategorised["id"]
         )
     ).status_code == 200
+
+
+async def test_corrupt_stored_draft_is_reported_and_refused_on_publish(
+    api, db_session, keypair
+) -> None:
+    private_key, _ = keypair
+    _, headers = await collections.staff_headers(
+        db_session, private_key, name="Corrupt Draft Editor"
+    )
+    faq = await collections.create_faq(
+        api, headers, question="Is this draft valid?"
+    )
+    corrupt_id = uuid7()
+    await db_session.execute(
+        text(
+            "INSERT INTO faq_versions "
+            "(id, faq_id, version_number, question, answer) "
+            "VALUES (:id, :faq, 2, :question, :answer)"
+        ),
+        {
+            "id": corrupt_id,
+            "faq": UUID(faq["id"]),
+            "question": "Still a question",
+            "answer": "   ",
+        },
+    )
+    await db_session.execute(
+        text("UPDATE faqs SET draft_version_id = :version WHERE id = :id"),
+        {"version": corrupt_id, "id": UUID(faq["id"])},
+    )
+    db_session.expire_all()
+
+    listed = next(
+        item
+        for item in await list_items(api, "faqs", headers)
+        if item["id"] == faq["id"]
+    )
+    assert listed["draft_version_id"] == str(corrupt_id)
+    assert listed["can_publish"] is False
+    assert listed["publish_blocked_reason"] == "invalid_stored_version"
+    assert_ready_fields(listed)
+
+    detail = await api.client.get(
+        f"/api/v1/admin/content/faqs/{faq['id']}", headers=headers
+    )
+    assert detail.status_code == 409
+    assert detail.json()["error"]["code"] == "invalid_state"
+
+    blocked = await collections.publish(api, collections.FAQS, faq["id"], headers)
+    assert blocked.status_code == 409
+    assert blocked.json()["error"]["code"] == "invalid_state"
+    published_version_id = await db_session.scalar(
+        text("SELECT published_version_id FROM faqs WHERE id = :id"),
+        {"id": UUID(faq["id"])},
+    )
+    assert published_version_id is None
+
+
+async def test_corrupt_stored_legal_draft_precedes_staff_approval_blocker(
+    api, db_session, keypair
+) -> None:
+    private_key, _ = keypair
+    author_id, headers = await collections.staff_headers(
+        db_session, private_key, name="Corrupt Legal Author"
+    )
+    privacy = await collections.legal_id(db_session, "privacy")
+    next_number = (
+        await db_session.scalar(
+            text(
+                "SELECT COALESCE(MAX(version_number), 0) + 1 "
+                "FROM legal_page_versions WHERE legal_page_id = :page"
+            ),
+            {"page": privacy},
+        )
+        or 1
+    )
+    corrupt_id = uuid7()
+    await db_session.execute(
+        text(
+            "INSERT INTO legal_page_versions "
+            "(id, legal_page_id, version_number, title, body, "
+            "effective_on, author_id) "
+            "VALUES (:id, :page, :number, :title, :body, CURRENT_DATE, :author)"
+        ),
+        {
+            "id": corrupt_id,
+            "page": privacy,
+            "number": next_number,
+            "title": "   ",
+            "body": "A body that is otherwise valid.",
+            "author": author_id,
+        },
+    )
+    await db_session.execute(
+        text("UPDATE legal_pages SET draft_version_id = :version WHERE id = :id"),
+        {"version": corrupt_id, "id": privacy},
+    )
+    db_session.expire_all()
+
+    listed = next(
+        item
+        for item in await list_items(api, "legal-pages", headers)
+        if item["id"] == str(privacy)
+    )
+    assert listed["requires_staff_approval"] is True
+    assert listed["staff_approval"] is None
+    assert listed["draft_author"] == {
+        "id": str(author_id),
+        "name": "Corrupt Legal Author",
+    }
+    assert listed["can_publish"] is False
+    assert listed["publish_blocked_reason"] == "invalid_stored_version"
+    assert_ready_fields(listed)
+
+    blocked = await collections.publish(api, collections.LEGAL, privacy, headers)
+    assert blocked.status_code == 409
+    assert blocked.json()["error"]["code"] == "invalid_state"
+
+
+async def test_corrupt_stored_service_draft_precedes_category_blocker(
+    api, db_session, keypair
+) -> None:
+    private_key, _ = keypair
+    _, headers = await collections.staff_headers(
+        db_session, private_key, name="Corrupt Service Editor"
+    )
+    category = await projects.create_category(
+        api, headers, slug="unpublished-corrupt-service-category"
+    )
+    service = await collections.create_service(
+        api,
+        headers,
+        slug="corrupt-service",
+        category_id=category["id"],
+        title="Corrupt service",
+    )
+    corrupt_id = uuid7()
+    await db_session.execute(
+        text(
+            "INSERT INTO service_versions "
+            "(id, service_id, service_category_id, version_number, "
+            "title, short_description) "
+            "VALUES (:id, :service, :category, 2, :title, :short)"
+        ),
+        {
+            "id": corrupt_id,
+            "service": UUID(service["id"]),
+            "category": UUID(category["id"]),
+            "title": "   ",
+            "short": "A short description.",
+        },
+    )
+    await db_session.execute(
+        text("UPDATE services SET draft_version_id = :version WHERE id = :id"),
+        {"version": corrupt_id, "id": UUID(service["id"])},
+    )
+    db_session.expire_all()
+
+    listed = next(
+        item
+        for item in await list_items(api, "services", headers)
+        if item["id"] == service["id"]
+    )
+    assert listed["can_publish"] is False
+    assert listed["publish_blocked_reason"] == "invalid_stored_version"
+    assert_ready_fields(listed)
+
+    blocked = await collections.publish(
+        api, collections.SERVICES, service["id"], headers
+    )
+    assert blocked.status_code == 409
+    assert blocked.json()["error"]["code"] == "invalid_state"
+
+
+async def test_corrupt_stored_project_draft_precedes_client_approval_and_batches_queries(
+    api, db_session, keypair
+) -> None:
+    from sqlalchemy import event
+
+    private_key, _ = keypair
+    _, headers = await collections.staff_headers(
+        db_session, private_key, name="Corrupt Project Editor"
+    )
+
+    async def list_and_capture() -> tuple[int, list[str], list[dict[str, Any]]]:
+        statements: list[str] = []
+
+        def capture(conn, cursor, statement, parameters, context, executemany):
+            statements.append(" ".join(statement.split()).lower())
+
+        connection = db_session.bind.sync_connection
+        event.listen(connection, "before_cursor_execute", capture)
+        try:
+            response = await api.client.get(
+                "/api/v1/admin/content/projects", headers=headers
+            )
+        finally:
+            event.remove(connection, "before_cursor_execute", capture)
+        assert response.status_code == 200, response.text
+        return len(statements), statements, response.json()["items"]
+
+    first = await projects.create_project(
+        api, headers, slug="batch-project-1", title="Batch project one"
+    )
+    first_count, first_statements, first_items = await list_and_capture()
+    assert sum("from project_media" in stmt for stmt in first_statements) == 1
+    assert first_items[0]["publish_blocked_reason"] == "client_approval_required"
+
+    others = []
+    for index in range(2, 5):
+        others.append(
+            await projects.create_project(
+                api,
+                headers,
+                slug=f"batch-project-{index}",
+                title=f"Batch project {index}",
+            )
+        )
+    victim = others[-1]
+    corrupt_id = uuid7()
+    await db_session.execute(
+        text(
+            "INSERT INTO project_versions "
+            "(id, project_id, version_number, title, client_need, work_done) "
+            "VALUES (:id, :project, 2, :title, 'Need', 'Work')"
+        ),
+        {
+            "id": corrupt_id,
+            "project": UUID(victim["id"]),
+            "title": "   ",
+        },
+    )
+    await db_session.execute(
+        text("UPDATE projects SET draft_version_id = :version WHERE id = :id"),
+        {"version": corrupt_id, "id": UUID(victim["id"])},
+    )
+    db_session.expire_all()
+
+    second_count, second_statements, second_items = await list_and_capture()
+    assert second_count == first_count
+    assert sum("from project_media" in stmt for stmt in second_statements) == 1
+    by_id = {item["id"]: item for item in second_items}
+    for project in [first, *others[:-1]]:
+        assert by_id[project["id"]]["can_publish"] is False
+        assert (
+            by_id[project["id"]]["publish_blocked_reason"]
+            == "client_approval_required"
+        )
+    corrupt_item = by_id[victim["id"]]
+    assert corrupt_item["can_publish"] is False
+    assert corrupt_item["publish_blocked_reason"] == "invalid_stored_version"
+    assert_ready_fields(corrupt_item)
+
+    blocked = await projects.publish(
+        api, headers, projects.PROJECTS, victim["id"]
+    )
+    assert blocked.status_code == 409
+    assert blocked.json()["error"]["code"] == "invalid_state"
+
+
+async def test_payload_identity_mismatch_is_reported_as_invalid_stored_version(
+    api, db_session, keypair
+) -> None:
+    private_key, _ = keypair
+    _, headers = await collections.staff_headers(
+        db_session, private_key, name="Mismatched Section Editor"
+    )
+    hero_id = await db_session.scalar(
+        text("SELECT id FROM page_sections WHERE section_key = 'hero'")
+    )
+    assert hero_id is not None
+    version_id = uuid7()
+    await db_session.execute(text("SET LOCAL session_replication_role = replica"))
+    try:
+        await db_session.execute(
+            text(
+                "INSERT INTO page_section_versions "
+                "(id, page_section_id, version_number, payload) "
+                "VALUES (:id, :section, 1, CAST(:payload AS jsonb))"
+            ),
+            {
+                "id": version_id,
+                "section": hero_id,
+                "payload": json.dumps(
+                    {
+                        "section_key": "about",
+                        "body": "Valid About payload stored under Hero.",
+                    }
+                ),
+            },
+        )
+        await db_session.execute(
+            text(
+                "UPDATE page_sections SET draft_version_id = :version "
+                "WHERE id = :id"
+            ),
+            {"version": version_id, "id": hero_id},
+        )
+    finally:
+        await db_session.execute(
+            text("SET LOCAL session_replication_role = origin")
+        )
+    db_session.expire_all()
+
+    listed = next(
+        item
+        for item in await list_items(api, "page-sections", headers)
+        if item["id"] == str(hero_id)
+    )
+    assert listed["draft_version_id"] == str(version_id)
+    assert listed["can_publish"] is False
+    assert listed["publish_blocked_reason"] == "invalid_stored_version"
+    assert_ready_fields(listed)
+
+    blocked = await collections.publish(
+        api, "/api/v1/admin/content/page-sections", hero_id, headers
+    )
+    assert blocked.status_code == 409
+    assert blocked.json()["error"]["code"] == "invalid_state"
+    assert blocked.json()["error"]["message"] == (
+        "The stored section payload does not match its section."
+    )
 
 
 async def test_legal_list_batches_drafts_and_users_with_bounded_queries(

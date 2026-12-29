@@ -364,9 +364,10 @@ paths:
         Each summary includes derived read-only staff approval state
         (`requires_staff_approval`, `staff_approval`, `draft_author`) and a
         default-publish readiness snapshot (`can_publish`,
-        `publish_blocked_reason`) for the current draft. The readiness fields
-        are evaluated on the current draft, not the caller's role, and the
-        server remains authoritative on publish.
+        `publish_blocked_reason`) for the current draft. Readiness includes
+        stored-version validation shared with publish, and is evaluated on the
+        current draft, not the caller's role; the server remains authoritative
+        on publish.
       security:
         - bearerAuth: []
       parameters:
@@ -613,11 +614,13 @@ paths:
         category can only be published while that category has a published
         version and returns `409 invalid_state` otherwise. The summary fields
         `can_publish` and `publish_blocked_reason` describe only this default
-        publish path for the current draft as a snapshot; they are not a role
-        or `aal2` check, and explicit-version publish and rollback remain
-        governed by the chosen version's gates. Exceptional stored-version
-        validation remains server-authoritative here even when the summary
-        reports the current draft ready. Calls the private
+        publish path for the current draft as a snapshot using the same
+        stored-version payload and payload-identity validation, publication
+        gate and category predicates, including `invalid_stored_version`; they
+        are not a role or `aal2` check, and explicit-version publish and
+        rollback remain governed by the chosen version's gates. This endpoint
+        still validates the stored version and gates as the authoritative
+        check. Calls the private
         Next.js revalidation hook when `NEXT_REVALIDATE_URL` and
         `REVALIDATE_SECRET` are configured; an unconfigured hook is a logged
         no-op and a hook failure does not undo the publish.
@@ -822,10 +825,12 @@ paths:
         Publish then requires that approved clone and returns
         `409 approval_required` without it. The returned `ContentItemDetail`
         reports the approved clone in `staff_approval`; because ProductVersion
-        has no preserved author_id, `draft_author` reflects the clone's
-        `created_by_user_id` (the approver) rather than the original drafter.
-        No public product route or payload exists, so an unapproved product
-        cannot reach the site.
+        has no preserved author_id, an approved product clone reports
+        `draft_author: null` rather than naming the approver from the clone's
+        `created_by_user_id`. `staff_approval.approved_by` and
+        `draft.created_by` still identify the approver, and a later draft save
+        reports that draft's creator. No public product route or payload
+        exists, so an unapproved product cannot reach the site.
       security:
         - bearerAuth: []
       requestBody:
@@ -2864,16 +2869,19 @@ components:
       description: >-
         Machine-readable reason default publish of the current draft is
         blocked. Blockers are evaluated in order: `no_draft`,
-        `already_published`, a publication-gate blocker
+        `already_published`, `invalid_stored_version` (the stored draft fails
+        payload validation or payload-identity rules, which publish reports as
+        `409 invalid_state`), a publication-gate blocker
         (`staff_approval_required`, `client_approval_required` or
         `client_approval_expired`, with client approval expiry using the
         Europe/London civil date), then `category_not_published`.
       enum:
+        - no_draft
+        - already_published
+        - invalid_stored_version
         - staff_approval_required
         - client_approval_required
         - client_approval_expired
-        - no_draft
-        - already_published
         - category_not_published
     StaffApproval:
       type: object
@@ -2966,12 +2974,15 @@ components:
           default: null
           description: >-
             Author of the current draft version resolved to a staff summary,
-            or null when no current draft exists. `legal-pages` uses the
-            version's preserved `author_id`, which survives the approval clone;
-            other collections use the draft version's `created_by_user_id`.
-            ProductVersion has no preserved author_id, so after a product
-            approval clone this reports the clone's `created_by_user_id` (the
-            approver) rather than the original drafter.
+            or null when no current draft exists or the author is not
+            preserved. `legal-pages` uses the version's preserved `author_id`,
+            which survives the approval clone; collections without an approval
+            clone use the draft version's `created_by_user_id`. For `products`,
+            an unapproved draft reports its draft creator, while an approved
+            product clone reports null because ProductVersion has no preserved
+            author_id; the clone's `created_by_user_id` is the approver, which
+            remains reported in `staff_approval.approved_by` and
+            `draft.created_by`.
           oneOf:
             - $ref: '#/components/schemas/UserSummary'
             - type: 'null'
@@ -2980,20 +2991,26 @@ components:
           default: true
           description: >-
             Snapshot of whether `POST .../publish` without `version_id` would
-            pass the normal publish gates for the current draft. It describes
-            only default publish readiness for the current draft, not caller
-            role or `aal2` authorisation and not explicit-version publish or
-            rollback. The server remains authoritative, including exceptional
-            stored-version validation that is not performed by list reads.
-            Always true exactly when `publish_blocked_reason` is null.
+            pass stored-version validation and the normal publish gates for
+            the current draft. For an authorised caller, it is false exactly
+            when default publish would return `409`; caller role or `aal2`
+            failures are outside this snapshot (and return `403`), as are
+            explicit-version publish and rollback, which are evaluated against
+            the chosen version. List reads validate current draft stored
+            versions in bounded batches, including payload-identity rules,
+            and report failures as `invalid_stored_version`. Detail reads
+            hydrate and validate draft and published payloads, returning
+            `409 invalid_state` when either stored version is invalid. The
+            server remains authoritative on publish. Always true exactly when
+            `publish_blocked_reason` is null.
         publish_blocked_reason:
           default: null
           description: >-
             Machine-readable reason default publish of the current draft is
             blocked, or null when `can_publish` is true. In evaluation order:
-            `no_draft`, `already_published`, `staff_approval_required`,
-            `client_approval_required`, `client_approval_expired`, then
-            `category_not_published`.
+            `no_draft`, `already_published`, `invalid_stored_version`,
+            `staff_approval_required`, `client_approval_required`,
+            `client_approval_expired`, then `category_not_published`.
           oneOf:
             - $ref: '#/components/schemas/PublishBlockedReason'
             - type: 'null'

@@ -55,11 +55,12 @@ SLUG_COLLECTIONS: frozenset[Collection] = frozenset(
 ContentStatus = Literal["draft", "in_review"]
 ProofKind = Literal["figure", "testimonial", "logo"]
 PublishBlockedReason = Literal[
+    "no_draft",
+    "already_published",
+    "invalid_stored_version",
     "staff_approval_required",
     "client_approval_required",
     "client_approval_expired",
-    "no_draft",
-    "already_published",
     "category_not_published",
 ]
 

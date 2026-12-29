@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from typing import Any, cast
 from uuid import UUID
 
+from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -26,6 +27,7 @@ from app.features.approvals.service import load_approval_lookup
 from app.features.content.collections.base import CollectionAdapter
 from app.features.content.invariants import (
     published_category_ids,
+    stored_version_payloads,
     version_data,
 )
 from app.features.content.publication import (
@@ -190,15 +192,22 @@ async def content_version(
     item: Any,
     version: Any,
     users: dict[UUID, UserSummary],
+    *,
+    payload: BaseModel | None = None,
 ) -> ContentVersion:
+    if payload is None:
+        data = cast(
+            CollectionData,
+            await version_data(session, adapter, item, version),
+        )
+    else:
+        data = cast(CollectionData, payload.model_dump(mode="json"))
     return ContentVersion(
         id=version.id,
         version_number=version.version_number,
         created_at=version.created_at,
         created_by=users.get(version.created_by_user_id),
-        data=cast(
-            CollectionData, await version_data(session, adapter, item, version)
-        ),
+        data=data,
     )
 
 
@@ -253,11 +262,14 @@ def _publish_blocked_reason(
     *,
     client_approval_state: ApprovalPublishState | None = None,
     category_published: bool = False,
+    stored_version_valid: bool = True,
 ) -> PublishBlockedReason | None:
     if draft is None or item.draft_version_id is None:
         return "no_draft"
     if draft.id == item.published_version_id:
         return "already_published"
+    if not stored_version_valid:
+        return "invalid_stored_version"
     gate = adapter.rules.publication_gate
     if gate == "client_approval" and client_approval_state is None:
         client_approval_state = "required"
@@ -282,6 +294,7 @@ def item_summary(
     draft: Any | None = None,
     client_approval_state: ApprovalPublishState | None = None,
     category_published: bool = False,
+    stored_version_valid: bool = True,
 ) -> ContentItemSummary:
     draft_author_id = adapter.draft_author_id(draft) if draft is not None else None
     blocked_reason = _publish_blocked_reason(
@@ -290,6 +303,7 @@ def item_summary(
         draft,
         client_approval_state=client_approval_state,
         category_published=category_published,
+        stored_version_valid=stored_version_valid,
     )
     return ContentItemSummary(
         id=item.id,
@@ -330,6 +344,21 @@ async def item_summaries(
             if row.draft_version_id is not None
         },
     )
+    draft_entries: list[tuple[Any, Any]] = []
+    for row in rows:
+        if row.draft_version_id is None:
+            continue
+        draft = draft_versions.get(row.draft_version_id)
+        if draft is not None:
+            draft_entries.append((row, draft))
+    validated_drafts = await stored_version_payloads(
+        session, adapter, draft_entries
+    )
+    invalid_version_ids = {
+        version_id
+        for version_id, result in validated_drafts.items()
+        if isinstance(result, APIError)
+    }
     user_ids: set[UUID] = {
         user_id
         for row in rows
@@ -383,6 +412,9 @@ async def item_summaries(
                 category_published=_draft_category_published(
                     adapter, draft, ready_category_ids
                 ),
+                stored_version_valid=(
+                    draft is None or draft.id not in invalid_version_ids
+                ),
             )
         )
     return summaries
@@ -428,6 +460,19 @@ async def build_detail(
             session, {category_id}
         )
         category_published = category_id in ready_category_ids
+    validation_entries: list[tuple[Any, Any]] = []
+    seen_version_ids: set[UUID] = set()
+    for version in (draft, published):
+        if version is not None and version.id not in seen_version_ids:
+            validation_entries.append((item, version))
+            seen_version_ids.add(version.id)
+    validations = await stored_version_payloads(
+        session, adapter, validation_entries
+    )
+    draft_result = validations.get(draft.id) if draft is not None else None
+    published_result = (
+        validations.get(published.id) if published is not None else None
+    )
     summary = item_summary(
         adapter,
         item,
@@ -440,16 +485,25 @@ async def build_detail(
             else None
         ),
         category_published=category_published,
+        stored_version_valid=not isinstance(draft_result, APIError),
     )
+    if isinstance(draft_result, APIError):
+        raise draft_result
+    if isinstance(published_result, APIError):
+        raise published_result
     return ContentItemDetail(
         **summary.model_dump(),
         draft=(
-            await content_version(session, adapter, item, draft, users)
+            await content_version(
+                session, adapter, item, draft, users, payload=draft_result
+            )
             if draft is not None
             else None
         ),
         published=(
-            await content_version(session, adapter, item, published, users)
+            await content_version(
+                session, adapter, item, published, users, payload=published_result
+            )
             if published is not None
             else None
         ),

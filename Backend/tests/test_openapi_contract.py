@@ -970,8 +970,20 @@ def test_content_summary_staff_approval_and_publish_readiness_contract(
         "client_approval_expired",
         "no_draft",
         "already_published",
+        "invalid_stored_version",
         "category_not_published",
     }
+    reason_description = reason["description"].lower()
+    assert (
+        reason_description.index("no_draft")
+        < reason_description.index("already_published")
+        < reason_description.index("invalid_stored_version")
+        < reason_description.index("staff_approval_required")
+        < reason_description.index("client_approval_required")
+        < reason_description.index("client_approval_expired")
+        < reason_description.index("category_not_published")
+    )
+    assert "europe/london" in reason_description
 
     detail = schemas["ContentItemDetail"]
     assert {
@@ -981,8 +993,14 @@ def test_content_summary_staff_approval_and_publish_readiness_contract(
     staff_description = properties["staff_approval"]["description"].lower()
     assert "current draft" in staff_description
     assert "legal" in staff_description and "product" in staff_description
-    assert "author" in properties["draft_author"]["description"].lower()
-    assert "approver" in properties["draft_author"]["description"].lower()
+    draft_author_description = properties["draft_author"]["description"].lower()
+    assert "author" in draft_author_description
+    assert "legal-pages" in draft_author_description
+    assert "product" in draft_author_description
+    assert "null" in draft_author_description
+    assert "approver" in draft_author_description
+    assert "approved product clone" in draft_author_description
+    assert "reports the clone's `created_by_user_id`" not in draft_author_description
     assert "legal-pages" in properties["requires_staff_approval"]["description"]
     assert "products" in properties["requires_staff_approval"]["description"]
 
@@ -995,7 +1013,8 @@ def test_content_summary_staff_approval_and_publish_readiness_contract(
     assert "current draft" in readiness_description
     assert "server" in readiness_description
     assert "stored" in readiness_description
-    assert "europe/london" in reason["description"].lower()
+    assert "invalid_stored_version" in readiness_description
+    assert "not performed by list reads" not in readiness_description
 
     publish = spec["paths"][
         "/api/v1/admin/content/{collection}/{id}/publish"
@@ -1004,3 +1023,5 @@ def test_content_summary_staff_approval_and_publish_readiness_contract(
     assert "snapshot" in publish_description
     assert "current draft" in publish_description
     assert "stored" in publish_description
+    assert "invalid_stored_version" in publish_description
+    assert "exceptional stored-version validation" not in publish_description

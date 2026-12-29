@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import Any
+from uuid import UUID
 
 from pydantic import ValidationError
 from sqlalchemy import Select, func, or_, select
@@ -17,6 +18,7 @@ from app.features.content.collections.base import (
     _invalid_stored,
     _needle,
 )
+from app.features.content.publication import product_version_is_approved
 from app.features.content.schemas import Collection, ProductData
 
 
@@ -51,6 +53,15 @@ class ProductAdapter(BaseAdapter):
 
     def identity_key(self, identity: Product) -> str | None:
         return identity.slug
+
+    def draft_author_id(self, version: ProductVersion) -> UUID | None:
+        # ProductVersion has no preserved author_id and an approval clone sets
+        # created_by_user_id to the approver, so approval clones have no
+        # trustworthy draft author to report.
+        if product_version_is_approved(version):
+            return None
+        created_by = version.created_by_user_id
+        return created_by if isinstance(created_by, UUID) else None
 
     def build_identity(
         self, slug: str | None, actor_id: Any, kind: str | None = None

@@ -230,6 +230,12 @@ class CollectionAdapter(Protocol):
         self, session: AsyncSession, identity: Any, version: Any
     ) -> BaseModel: ...
 
+    async def validate_versions(
+        self,
+        session: AsyncSession,
+        entries: list[tuple[Any, Any]],
+    ) -> dict[UUID, BaseModel | APIError]: ...
+
 
 def _escape_like(value: str) -> str:
     return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
@@ -406,3 +412,20 @@ class BaseAdapter:
         self, session: AsyncSession, identity: Any, version: Any
     ) -> BaseModel:
         raise NotImplementedError
+
+    async def validate_versions(
+        self,
+        session: AsyncSession,
+        entries: list[tuple[Any, Any]],
+    ) -> dict[UUID, BaseModel | APIError]:
+        results: dict[UUID, BaseModel | APIError] = {}
+        for identity, version in entries:
+            try:
+                results[version.id] = await self.validate_version(
+                    session, identity, version
+                )
+            except APIError as exc:
+                if exc.status_code != 409 or exc.code != "invalid_state":
+                    raise
+                results[version.id] = exc
+        return results

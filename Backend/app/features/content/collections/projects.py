@@ -5,10 +5,11 @@ from __future__ import annotations
 from typing import Any, Literal, cast
 from uuid import UUID
 
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 from sqlalchemy import Select, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.errors import APIError
 from app.db.models import Project, ProjectMedia, ProjectVersion
 from app.features.content.collections.base import (
     BaseAdapter,
@@ -110,20 +111,9 @@ class ProjectAdapter(BaseAdapter):
         # keeps two concurrent project saves from deadlocking on the same pair.
         return sorted(rows, key=lambda row: str(row.media_id))
 
-    async def validate_version(
-        self, session: AsyncSession, identity: Project, version: ProjectVersion
+    def _project_data(
+        self, version: ProjectVersion, rows: list[ProjectMedia]
     ) -> ProjectData:
-        rows = list(
-            await session.scalars(
-                select(ProjectMedia)
-                .where(ProjectMedia.project_version_id == version.id)
-                .order_by(
-                    case((ProjectMedia.role == "cover", 0), else_=1),
-                    ProjectMedia.sort_order,
-                    ProjectMedia.id,
-                )
-            )
-        )
         try:
             return ProjectData(
                 collection="projects",
@@ -144,6 +134,56 @@ class ProjectAdapter(BaseAdapter):
             )
         except ValidationError as exc:
             raise _invalid_stored(exc) from exc
+
+    async def validate_version(
+        self, session: AsyncSession, identity: Project, version: ProjectVersion
+    ) -> ProjectData:
+        rows = list(
+            await session.scalars(
+                select(ProjectMedia)
+                .where(ProjectMedia.project_version_id == version.id)
+                .order_by(
+                    case((ProjectMedia.role == "cover", 0), else_=1),
+                    ProjectMedia.sort_order,
+                    ProjectMedia.id,
+                )
+            )
+        )
+        return self._project_data(version, rows)
+
+    async def validate_versions(
+        self,
+        session: AsyncSession,
+        entries: list[tuple[Any, Any]],
+    ) -> dict[UUID, BaseModel | APIError]:
+        if not entries:
+            return {}
+        version_ids = sorted(version.id for _, version in entries)
+        rows = list(
+            await session.scalars(
+                select(ProjectMedia)
+                .where(ProjectMedia.project_version_id.in_(version_ids))
+                .order_by(
+                    case((ProjectMedia.role == "cover", 0), else_=1),
+                    ProjectMedia.sort_order,
+                    ProjectMedia.id,
+                )
+            )
+        )
+        media_by_version: dict[UUID, list[ProjectMedia]] = {}
+        for row in rows:
+            media_by_version.setdefault(row.project_version_id, []).append(row)
+        results: dict[UUID, BaseModel | APIError] = {}
+        for _, version in entries:
+            try:
+                results[version.id] = self._project_data(
+                    version, media_by_version.get(version.id, [])
+                )
+            except APIError as exc:
+                if exc.status_code != 409 or exc.code != "invalid_state":
+                    raise
+                results[version.id] = exc
+        return results
 
     def apply_search(self, query: Select, q: str) -> Select:
         needle = _needle(q)
