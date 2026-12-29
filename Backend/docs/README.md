@@ -6,12 +6,12 @@ The code is feature-complete for Phase 1 and tested locally. It is not deployed:
 
 ## Current status
 
-Status date: 20 December 2026.
+Status date: 29 December 2026.
 
 | Item                   | Status                                                                                                                                                                                                             |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Backend code           | Phase 1 slices and follow-ups B1, B2, B4, P1, P3, P4 and P5 implemented locally: health, auth, public content, enquiries, admin content, approvals, media, users, audit, preview, email outbox and retention workers. |
-| Test suite             | 532 tests pass against the local PostgreSQL database.                                                                                                                                                              |
+| Test suite             | 540 tests pass against the local PostgreSQL database.                                                                                                                                                              |
 | Schema                 | 27 application tables, RLS enabled on all 27, six Alembic revisions. Code head is `f849fbbed994`.                                                                                                                |
 | API contract           | `docs/openapi.yaml` is valid OpenAPI 3.1; `tests/test_openapi_contract.py` enforces the contract shape, security and collection union.                                                                         |
 | Branch                 | `prabesh-00` is the single development branch (backend and the frontend harness); `prabesh-backend` is the Backend-only delivery branch; the follow-ups branch is retired. No production deployment.           |
@@ -22,14 +22,23 @@ Status date: 20 December 2026.
 
 The development Supabase project is in Singapore by the recorded P0.5 decision and is for test data only. Staging and production are planned as separate London (`eu-west-2`) projects. Do not copy production data into development.
 
-For a full demo dataset on the development project, run from `Backend/`:
+For local Docker, after `docker compose up -d db`, `uv run alembic upgrade head` and the auth stub:
+
+```bash
+uv run python -m scripts.seed_dev --local --yes
+uv run python -m scripts.seed_dev --local --reset --yes
+```
+
+`--local` ignores `.env`, inherits shell `APP_ENV` (default `development`) and refuses any other value, and accepts only a local PostgreSQL host. It creates local auth-stub profiles when needed and writes sample media under `Backend/.seed-media/`. It never contacts Supabase. Optional shell overrides, not `.env` entries, are `LEAFCLUTCH_LOCAL_SEED_DATABASE_URL` (which must remain local) and `LEAFCLUTCH_LOCAL_SEED_MEDIA_DIR`. Local stub profiles cannot sign in and the API does not serve the local media directory.
+
+For the hosted development Supabase project, run without `--local`:
 
 ```bash
 uv run python -m scripts.seed_dev --yes
 uv run python -m scripts.seed_dev --reset --yes
 ```
 
-The seed refuses any environment other than `development` and any database host that is not the Supabase project named by `SUPABASE_URL`. It creates sample-only content and one dev Editor, never prints a password and never deletes non-seed rows. See [backend.md](backend.md) §12 for the dataset and reset behaviour.
+Hosted mode refuses any environment other than `development` and any database host that is not the Supabase project named by `SUPABASE_URL`. Both modes create sample-only content, never print a password and never delete non-seed rows. See [backend.md](backend.md) §12 for the dataset and reset behaviour.
 
 ## Reading paths
 

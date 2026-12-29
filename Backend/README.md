@@ -41,6 +41,18 @@ uv run alembic check
 
 There are six revisions: initial schema and guards, structural seeds, the Supabase Auth profile rewrite, the media-reference guard, the session-revocation function and the follow-up admin list indexes; the head is `f849fbbed994`. Never edit an applied revision.
 
+### Local demo seed
+
+With the Docker database migrated and the local `auth.users` stub present, fill it with the repeatable sample dataset without touching the hosted development Supabase project:
+
+```bash
+uv run python -m scripts.seed_dev --local --yes
+# Remove the seed content and restore the fixed pointers it replaced:
+uv run python -m scripts.seed_dev --local --reset --yes
+```
+
+`--local` ignores `.env`, accepts only a local PostgreSQL host (`localhost`, `127.0.0.1` or `::1`), refuses any `APP_ENV` other than `development`, and strips Supabase, email, revalidation and other provider settings before writing. It creates local `auth.users`/`public.users` stub profiles when needed (`seed.admin@leafclutch.test` and `seed.editor@leafclutch.test`) and writes sample images and PDFs under `Backend/.seed-media/` (gitignored). It never calls Supabase Auth or Storage. Optional shell overrides, not `.env` entries, are `LEAFCLUTCH_LOCAL_SEED_DATABASE_URL` and `LEAFCLUTCH_LOCAL_SEED_MEDIA_DIR`. Stub profiles have no passwords and cannot sign in; the API still resolves Media through Supabase Storage rather than `.seed-media/`, so the local seed is for database and public text content, not admin sign-in or Storage-backed media rendering. The hosted development-project seed still runs without `--local`; see [`docs/backend.md`](docs/backend.md) §12 for both workflows and the full dataset.
+
 ## Create the first Admin
 
 Supabase Auth owns the password. Set `SUPABASE_URL` and `SUPABASE_SECRET_KEY`, then run the script from this `Backend/` directory. It prompts for the password twice, requires at least 12 characters, creates a confirmed Supabase user and inserts the `public.users` profile with role `Admin`:

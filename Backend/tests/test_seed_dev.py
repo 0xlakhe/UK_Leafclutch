@@ -11,12 +11,20 @@ from sqlalchemy import text
 from app.core.config import Settings
 from app.db.ids import uuid7
 from scripts.seed_dev import (
+    SEED_ADMIN_EMAIL,
     SEED_EDITOR_EMAIL,
+    LocalSeedStorage,
     SeedActors,
     SeedGuardError,
+    SeedStorageError,
+    apply_local_seed,
     apply_seed,
     build_dataset,
+    check_local_seed_environment,
     check_seed_environment,
+    local_seed_settings,
+    main,
+    parse_args,
     reset_seed,
 )
 from tests.auth_helpers import create_profile
@@ -69,6 +77,219 @@ def test_seed_allows_only_the_dev_project() -> None:
 def test_seed_requires_a_dev_supabase_project() -> None:
     with pytest.raises(SeedGuardError):
         check_seed_environment(seed_settings(supabase_url=None))
+
+
+def test_local_seed_uses_the_local_database_and_never_supabase(
+    monkeypatch,
+) -> None:
+    monkeypatch.delenv("LEAFCLUTCH_LOCAL_SEED_DATABASE_URL", raising=False)
+    hosted = seed_settings(
+        migration_database_url=POOL_URL,
+        supabase_jwks_url=f"{SUPABASE_URL}/auth/v1/.well-known/jwks.json",
+        supabase_jwt_issuer=f"{SUPABASE_URL}/auth/v1",
+        bff_shared_secret="hosted-bff-secret",
+        turnstile_secret_key="hosted-turnstile-secret",
+        resend_api_key="hosted-resend-secret",
+        seed_editor_password="hosted-editor-password",
+        next_revalidate_url="https://example.test/revalidate",
+        revalidate_secret="hosted-revalidate-secret",
+        sentry_dsn="https://public@example.test/1",
+    )
+
+    settings = local_seed_settings(hosted)
+
+    assert settings.database_url == LOCAL_URL
+    assert settings.migration_database_url is None
+    assert settings.supabase_url is None
+    assert settings.supabase_secret_key is None
+    assert settings.supabase_jwks_url is None
+    assert settings.supabase_jwt_issuer is None
+    assert settings.bff_shared_secret is None
+    assert settings.turnstile_secret_key is None
+    assert settings.resend_api_key is None
+    assert settings.seed_editor_password is None
+    assert settings.next_revalidate_url is None
+    assert settings.revalidate_secret is None
+    assert settings.sentry_dsn is None
+    assert hosted.database_url == POOL_URL
+    assert hosted.supabase_secret_key == "sb_secret_test"
+    check_local_seed_environment(settings)
+
+
+def test_local_seed_settings_discard_hosted_environment_without_env_file(
+    monkeypatch,
+) -> None:
+    monkeypatch.setenv("APP_ENV", "development")
+    monkeypatch.setenv("DATABASE_URL", POOL_URL)
+    monkeypatch.setenv("SUPABASE_URL", SUPABASE_URL)
+    monkeypatch.setenv("SUPABASE_SECRET_KEY", "sb_secret_test")
+    monkeypatch.setenv("BFF_SHARED_SECRET", "hosted-bff-secret")
+    monkeypatch.setenv("RESEND_API_KEY", "hosted-resend-secret")
+    monkeypatch.delenv("LEAFCLUTCH_LOCAL_SEED_DATABASE_URL", raising=False)
+
+    settings = local_seed_settings()
+
+    assert settings.database_url == LOCAL_URL
+    assert settings.supabase_url is None
+    assert settings.supabase_secret_key is None
+    assert settings.bff_shared_secret is None
+    assert settings.resend_api_key is None
+    check_local_seed_environment(settings)
+
+
+def test_local_seed_settings_ignore_a_hosted_dotenv_file(
+    tmp_path, monkeypatch
+) -> None:
+    (tmp_path / ".env").write_text(
+        "\n".join(
+            (
+                "APP_ENV=production",
+                f"DATABASE_URL={POOL_URL}",
+                f"SUPABASE_URL={SUPABASE_URL}",
+                "SUPABASE_SECRET_KEY=sb_secret_hosted",
+                "BFF_SHARED_SECRET=hosted-bff-secret",
+                "RESEND_API_KEY=hosted-resend-secret",
+                "SEED_EDITOR_PASSWORD=hosted-editor-password",
+                "NEXT_REVALIDATE_URL=https://example.test/revalidate",
+                "REVALIDATE_SECRET=hosted-revalidate-secret",
+                "SENTRY_DSN=https://public@example.test/1",
+            )
+        )
+    )
+    for name in (
+        "APP_ENV",
+        "DATABASE_URL",
+        "MIGRATION_DATABASE_URL",
+        "SUPABASE_URL",
+        "SUPABASE_SECRET_KEY",
+        "SUPABASE_JWKS_URL",
+        "SUPABASE_JWT_ISSUER",
+        "BFF_SHARED_SECRET",
+        "TURNSTILE_SECRET_KEY",
+        "RESEND_API_KEY",
+        "SEED_EDITOR_PASSWORD",
+        "NEXT_REVALIDATE_URL",
+        "REVALIDATE_SECRET",
+        "SENTRY_DSN",
+        "LEAFCLUTCH_LOCAL_SEED_DATABASE_URL",
+    ):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.chdir(tmp_path)
+
+    settings = local_seed_settings()
+
+    assert settings.app_env == "development"
+    assert settings.database_url == LOCAL_URL
+    assert settings.supabase_url is None
+    assert settings.supabase_secret_key is None
+    assert settings.bff_shared_secret is None
+    assert settings.resend_api_key is None
+    assert settings.seed_editor_password is None
+    assert settings.next_revalidate_url is None
+    assert settings.revalidate_secret is None
+    assert settings.sentry_dsn is None
+    check_local_seed_environment(settings)
+
+
+def test_local_seed_refuses_hosted_or_remote_database_targets(monkeypatch) -> None:
+    monkeypatch.delenv("LEAFCLUTCH_LOCAL_SEED_DATABASE_URL", raising=False)
+    hosted = [
+        POOL_URL,
+        "postgresql+asyncpg://postgres:pw@db.otherref.supabase.co:5432/postgres",
+        "postgresql+asyncpg://leafclutch:leafclutch@192.168.1.10:5432/leafclutch",
+    ]
+    for database_url in hosted:
+        with pytest.raises(SeedGuardError):
+            check_local_seed_environment(
+                local_seed_settings(seed_settings(), database_url=database_url)
+            )
+
+    with pytest.raises(SeedGuardError):
+        check_local_seed_environment(
+            local_seed_settings(seed_settings(app_env="production"))
+        )
+
+    with pytest.raises(SeedGuardError):
+        check_local_seed_environment(seed_settings(database_url=LOCAL_URL))
+
+    for supabase_override in (
+        {
+            "supabase_url": None,
+            "supabase_secret_key": None,
+            "supabase_jwks_url": "https://x.test/jwks",
+        },
+        {
+            "supabase_url": None,
+            "supabase_secret_key": None,
+            "supabase_jwt_issuer": "https://x.test/auth",
+        },
+    ):
+        with pytest.raises(SeedGuardError):
+            check_local_seed_environment(
+                seed_settings(database_url=LOCAL_URL, **supabase_override)
+            )
+
+    monkeypatch.setenv("LEAFCLUTCH_LOCAL_SEED_DATABASE_URL", POOL_URL)
+    with pytest.raises(SeedGuardError):
+        check_local_seed_environment(local_seed_settings(seed_settings()))
+
+
+def test_local_seed_accepts_an_explicit_localhost_override(monkeypatch) -> None:
+    override = "postgresql+asyncpg://leafclutch:leafclutch@127.0.0.1:5432/leafclutch"
+    monkeypatch.setenv("LEAFCLUTCH_LOCAL_SEED_DATABASE_URL", override)
+
+    settings = local_seed_settings(seed_settings())
+
+    assert settings.database_url == override
+    check_local_seed_environment(settings)
+
+
+def test_seed_cli_has_an_explicit_local_mode_and_refuses_hosted_override(
+    monkeypatch, capsys
+) -> None:
+    import scripts.seed_dev as seed_dev
+
+    assert parse_args(["--local", "--yes"]).local is True
+    assert parse_args(["--yes"]).local is False
+
+    def forbidden_get_settings():
+        raise AssertionError("local seed must not load the hosted .env settings")
+
+    monkeypatch.setattr(seed_dev, "get_settings", forbidden_get_settings)
+    monkeypatch.setenv("LEAFCLUTCH_LOCAL_SEED_DATABASE_URL", POOL_URL)
+    assert main(["--local", "--yes"]) == 1
+    captured = capsys.readouterr()
+    assert "Seed refused" in captured.err
+    assert "local" in captured.err.lower()
+
+
+async def test_local_seed_storage_stays_within_its_media_root(tmp_path) -> None:
+    storage = LocalSeedStorage(tmp_path)
+    outside = tmp_path.parent / "escape.txt"
+
+    for bucket, object_key in (
+        ("..", "escape.txt"),
+        ("site-media", "../../escape.txt"),
+        ("/tmp", "escape.txt"),
+    ):
+        with pytest.raises(SeedStorageError):
+            await storage.upload(
+                bucket=bucket,
+                object_key=object_key,
+                content_type="text/plain",
+                data=b"escape",
+            )
+    assert not outside.exists()
+
+    await storage.upload(
+        bucket="site-media",
+        object_key="sample/media/file.txt",
+        content_type="text/plain",
+        data=b"safe",
+    )
+    assert (tmp_path / "site-media" / "sample" / "media" / "file.txt").read_bytes() == (
+        b"safe"
+    )
 
 
 def test_the_dataset_ids_are_deterministic() -> None:
@@ -157,6 +378,72 @@ async def seed_non_seed_faq(db_session) -> UUID:
         {"version": version_id, "id": faq_id},
     )
     return faq_id
+
+
+async def test_local_seed_uses_local_actors_storage_and_is_repeatable(
+    api, db_session, tmp_path, monkeypatch
+) -> None:
+    import scripts.seed_dev as seed_dev
+
+    class ForbiddenHttpClient:
+        def __init__(self, *args, **kwargs) -> None:
+            raise AssertionError("local seed must not make HTTP calls")
+
+    monkeypatch.setattr(seed_dev.httpx, "AsyncClient", ForbiddenHttpClient)
+    monkeypatch.delenv("LEAFCLUTCH_LOCAL_SEED_DATABASE_URL", raising=False)
+    storage = LocalSeedStorage(tmp_path)
+
+    first, setup = await apply_local_seed(
+        db_session, storage, today=date(2026, 12, 1)
+    )
+
+    assert setup.created_admin is True
+    assert setup.created_editor is True
+    assert setup.actors.admin_id != setup.actors.editor_id
+    assert first.inserted > 0
+    plan = build_dataset(setup.actors, today=date(2026, 12, 1))
+    assert first.uploads == len(plan.media)
+    for media in plan.media:
+        assert (tmp_path / media.bucket / media.object_key).is_file()
+
+    roles = dict(
+        (
+            await db_session.execute(text("SELECT email, role FROM users"))
+        ).all()
+    )
+    assert roles[SEED_ADMIN_EMAIL] == "Admin"
+    assert roles[SEED_EDITOR_EMAIL] == "Editor"
+    auth_rows = await db_session.scalar(
+        text(
+            "SELECT count(*) FROM auth.users "
+            "WHERE email IN (:admin, :editor)"
+        ),
+        {"admin": SEED_ADMIN_EMAIL, "editor": SEED_EDITOR_EMAIL},
+    )
+    assert auth_rows == 2
+
+    site = await api.client.get("/api/v1/public/site")
+    assert site.status_code == 200
+    assert site.json()["legal_name"] == "Leafclutch Sample Ltd"
+
+    second, setup_again = await apply_local_seed(
+        db_session, storage, today=date(2026, 12, 1)
+    )
+    assert second.inserted == 0
+    assert second.updated == 0
+    assert second.restored == 0
+    assert second.uploads == 0
+    assert setup_again.created_admin is False
+    assert setup_again.created_editor is False
+    assert setup_again.actors == setup.actors
+
+    reset = await reset_seed(db_session, build_dataset(None, today=date(2026, 12, 1)))
+    assert reset.updated > 0
+    assert (await api.client.get("/api/v1/public/site")).status_code == 404
+    assert await db_session.scalar(
+        text("SELECT count(*) FROM users WHERE email = :email"),
+        {"email": SEED_EDITOR_EMAIL},
+    ) == 1
 
 
 async def test_apply_is_idempotent_and_reset_restores_non_seed_state(

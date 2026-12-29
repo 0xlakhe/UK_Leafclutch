@@ -2,12 +2,19 @@
 
 Run from ``Backend/``:
 
+    # Local Docker PostgreSQL, local auth stub profiles and filesystem media.
+    uv run python -m scripts.seed_dev --local --yes
+    uv run python -m scripts.seed_dev --local --reset --yes
+
+    # Hosted development Supabase project.
     uv run python -m scripts.seed_dev --yes
     uv run python -m scripts.seed_dev --reset --yes
 
 The seed is development-only and fail-closed. It refuses any ``APP_ENV`` other
-than ``development`` and any database host that is not the Supabase project named
-by ``SUPABASE_URL``. It never prints a database URL, key or password.
+than ``development``. Hosted mode requires a Supabase host matching the project
+named by ``SUPABASE_URL``. ``--local`` ignores ``.env``, targets localhost
+PostgreSQL only, and strips Supabase, storage, email and revalidation provider
+settings before writing. Neither mode prints a database URL, key or password.
 
 Content uses deterministic UUIDv5 ids and ``sample-`` slugs. A second run skips
 existing rows and uploads; ``--reset`` removes the seed-owned rows and restores
@@ -23,12 +30,14 @@ import argparse
 import asyncio
 import hashlib
 import json
+import os
 import secrets
 import struct
 import sys
 import zlib
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
 from typing import Protocol
 from urllib.parse import quote, urlparse
 from uuid import UUID, uuid5
@@ -37,7 +46,11 @@ from zoneinfo import ZoneInfo
 import httpx
 from sqlalchemy import ARRAY, String, bindparam, text
 from sqlalchemy.engine import make_url
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import (
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
 
 from app.adapters.supabase_admin import (
     HttpSupabaseAdminClient,
@@ -46,11 +59,18 @@ from app.adapters.supabase_admin import (
 )
 from app.core.config import Settings, get_settings
 from app.db.ids import uuid7
-from app.db.session import SessionLocal
 
 SEED_NAMESPACE = UUID("7b1c9f60-6f3a-4a1e-9f65-2d4b8a7c1e30")
+SEED_ADMIN_EMAIL = "seed.admin@leafclutch.test"
+SEED_ADMIN_NAME = "Seed Admin"
 SEED_EDITOR_EMAIL = "seed.editor@leafclutch.test"
 SEED_EDITOR_NAME = "Seed Editor"
+LOCAL_SEED_DATABASE_URL = (
+    "postgresql+asyncpg://leafclutch:leafclutch@localhost:5432/leafclutch"
+)
+LOCAL_SEED_DATABASE_URL_ENV = "LEAFCLUTCH_LOCAL_SEED_DATABASE_URL"
+LOCAL_SEED_MEDIA_DIR_ENV = "LEAFCLUTCH_LOCAL_SEED_MEDIA_DIR"
+_LOCAL_DATABASE_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 SEED_AUDIT_ACTION = "development.seed"
 SEED_AUDIT_ENTITY = "development_seed"
 SAMPLE_APPROVAL = "Sample permission record — development only"
@@ -283,6 +303,13 @@ def _sample_evidence_pdf() -> bytes:
 class SeedActors:
     admin_id: UUID
     editor_id: UUID
+
+
+@dataclass(frozen=True)
+class LocalActorSetup:
+    actors: SeedActors
+    created_admin: bool
+    created_editor: bool
 
 
 @dataclass(frozen=True)
@@ -1093,6 +1120,67 @@ def check_seed_environment(settings: Settings) -> None:
     )
 
 
+def local_seed_settings(
+    base: Settings | None = None, *, database_url: str | None = None
+) -> Settings:
+    """Build local-only settings, discarding any hosted or provider secrets."""
+    base_settings = base if base is not None else Settings(_env_file=None)
+    chosen = (
+        database_url
+        or (os.environ.get(LOCAL_SEED_DATABASE_URL_ENV) or "").strip()
+        or LOCAL_SEED_DATABASE_URL
+    )
+    return base_settings.model_copy(
+        update={
+            "database_url": chosen,
+            "migration_database_url": None,
+            "supabase_url": None,
+            "supabase_secret_key": None,
+            "supabase_jwks_url": None,
+            "supabase_jwt_issuer": None,
+            "bff_shared_secret": None,
+            "turnstile_secret_key": None,
+            "resend_api_key": None,
+            "seed_editor_password": None,
+            "next_revalidate_url": None,
+            "revalidate_secret": None,
+            "sentry_dsn": None,
+        }
+    )
+
+
+def check_local_seed_environment(settings: Settings) -> None:
+    """Fail closed unless the local seed targets a localhost PostgreSQL database."""
+    if (settings.app_env or "").strip().lower() != "development":
+        raise SeedGuardError(
+            "The development seed only runs with APP_ENV=development."
+        )
+    if not settings.database_url:
+        raise SeedGuardError("DATABASE_URL is not set.")
+    if any(
+        (
+            settings.supabase_url,
+            settings.supabase_secret_key,
+            settings.supabase_jwks_url,
+            settings.supabase_jwt_issuer,
+        )
+    ):
+        raise SeedGuardError(
+            "Refusing to seed locally: local mode must not use Supabase Auth "
+            "or Storage settings."
+        )
+    try:
+        url = make_url(settings.database_url)
+    except Exception as exc:
+        raise SeedGuardError("DATABASE_URL is not a valid database URL.") from exc
+    host = (url.host or "").lower()
+    if host not in _LOCAL_DATABASE_HOSTS:
+        raise SeedGuardError(
+            "Refusing to seed locally: DATABASE_URL must point at a local "
+            "PostgreSQL host (localhost, 127.0.0.1 or ::1)."
+        )
+
+
 class SeedStorage(Protocol):
     async def upload(
         self, *, bucket: str, object_key: str, content_type: str, data: bytes
@@ -1101,6 +1189,22 @@ class SeedStorage(Protocol):
 
 class SeedStorageError(Exception):
     """Storage rejected or did not answer the upload."""
+
+
+class LocalSeedStorage:
+    """Write seed objects under a local directory; never calls Supabase Storage."""
+
+    def __init__(self, root: Path | str) -> None:
+        self._root = Path(root).expanduser().resolve()
+
+    async def upload(
+        self, *, bucket: str, object_key: str, content_type: str, data: bytes
+    ) -> None:
+        target = (self._root / bucket / object_key).resolve()
+        if not target.is_relative_to(self._root):
+            raise SeedStorageError("local storage path escapes the seed directory")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
 
 
 class SupabaseSeedStorage:
@@ -2118,6 +2222,101 @@ async def reset_seed(session: AsyncSession, plan: SeedDataset) -> SeedStats:
 # --- Actors and CLI ---------------------------------------------------------
 
 
+async def _create_local_stub_user(
+    session: AsyncSession, *, email: str, name: str, role: str
+) -> UUID:
+    user_id = _seed_id("user", email)
+    await session.execute(
+        text(
+            "INSERT INTO auth.users (id, email) VALUES (:id, :email) "
+            "ON CONFLICT (id) DO NOTHING"
+        ),
+        {"id": user_id, "email": email},
+    )
+    await session.execute(
+        text(
+            "INSERT INTO users (id, name, email, role) "
+            "VALUES (:id, :name, :email, :role)"
+        ),
+        {"id": user_id, "name": name, "email": email, "role": role},
+    )
+    await session.flush()
+    return user_id
+
+
+async def resolve_local_actors(session: AsyncSession) -> LocalActorSetup:
+    """Create or reuse local stub staff without calling Supabase Auth."""
+    auth_stub = await session.scalar(text("SELECT to_regclass('auth.users')"))
+    if auth_stub is None:
+        raise SeedError(
+            "The local auth.users stub is missing. Run "
+            "`./scripts/bootstrap_local_auth_stub.sh` or recreate the Docker "
+            "volume, then rerun the local seed."
+        )
+    admin_id = await session.scalar(
+        text(
+            "SELECT id FROM users WHERE role = 'Admin' AND disabled_at IS NULL "
+            "ORDER BY created_at, id LIMIT 1"
+        )
+    )
+    created_admin = False
+    if admin_id is None:
+        existing_seed_admin = await session.scalar(
+            text("SELECT id FROM users WHERE email = :email"),
+            {"email": SEED_ADMIN_EMAIL},
+        )
+        if existing_seed_admin is not None:
+            raise SeedError(
+                "The local seed Admin profile exists but is not active. "
+                "Re-enable it before rerunning the local seed."
+            )
+        admin_id = await _create_local_stub_user(
+            session,
+            email=SEED_ADMIN_EMAIL,
+            name=SEED_ADMIN_NAME,
+            role="Admin",
+        )
+        created_admin = True
+    editor_id = await session.scalar(
+        text("SELECT id FROM users WHERE email = :email"),
+        {"email": SEED_EDITOR_EMAIL},
+    )
+    created_editor = False
+    if editor_id is None:
+        editor_id = await _create_local_stub_user(
+            session,
+            email=SEED_EDITOR_EMAIL,
+            name=SEED_EDITOR_NAME,
+            role="Editor",
+        )
+        created_editor = True
+    return LocalActorSetup(
+        actors=SeedActors(admin_id=admin_id, editor_id=editor_id),
+        created_admin=created_admin,
+        created_editor=created_editor,
+    )
+
+
+async def apply_local_seed(
+    session: AsyncSession,
+    storage: SeedStorage,
+    *,
+    public_bucket: str = "site-media",
+    private_bucket: str = "proof-evidence",
+    today: date | None = None,
+) -> tuple[SeedStats, LocalActorSetup]:
+    """Apply the demo dataset to local PostgreSQL with local stub actors."""
+    setup = await resolve_local_actors(session)
+    plan = build_dataset(
+        setup.actors,
+        today=today,
+        public_bucket=public_bucket,
+        private_bucket=private_bucket,
+    )
+    stats = await apply_seed(session, plan, storage)
+    return stats, setup
+
+
 async def resolve_actors(
     session: AsyncSession,
     settings: Settings,
@@ -2190,6 +2389,15 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         description="Seed the development database with demo content."
     )
     parser.add_argument(
+        "--local",
+        action="store_true",
+        help=(
+            "Seed the local Docker PostgreSQL database using local auth stub "
+            "profiles and local filesystem media. Ignores .env and never "
+            "contacts Supabase."
+        ),
+    )
+    parser.add_argument(
         "--reset",
         action="store_true",
         help="Remove seed-owned rows and restore the pointers they replaced.",
@@ -2202,23 +2410,30 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-def _confirm() -> None:
+def _confirm(*, local: bool = False) -> None:
     if not sys.stdin.isatty():
         return
+    target = "local Docker database" if local else "development database"
     answer = input(
-        "This writes demo content to the development database. "
+        f"This writes demo content to the {target}. "
         "Type 'seed' to continue: "
     )
     if answer.strip().lower() != "seed":
         raise SystemExit("Seed cancelled.")
 
 
-async def _run(args: argparse.Namespace) -> int:
-    settings = get_settings()
-    check_seed_environment(settings)
-    if not args.yes:
-        _confirm()
+def _local_media_dir() -> Path:
+    configured = (os.environ.get(LOCAL_SEED_MEDIA_DIR_ENV) or "").strip()
+    if configured:
+        return Path(configured).expanduser()
+    return Path(__file__).resolve().parents[1] / ".seed-media"
 
+
+async def _run_hosted(
+    args: argparse.Namespace,
+    settings: Settings,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> int:
     public_bucket = settings.supabase_public_bucket
     private_bucket = settings.supabase_private_bucket
 
@@ -2226,7 +2441,7 @@ async def _run(args: argparse.Namespace) -> int:
         plan = build_dataset(
             None, public_bucket=public_bucket, private_bucket=private_bucket
         )
-        async with SessionLocal() as session:
+        async with session_factory() as session:
             stats = await reset_seed(session, plan)
             await session.commit()
         print(
@@ -2236,7 +2451,7 @@ async def _run(args: argparse.Namespace) -> int:
         )
         return 0
 
-    async with SessionLocal() as session:
+    async with session_factory() as session:
         actors, created_editor = await resolve_actors(
             session, settings, password=settings.seed_editor_password
         )
@@ -2254,7 +2469,7 @@ async def _run(args: argparse.Namespace) -> int:
         base_url=settings.supabase_url,
         secret_key=settings.supabase_secret_key,
     )
-    async with SessionLocal() as session:
+    async with session_factory() as session:
         stats = await apply_seed(session, plan, storage)
         await session.commit()
 
@@ -2270,6 +2485,77 @@ async def _run(args: argparse.Namespace) -> int:
             "admin password reset for the seed Editor if sign-in is needed."
         )
     return 0
+
+
+async def _run_local(
+    args: argparse.Namespace,
+    settings: Settings,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> int:
+    public_bucket = settings.supabase_public_bucket
+    private_bucket = settings.supabase_private_bucket
+
+    if args.reset:
+        plan = build_dataset(
+            None, public_bucket=public_bucket, private_bucket=private_bucket
+        )
+        async with session_factory() as session:
+            stats = await reset_seed(session, plan)
+            await session.commit()
+        print(
+            "Local seed reset: "
+            f"{stats.updated} rows removed or restored, "
+            f"{stats.restored} pointers restored."
+        )
+        return 0
+
+    storage = LocalSeedStorage(_local_media_dir())
+    async with session_factory() as session:
+        stats, setup = await apply_local_seed(
+            session,
+            storage,
+            public_bucket=public_bucket,
+            private_bucket=private_bucket,
+        )
+        await session.commit()
+
+    print(
+        "Local seed applied: "
+        f"{stats.inserted} inserted, {stats.updated} updated, "
+        f"{stats.restored} restored, {stats.skipped} skipped, "
+        f"{stats.uploads} media uploads."
+    )
+    if setup.created_admin:
+        print(
+            "Local seed Admin created. It is a local auth.users stub with no "
+            "Supabase Auth credentials and cannot sign in."
+        )
+    if setup.created_editor:
+        print(
+            "Local seed Editor created. It is a local auth.users stub with no "
+            "Supabase Auth credentials and cannot sign in."
+        )
+    return 0
+
+
+async def _run(args: argparse.Namespace) -> int:
+    if args.local:
+        settings = local_seed_settings()
+        check_local_seed_environment(settings)
+    else:
+        settings = get_settings()
+        check_seed_environment(settings)
+    if not args.yes:
+        _confirm(local=args.local)
+
+    engine = create_async_engine(settings.database_url, pool_pre_ping=True)
+    session_factory = async_sessionmaker(engine, expire_on_commit=False)
+    try:
+        if args.local:
+            return await _run_local(args, settings, session_factory)
+        return await _run_hosted(args, settings, session_factory)
+    finally:
+        await engine.dispose()
 
 
 def main(argv: list[str] | None = None) -> int:
