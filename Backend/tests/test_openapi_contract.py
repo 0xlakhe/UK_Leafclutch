@@ -927,3 +927,80 @@ def test_products_stay_off_the_public_surface(spec: dict) -> None:
         "/api/v1/admin/content/{collection}/{id}/publish"
     ]["post"]
     assert "product" in publish["description"].lower()
+
+
+def test_content_summary_staff_approval_and_publish_readiness_contract(
+    spec: dict,
+) -> None:
+    schemas = spec["components"]["schemas"]
+    summary = schemas["ContentItemSummary"]
+    properties = summary["properties"]
+
+    staff = schemas["StaffApproval"]
+    assert set(staff["required"]) == {"approved_by", "approved_at"}
+    assert (
+        staff["properties"]["approved_by"]["$ref"]
+        == "#/components/schemas/UserSummary"
+    )
+    assert staff["properties"]["approved_at"]["type"] == "string"
+    assert staff["properties"]["approved_at"]["format"] == "date-time"
+
+    assert properties["requires_staff_approval"]["type"] == "boolean"
+    assert properties["requires_staff_approval"]["default"] is False
+    assert properties["staff_approval"]["oneOf"] == [
+        {"$ref": "#/components/schemas/StaffApproval"},
+        {"type": "null"},
+    ]
+    assert properties["draft_author"]["oneOf"] == [
+        {"$ref": "#/components/schemas/UserSummary"},
+        {"type": "null"},
+    ]
+    assert properties["can_publish"]["type"] == "boolean"
+    assert properties["can_publish"]["default"] is True
+    assert properties["publish_blocked_reason"]["oneOf"] == [
+        {"$ref": "#/components/schemas/PublishBlockedReason"},
+        {"type": "null"},
+    ]
+
+    reason = schemas["PublishBlockedReason"]
+    assert reason["type"] == "string"
+    assert set(reason["enum"]) == {
+        "staff_approval_required",
+        "client_approval_required",
+        "client_approval_expired",
+        "no_draft",
+        "already_published",
+        "category_not_published",
+    }
+
+    detail = schemas["ContentItemDetail"]
+    assert {
+        "$ref": "#/components/schemas/ContentItemSummary"
+    } in detail["allOf"]
+
+    staff_description = properties["staff_approval"]["description"].lower()
+    assert "current draft" in staff_description
+    assert "legal" in staff_description and "product" in staff_description
+    assert "author" in properties["draft_author"]["description"].lower()
+    assert "approver" in properties["draft_author"]["description"].lower()
+    assert "legal-pages" in properties["requires_staff_approval"]["description"]
+    assert "products" in properties["requires_staff_approval"]["description"]
+
+    readiness_description = (
+        properties["can_publish"]["description"]
+        + " "
+        + properties["publish_blocked_reason"]["description"]
+    ).lower()
+    assert "snapshot" in readiness_description
+    assert "current draft" in readiness_description
+    assert "server" in readiness_description
+    assert "stored" in readiness_description
+    assert "europe/london" in reason["description"].lower()
+
+    publish = spec["paths"][
+        "/api/v1/admin/content/{collection}/{id}/publish"
+    ]["post"]
+    publish_description = publish["description"].lower()
+    assert "snapshot" in publish_description
+    assert "current draft" in publish_description
+    assert "stored" in publish_description

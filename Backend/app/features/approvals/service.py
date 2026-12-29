@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from typing import Any
 from uuid import UUID
@@ -17,8 +18,10 @@ from app.db.models import Approval, ProjectVersion, ProofItemVersion, User
 from app.features.approvals.policy import (
     PROJECT_SUBJECT,
     PROOF_SUBJECT,
+    ApprovalPublishState,
     active_approval_condition,
     approval_is_active,
+    approval_publish_state,
     london_today,
 )
 from app.features.approvals.schemas import (
@@ -72,14 +75,20 @@ def _subject_column(subject_attr: str) -> Any:
     return getattr(Approval, subject_attr)
 
 
-async def load_approval_summaries(
+@dataclass(frozen=True)
+class ApprovalLookup:
+    summaries: dict[UUID, ApprovalSummary]
+    publish_states: dict[UUID, ApprovalPublishState]
+
+
+async def load_approval_lookup(
     session: AsyncSession,
     subject_attr: str | None,
     version_ids: set[UUID],
-) -> dict[UUID, ApprovalSummary]:
-    """One summary per version, preferring the unrevoked record."""
+) -> ApprovalLookup:
+    """Batch-load summary and publish-gate state for each version."""
     if subject_attr is None or not version_ids:
-        return {}
+        return ApprovalLookup(summaries={}, publish_states={})
     column = _subject_column(subject_attr)
     rows = list(
         await session.scalars(
@@ -89,26 +98,46 @@ async def load_approval_summaries(
         )
     )
     today = london_today()
-    summaries: dict[UUID, ApprovalSummary] = {}
     chosen: dict[UUID, Approval] = {}
+    rows_by_version: dict[UUID, list[Approval]] = {}
     for row in rows:
         version_id = getattr(row, subject_attr)
         if version_id not in version_ids:
             continue
+        rows_by_version.setdefault(version_id, []).append(row)
         existing = chosen.get(version_id)
         if existing is None or (
             existing.revoked_at is not None and row.revoked_at is None
         ):
             chosen[version_id] = row
-    for version_id, row in chosen.items():
-        summaries[version_id] = _approval_summary(row, today)
-    return summaries
+    summaries = {
+        version_id: _approval_summary(row, today)
+        for version_id, row in chosen.items()
+    }
+    publish_states = {
+        version_id: approval_publish_state(
+            rows_by_version.get(version_id, ()), today
+        )
+        for version_id in version_ids
+    }
+    return ApprovalLookup(
+        summaries=summaries, publish_states=publish_states
+    )
 
 
-async def require_active_approval(
+async def load_approval_summaries(
+    session: AsyncSession,
+    subject_attr: str | None,
+    version_ids: set[UUID],
+) -> dict[UUID, ApprovalSummary]:
+    """One summary per version, preferring the unrevoked record."""
+    lookup = await load_approval_lookup(session, subject_attr, version_ids)
+    return lookup.summaries
+
+
+async def load_client_approval_publish_state(
     session: AsyncSession, subject_attr: str, version_id: UUID
-) -> None:
-    """The publish and rollback gate for a project or proof-item version."""
+) -> ApprovalPublishState:
     rows = list(
         await session.scalars(
             select(Approval).where(
@@ -116,28 +145,38 @@ async def require_active_approval(
             )
         )
     )
-    today = london_today()
-    if any(approval_is_active(row, today) for row in rows):
-        return
-    if any(
-        row.revoked_at is None
-        and row.expires_on is not None
-        and row.expires_on < today
-        for row in rows
-    ):
-        raise APIError(
+    return approval_publish_state(rows)
+
+
+def client_approval_error(state: ApprovalPublishState) -> APIError | None:
+    if state == "expired":
+        return APIError(
             409,
             "approval_expired",
             message="This approval has expired. Record a new approval before publishing.",
         )
-    raise APIError(
-        409,
-        "approval_required",
-        message=(
-            "This item needs an active, unexpired client approval before it "
-            "can be published."
-        ),
+    if state == "required":
+        return APIError(
+            409,
+            "approval_required",
+            message=(
+                "This item needs an active, unexpired client approval before it "
+                "can be published."
+            ),
+        )
+    return None
+
+
+async def require_active_approval(
+    session: AsyncSession, subject_attr: str, version_id: UUID
+) -> None:
+    """The publish and rollback gate for a project or proof-item version."""
+    state = await load_client_approval_publish_state(
+        session, subject_attr, version_id
     )
+    error = client_approval_error(state)
+    if error is not None:
+        raise error
 
 
 def _status_filter(query: Select, status: ApprovalStatus, today: date) -> Select:
@@ -331,9 +370,13 @@ async def _commit(session: AsyncSession) -> None:
 
 
 __all__ = [
+    "ApprovalLookup",
+    "client_approval_error",
     "create_approval",
     "list_approvals",
+    "load_approval_lookup",
     "load_approval_summaries",
+    "load_client_approval_publish_state",
     "require_active_approval",
     "revoke_approval",
 ]

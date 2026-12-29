@@ -23,14 +23,20 @@ from app.db.models import (
     ServiceCategory,
     ServiceVersion,
 )
-from app.features.approvals.service import require_active_approval
+from app.features.approvals.service import (
+    client_approval_error,
+    load_client_approval_publish_state,
+)
 from app.features.content.collections.base import (
     CategoryDependency,
     CollectionAdapter,
     MediaReference,
     _as_uuid,
 )
-from app.features.content.publication import legal_version_is_approved
+from app.features.content.publication import (
+    category_dependency_block_reason,
+    publication_gate_block_reason,
+)
 from app.features.content.schemas import AdminContentModel, CollectionData
 
 
@@ -161,17 +167,39 @@ async def version_data(
     return cast(CollectionData, payload).model_dump(mode="json")
 
 
+async def published_category_ids(
+    session: AsyncSession, category_ids: set[UUID]
+) -> set[UUID]:
+    if not category_ids:
+        return set()
+    rows = await session.scalars(
+        select(ServiceCategory.id).where(
+            ServiceCategory.id.in_(sorted(category_ids)),
+            ServiceCategory.deleted_at.is_(None),
+            ServiceCategory.published_version_id.is_not(None),
+        )
+    )
+    return set(rows)
+
+
 async def validate_publish(
     session: AsyncSession, adapter: CollectionAdapter, identity: Any, version: Any
 ) -> None:
-    gate = adapter.rules.publication_gate
+    rules = adapter.rules
+    gate = rules.publication_gate
+    client_state = None
     if gate == "client_approval":
         subject_attr = adapter.subject_attr
         if subject_attr is None:
             raise RuntimeError(f"{adapter.name} needs a subject_attr for approval")
-        await require_active_approval(session, subject_attr, version.id)
-    elif gate == "legal_approval":
-        if not legal_version_is_approved(version):
+        client_state = await load_client_approval_publish_state(
+            session, subject_attr, version.id
+        )
+    gate_reason = publication_gate_block_reason(
+        gate, version, client_approval_state=client_state
+    )
+    if gate_reason == "staff_approval_required":
+        if gate == "legal_approval":
             raise APIError(
                 409,
                 "approval_required",
@@ -180,12 +208,7 @@ async def validate_publish(
                     "version before publication."
                 ),
             )
-    elif gate == "product_approval":
-        if (
-            not version.approved_for_uk
-            or version.approved_by_user_id is None
-            or version.approved_at is None
-        ):
+        if gate == "product_approval":
             raise APIError(
                 409,
                 "approval_required",
@@ -193,24 +216,29 @@ async def validate_publish(
                     "A product needs UK approval before it can be published."
                 ),
             )
+        raise RuntimeError(f"{adapter.name} has an unknown staff approval gate")
+    if gate_reason in ("client_approval_required", "client_approval_expired"):
+        assert client_state is not None
+        error = client_approval_error(client_state)
+        assert error is not None
+        raise error
 
-    dependency = adapter.rules.category_dependency
-    if dependency is not None:
-        category_id = getattr(version, dependency.version_attr)
-        if category_id is None:
-            if dependency.required:
-                raise APIError(
-                    409, "invalid_state", message=dependency.publish_error
-                )
-            return
-        category = await session.scalar(
-            select(ServiceCategory).where(
-                ServiceCategory.id == category_id,
-                ServiceCategory.deleted_at.is_(None),
-            )
+    dependency = rules.category_dependency
+    if dependency is None:
+        return
+    category_id = getattr(version, dependency.version_attr)
+    if category_id is not None:
+        published = await published_category_ids(session, {category_id})
+        category_published = category_id in published
+    else:
+        category_published = False
+    if (
+        category_dependency_block_reason(
+            dependency, version, category_published=category_published
         )
-        if category is None or category.published_version_id is None:
-            raise APIError(409, "invalid_state", message=dependency.publish_error)
+        is not None
+    ):
+        raise APIError(409, "invalid_state", message=dependency.publish_error)
 
 
 async def _category_is_referenced(

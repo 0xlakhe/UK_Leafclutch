@@ -253,13 +253,68 @@ Generic item shape:
   "approval": null,
   "created_by": {"id": "uuid", "name": "Staff name"},
   "updated_at": "2026-11-28T12:00:00Z",
-  "updated_by": {"id": "uuid", "name": "Staff name"}
+  "updated_by": {"id": "uuid", "name": "Staff name"},
+  "requires_staff_approval": false,
+  "staff_approval": null,
+  "draft_author": {"id": "uuid", "name": "Staff name"},
+  "can_publish": true,
+  "publish_blocked_reason": null
 }
 ```
 
 `created_by` is the identity creator resolved from `created_by_user_id`; it is `null` for seeded or legacy rows. It is distinct from the version authors on `draft.created_by` and `published.created_by`. An Editor may soft-delete only an item whose identity `created_by.id` matches the caller, that is not currently published (`published_version_id: null`), and whose `draft_state` is `"draft"`. This is a current-pointer rule, not an ever-published history check: an Admin unpublish clears `published_version_id` and creates a new draft clone, so the owning Editor may then delete the item. Another owner or a null creator returns `403 forbidden`; fixed collections, currently published items and items with `draft_state: "in_review"` return `409 invalid_state`; a category referenced by any service or project version returns `409 category_in_use`; missing or soft-deleted items return `404 not_found`. An Admin may delete any currently unpublished non-fixed item, including one in review or created by someone else. The database category and pointer guards remain the final backstop.
 
-`approval` is present for project and proof items: `{id, approved_by, approved_on, expires_on, revoked_at, active}`. It summarises the current draft version, or the published version when no draft exists; `active` uses the Europe/London civil-date rule. A version can have several historical approval rows but only one unrevoked record, so the summary prefers the unrevoked record. `published_at` is not a database column; the UI reads the published version’s creation time and the audit event for the publish moment.
+`approval` is the client approval summary for project and proof items: `{id, approved_by, approved_on, expires_on, revoked_at, active}`. It summarises the current draft version, or the published version when no draft exists; `active` uses the Europe/London civil-date rule. A version can have several historical approval rows but only one unrevoked record, so the summary prefers the unrevoked record. This field is unchanged and is always `null` for legal pages and products; it is distinct from the staff approval fields below. `published_at` is not a database column; the UI reads the published version’s creation time and the audit event for the publish moment.
+
+#### Staff approval state and publish readiness
+
+`requires_staff_approval` is always present and follows the declared publication gate: it is `true` for the two live staff-approval collections, `legal-pages` and `products`, and `false` for every other collection.
+
+`staff_approval` is `{approved_by, approved_at}` for the **current draft version**, or `null` when no draft exists or the current draft is unapproved. It is never inherited from an older version or from the published version. An edit saves a new unapproved draft version, so `staff_approval` becomes `null` again and the gate re-arms. For `legal-pages`, the same legality predicate as publish applies: `approver_id` and `approved_at` must be set and `approver_id` must differ from `author_id`. For `products`, `approved_for_uk`, `approved_by_user_id` and `approved_at` must all be set. `approved_by` is the approving Admin’s `UserSummary`, resolved from `approver_id` for legal pages or `approved_by_user_id` for products. There is no expiry or revocation behaviour added to legal or product approval in Phase 1.
+
+`draft_author` is the author of the current draft version resolved to a `UserSummary`, or `null` when no current draft exists. For `legal-pages` it is the version’s preserved `author_id`, which survives the approval clone even though that clone’s `created_by_user_id` is the approver. For every other collection it is the draft version’s `created_by_user_id`; `draft.created_by` is the version creator and can differ from `draft_author` after approval clones. **Product limitation:** `ProductVersion` has no preserved `author_id` column and its approval clone sets `created_by_user_id` to the approver, so `draft_author` reports the approver after a product approval clone until the next draft edit. No schema column was added for this.
+
+`can_publish` and `publish_blocked_reason` are a snapshot of default publish readiness for the current draft: `POST /admin/content/{collection}/{id}/publish` without `version_id`. They are not a check of the caller’s role or `aal2` authorisation, and they do not describe explicit-version publish or rollback, which are evaluated against the chosen version. `can_publish` is always `true` exactly when `publish_blocked_reason` is `null`; otherwise it is `false` with one of these machine-readable reasons, evaluated in this order:
+
+1. `no_draft` — there is no current draft version.
+2. `already_published` — the current draft version is the published version (`draft_version_id == published_version_id`).
+3. `staff_approval_required` — the current draft of `legal-pages` or `products` lacks a valid staff approval as defined above.
+4. `client_approval_required` / `client_approval_expired` — the current draft of `projects` or `proof-items` has no active client approval. Approval is active when unrevoked, `approved_on <= today` and `expires_on` is absent or `>= today` using the Europe/London civil date. `client_approval_expired` is returned when no approval is active and an unrevoked record has `expires_on < today`; absent, revoked or future-dated approvals return `client_approval_required`.
+5. `category_not_published` — a category dependency is not satisfied: a service’s required category is missing; a project’s named optional category is missing or deleted; or the referenced category has no published version.
+
+The readiness snapshot shares the publication-gate and category-dependency predicates with `validate_publish`, so normal default-publish blockers agree with the server’s `409` outcomes. The server remains authoritative: exceptional stored-version payload validation (for example an out-of-band invalid row) still returns `409 invalid_state` on publish and is deliberately not performed per row by list reads. A later draft edit or gate change updates the snapshot on the next read. The current draft author and approval names are hydrated from batched user and draft-version queries; list reads do not issue per-item user queries.
+
+Approved legal draft example (`GET /api/v1/admin/content/legal-pages/{id}`):
+
+```json
+{
+  "collection": "legal-pages",
+  "key": "privacy",
+  "draft_state": "draft",
+  "requires_staff_approval": true,
+  "staff_approval": {
+    "approved_by": {"id": "uuid", "name": "Approving Admin"},
+    "approved_at": "2026-12-15T09:41:00Z"
+  },
+  "draft_author": {"id": "uuid", "name": "Original Author"},
+  "can_publish": true,
+  "publish_blocked_reason": null
+}
+```
+
+After the legal draft is edited (the gate re-arms):
+
+```json
+{
+  "requires_staff_approval": true,
+  "staff_approval": null,
+  "draft_author": {"id": "uuid", "name": "Original Author"},
+  "can_publish": false,
+  "publish_blocked_reason": "staff_approval_required"
+}
+```
+
+A non-legal, non-staff-gated collection with an unpublished draft is unchanged apart from the additive fields: `requires_staff_approval: false`, `staff_approval: null`, `draft_author` set to the draft author, and `can_publish` according to the blockers above (for example `category_not_published` for a service whose category is unpublished, or `no_draft` for a seeded item without a draft).
 
 Collection rules:
 
@@ -274,6 +329,8 @@ Collection rules:
 | `legal-pages`        | Fixed key, 4 seeded    | No     | No     | No               | Approver must differ from author; approval pair required.                   |
 | `products`           | Slug                   | Yes    | Soft   | Yes              | `approved_for_uk` true with approver and timestamp.                       |
 | `site-settings`      | Singleton `site`     | No     | No     | No               | Published settings only.                                                    |
+
+`requires_staff_approval` is `true` for the two staff-gated collections in this table (`legal-pages` and `products`) and `false` for all other collections. The collection descriptor in `docs/content-collections.json` declares the same approval kinds as the publication gates.
 
 Every collection `data` object carries `collection`, the discriminator used by the OpenAPI union and the Pydantic `CollectionData` models. It must match the path; the server rejects a mismatch with `422 validation_error`.
 
@@ -313,6 +370,8 @@ Every draft, submit, publish, unpublish, rollback, order and delete mutation wri
 | POST   | `/api/v1/admin/products/{id}/approve`    | Admin | `200 ContentItemDetail` | Body `{version_id}`. Creates a new version with `approved_for_uk`, `approved_by_user_id` and `approved_at`.                             |
 
 Approval never mutates an immutable version. The approve action clones the chosen draft, records the approval fields on the clone, points the draft at the clone, and returns it. Publish then applies the normal gate. A legal approval is bound to that clone: a later draft, an unpublish clone or a rollback target without its own approval cannot be published and returns `409 approval_required`. Phase 1 legal approval has no expiry or revocation field; the approver pair on the immutable version is the active approval. An approver who is the version author is rejected with `409 invalid_state`, and only the current draft can be approved. A product approval follows the same clone pattern and records `approved_for_uk`, `approved_by_user_id` and `approved_at`; there is no author-differ rule and no expiry in Phase 1. Publishing a product without that approved clone returns `409 approval_required`.
+
+The returned `ContentItemDetail`, content lists and preview reads expose the current staff approval state through `requires_staff_approval`, `staff_approval` and `draft_author` as described in §4.5. A legal approval clone reports the original author in `draft_author` and the approving Admin in `staff_approval.approved_by`; its `draft.created_by` is the approver. A product approval clone has no preserved author column, so `draft_author` reports the approver (the clone’s `created_by_user_id`) until the next draft edit. An approved legal or product current draft reports `can_publish: true` unless it is already published or blocked by a category dependency. A later draft edit creates a new unapproved version: `staff_approval` becomes `null` and `publish_blocked_reason` becomes `staff_approval_required`.
 
 ### 4.7 Client proof approvals
 

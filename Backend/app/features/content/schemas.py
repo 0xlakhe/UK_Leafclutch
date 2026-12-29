@@ -54,6 +54,14 @@ SLUG_COLLECTIONS: frozenset[Collection] = frozenset(
 
 ContentStatus = Literal["draft", "in_review"]
 ProofKind = Literal["figure", "testimonial", "logo"]
+PublishBlockedReason = Literal[
+    "staff_approval_required",
+    "client_approval_required",
+    "client_approval_expired",
+    "no_draft",
+    "already_published",
+    "category_not_published",
+]
 
 
 class AdminContentModel(BaseModel):
@@ -190,6 +198,11 @@ class ContentVersion(ContentVersionSummary):
     data: CollectionData
 
 
+class StaffApproval(AdminContentModel):
+    approved_by: UserSummary
+    approved_at: datetime
+
+
 class ContentItemSummary(AdminContentModel):
     id: UUID
     collection: Collection
@@ -203,6 +216,19 @@ class ContentItemSummary(AdminContentModel):
     created_by: UserSummary | None = None
     updated_at: datetime
     updated_by: UserSummary | None = None
+    requires_staff_approval: bool = False
+    staff_approval: StaffApproval | None = None
+    draft_author: UserSummary | None = None
+    can_publish: bool = True
+    publish_blocked_reason: PublishBlockedReason | None = None
+
+    @model_validator(mode="after")
+    def publish_readiness_is_consistent(self) -> "ContentItemSummary":
+        if self.can_publish != (self.publish_blocked_reason is None):
+            raise ValueError(
+                "can_publish must be true exactly when publish_blocked_reason is null"
+            )
+        return self
 
 
 class ContentItemDetail(ContentItemSummary):
