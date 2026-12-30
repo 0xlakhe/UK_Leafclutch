@@ -1,8 +1,8 @@
 # PR-REV-001 implementation plan
 
-Scope: the three PR items in [`pr-review.md`](pr-review.md). Rakesh's access
-to the dev Supabase is an operational request, not a PR change, so it is out of
-scope. No other findings are in scope.
+Scope: the applicable review items in [`pr-review.md`](pr-review.md).
+Rakesh's access to the dev Supabase is an operational request, not a PR
+change, so it is out of scope.
 
 Target branch: `prabesh-followups`, stacked on `prabesh-backend` at `1f9010a`
 until the backend PR merges, then rebased onto `main`. Nothing is pushed until
@@ -64,66 +64,6 @@ Extend `tests/test_enquiries_public.py` and `tests/enquiry_helpers.py`:
 The new tests pass; the existing enquiry tests send the headers; the contract
 test and OpenAPI validator pass; no schema change and `alembic check` is clean.
 
-## PR-REV-001.2 — Dev seed with sample content
-
-### Goal
-
-A repeatable full demo dataset on the dev database so the public site and the
-admin panel can be exercised without hand-entry.
-
-### Change
-
-- Add `scripts/seed_dev.py`, run from `Backend/` with
-  `uv run python -m scripts.seed_dev`. Reuse the Supabase Admin API path through
-  `app.services.supabase_admin.HttpSupabaseAdminClient`, the same path
-  `scripts/create_admin.py` wraps, rather than importing a script.
-- Guards: require `APP_ENV=development`; compare the database host with an
-  allow-list derived from the dev project; refuse anything else; `--yes` for
-  non-interactive use; `--reset` deletes only rows carrying the seed marker.
-  Never print the database URL or a secret.
-- Dataset: published site settings; the ten landing sections; categories;
-  services with icons; projects; proof items (figure, testimonial, client
-  logo); FAQ; the four legal pages; unpublished placeholder products; one draft
-  version for the review UI.
-- Approvals: active and unexpired. Legal pages need an author and a different
-  approver. Create or reuse a dev Editor (`seed.editor@leafclutch.test`) through
-  the Supabase Admin API; no password printed. Optional
-  `SEED_EDITOR_PASSWORD`; otherwise generate one and print only a reset
-  instruction. Use the existing Admin as the approver; stop with clear
-  instructions if no Admin exists.
-- Media: generate placeholder images with a visible "Sample" mark, upload to
-  the public bucket with deterministic keys, and insert the matching media
-  rows. No real logos, people, figures or testimonials.
-- Idempotency: deterministic UUIDv5 ids and `sample-` slugs; a second run skips
-  existing seed content; `--reset` removes only seed rows.
-- Reset detail (1 December 2026): versions and `project_media` are append-only by
-  database design, so reset cannot delete them. It hard-deletes seed approvals,
-  clears every pointer that still names a seed version, restores the
-  fixed-identity pointers recorded before the first apply, and soft-deletes seed
-  identities and media. Category identities stay live but unpublished because
-  immutable service and project versions reference them. Previous fixed pointers
-  are stored in one `development.seed` audit row (ids only); a pointer is
-  restored only when it still names a seed version, so later manual publishing is
-  never overwritten. Non-seed rows and staff are never deleted.
-- Docs: a dev-seed section in `docs/backend.md`, the command in
-  `docs/README.md`, and the optional `SEED_EDITOR_PASSWORD` in `.env.example`.
-
-### Tests
-
-- The seed refuses production and a non-dev host.
-- The content builder is deterministic (same ids on a second run).
-- A second run is a no-op; `--reset` removes only seed rows.
-
-The full run is proved on the dev project: public reads return the sample
-content and approved items, the admin lists the drafts, and `--reset` restores
-the database.
-
-### Acceptance
-
-The dataset exists on dev; the public endpoints return the sample content and
-only approved items; the admin lists the drafts; the guards refuse production;
-`uv run pytest -q` stays green.
-
 ## PR-REV-001.4 — SEO social image URL
 
 ### Goal
@@ -173,9 +113,7 @@ the image is public; the admin response is unchanged; the contract test passes.
 
 - Branch `prabesh-followups` from `prabesh-backend` at `1f9010a`; rebase onto
   `main` after the backend PR merges.
-- Commits, in order: this documentation; PR-REV-001.1; PR-REV-001.2;
-  PR-REV-001.4.
-- About 445 tests after the changes (428 plus roughly 17).
+- Commits, in order: this documentation; PR-REV-001.1; PR-REV-001.4.
 - `uv run pytest -q`, `uv run alembic check`, `uv run ruff check .`,
   `uv run mypy app`, and the OpenAPI validator and contract test.
 - Backend-only paths; no frontend or BFF code. The production BFF change is

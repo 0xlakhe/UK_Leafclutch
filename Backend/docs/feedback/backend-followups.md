@@ -852,5 +852,5 @@ uv run openapi-spec-validator docs/openapi.yaml
 uv run pytest -q          # when the local Docker database is available
 ```
 
-Never run `seed_dev.py --yes` or any Alembic command against the hosted
-development project for these checks; do not print or commit secrets.
+Never run any Alembic command against the hosted development project for
+these checks; do not print or commit secrets.

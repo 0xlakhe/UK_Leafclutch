@@ -818,42 +818,7 @@ uv run alembic upgrade head
 uv run alembic check
 ```
 
-The repository `.env` may point at the development Supabase project. Keep local Alembic commands on the Docker database URL; the security review records why. The development Supabase project is at `b4e7c2a9d1f5`; the local-only `f849fbbed994` index revision and `334652d7d6c9` product-author revision have not been applied there. Never run the development seed against staging or production.
-
-### Development demo seed
-
-`scripts/seed_dev.py` fills the development database with a repeatable demo dataset: published site settings, the ten landing sections, categories, services with icons, two projects with active approvals, proof figures, a sample testimonial, a sample client logo, FAQs, the four legal pages, two unpublished placeholder products and one project draft in review. Every image is generated locally and visibly marked `SAMPLE`; every name, logo, figure, testimonial and company detail is placeholder text. No real client content is used.
-
-#### Local Docker seed
-
-With the local Docker database running, migrated to head and carrying the `auth.users` stub, populate it without touching the hosted development project:
-
-```bash
-uv run python -m scripts.seed_dev --local --yes
-# Remove the seed content and restore the fixed pointers it replaced.
-uv run python -m scripts.seed_dev --local --reset --yes
-```
-
-`--local` does not load `.env`. It starts from the process environment only, uses the local Docker URL unless `LEAFCLUTCH_LOCAL_SEED_DATABASE_URL` is set in the shell environment, and strips Supabase, migration, BFF, Turnstile, Resend, revalidation and Sentry settings before connecting. The guard requires `APP_ENV=development` (from the shell environment or the default), refuses a settings object that still carries a Supabase URL, key, JWKS URL or issuer, and accepts only `localhost`, `127.0.0.1` or `::1` as the database host. The database URL override is shell-only and is not read from `.env`.
-
-The local seed reuses the first active Admin when one exists; otherwise it inserts stub rows into local `auth.users` and `public.users` for `seed.admin@leafclutch.test` (`Seed Admin`, Admin). It creates or reuses `seed.editor@leafclutch.test` (`Seed Editor`, Editor) the same way. It makes no Supabase Admin API call, stores no credential, and the stub users cannot sign in. If the auth stub table is missing it tells the operator to run `./scripts/bootstrap_local_auth_stub.sh` or recreate the Docker volume.
-
-Sample images and PDFs are written under `Backend/.seed-media/` by default (gitignored), or under the shell environment override `LEAFCLUTCH_LOCAL_SEED_MEDIA_DIR`; no Supabase Storage call is made. The FastAPI storage adapter still resolves Media through Supabase Storage, so local seeded image and PDF URLs do not resolve through the API until Storage is configured or replaced; the database rows and public text content are seeded. `--local --reset` clears seed pointers and soft-deletes seed rows, but leaves local files and stub staff profiles, matching the append-only version and never-delete-staff rules. A repeat run while seed media rows remain live is a no-op and does not recreate deleted files; run `--local --reset` before reapplying if the media directory was removed.
-
-#### Hosted development project seed
-
-For the hosted development Supabase project, run without `--local`:
-
-```bash
-uv run python -m scripts.seed_dev --yes
-uv run python -m scripts.seed_dev --reset --yes
-```
-
-Hosted mode reads `.env` as before. Guards: `APP_ENV` must be exactly `development`, `SUPABASE_URL` must name the dev project, and `DATABASE_URL` must be a Supabase host whose project ref matches `SUPABASE_URL`. Local PostgreSQL and any other host are refused before a write. The script never prints a database URL, key or password. `--yes` skips the interactive confirmation on a terminal; non-terminal stdin does not prompt.
-
-The hosted seed creates or reuses an Editor at `seed.editor@leafclutch.test` through the Supabase Admin API and uses the first active Admin as the legal approver. It stops with instructions if no Admin exists. Set `SEED_EDITOR_PASSWORD` (at least 12 characters) to choose the Editor password; when unset the seed generates one and prints only a password-reset instruction, never the value.
-
-Ids are deterministic UUIDv5 values and slugs start with `sample-`. A second run skips existing rows and uploads; it is a no-op. `--reset` touches only seed-owned identities, approvals and media. Version rows are append-only by database design, so reset hides them by clearing published pointers and soft-deleting seed identities rather than deleting history; category identities stay live but unpublished because their versions are referenced by immutable service and project versions. Approvals are hard-deleted. The seed records the fixed-identity pointers it replaces in one append-only `development.seed` audit row, and reset restores only pointers that still point at seed versions, so non-seed content is never deleted or silently republished.
+The repository `.env` may point at the development Supabase project. Keep local Alembic commands on the Docker database URL; the security review records why. The development Supabase project is at `b4e7c2a9d1f5`; the local-only `f849fbbed994` index revision and `334652d7d6c9` product-author revision have not been applied there.
 
 ### Tests and quality gates
 
@@ -864,7 +829,7 @@ uv run mypy app
 uv run openapi-spec-validator docs/openapi.yaml
 ```
 
-The suite covers the OpenAPI and collection contracts, pointer ownership, immutable versions, approval gates, the last Admin, Supabase profile ownership, invite expiry, category and Media references, follow-up deletion ownership, indexes and keyset pagination, enquiry cascade, audit append-only and retention, seed keys and RLS, among other invariants. It uses the real local PostgreSQL database, not SQLite, and mocks Supabase, Turnstile, Resend and Sentry. The current count is 559 passing tests.
+The suite covers the OpenAPI and collection contracts, pointer ownership, immutable versions, approval gates, the last Admin, Supabase profile ownership, invite expiry, category and Media references, follow-up deletion ownership, indexes and keyset pagination, enquiry cascade, audit append-only and retention, seed keys and RLS, among other invariants. It uses the real local PostgreSQL database, not SQLite, and mocks Supabase, Turnstile, Resend and Sentry. The current count is 544 passing tests.
 
 CI is defined at [`../../.github/workflows/backend-ci.yml`](../../.github/workflows/backend-ci.yml). It runs Ruff, mypy, the OpenAPI validator, the local auth stub, migrations, `alembic check` and pytest against a PostgreSQL 16 service, then a gitleaks secret scan over the full history. CI does not prove anything about a deployed environment.
 
@@ -1016,7 +981,7 @@ The backend is complete, but the launch is not. The following are open and are n
 | Gap | Current state | What closes it |
 |---|---|---|
 | Production and staging environments | Not provisioned | Create the London projects, host, DNS, TLS, secrets and worker; run `docs/deployment.md` §10 and fill the evidence log. |
-| Development Supabase revision | At `b4e7c2a9d1f5`; code head is `334652d7d6c9` | The session-revocation function and demo seed are applied. Apply the local-only `f849fbbed994` index revision and `334652d7d6c9` product-author revision before exercising index or author checks there. |
+| Development Supabase revision | At `b4e7c2a9d1f5`; code head is `334652d7d6c9` | The session-revocation function is applied. Apply the local-only `f849fbbed994` index revision and `334652d7d6c9` product-author revision before exercising index or author checks there. |
 | Production backups and restore | Not configured or tested | Enable daily backups or PITR, copy both Storage buckets, restore to staging and record the evidence. |
 | BFF and frontend | Placeholder | Build the Next.js BFF, public site and admin UI; complete the end-to-end auth, invite, reset, preview and publishing flows. |
 | Content and legal sign-off | Not supplied | Approve the landing copy, company details, four legal pages and consent wording; no placeholder claims. |
